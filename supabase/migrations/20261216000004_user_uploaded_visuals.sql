@@ -247,8 +247,16 @@ drop policy if exists "owner can upload own files" on storage.objects;
 drop policy if exists "owner can update own files" on storage.objects;
 drop policy if exists "owner can delete own files" on storage.objects;
 
-delete from storage.buckets where id = 'generated-assets'
-  and not exists (select 1 from storage.objects where bucket_id = 'generated-assets');
+-- Hosted Supabase blocks direct deletes from storage tables
+-- (storage.protect_delete), so removing the unused bucket is best effort:
+-- if it is refused, the empty bucket simply stays (no policy grants access).
+do $$
+begin
+  delete from storage.buckets where id = 'generated-assets'
+    and not exists (select 1 from storage.objects where bucket_id = 'generated-assets');
+exception when insufficient_privilege or raise_exception then
+  raise notice 'kept the unused generated-assets bucket: %', sqlerrm;
+end $$;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('scene-assets', 'scene-assets', false, 10485760, array['image/png', 'image/jpeg', 'image/webp', 'image/gif'])

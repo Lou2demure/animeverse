@@ -44,19 +44,25 @@ export function ScenarioEditor({
 }) {
   const router = useRouter();
   const idRef = useRef(initialId);
-  const scenarioId = initialId;
+  const [scenarioId, setScenarioId] = useState(initialId);
   const [state, setState] = useState(initial);
   const [savedJson, setSavedJson] = useState(() => JSON.stringify(initial));
   const [step, setStep] = useState<StepId>(STEPS.find((x) => x.id === initialStep)?.id ?? "premise");
+  const stepRef = useRef(step);
+  useEffect(() => {
+    stepRef.current = step;
+    // A new draft lives at /scenarios/new?draft=…; keep its step in the URL so a reload returns to it.
+    const url = new URL(window.location.href);
+    if (url.pathname === "/scenarios/new" && url.searchParams.has("draft") && url.searchParams.get("step") !== step) {
+      url.searchParams.set("step", step);
+      window.history.replaceState(null, "", url);
+    }
+  }, [step]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [save, setSave] = useState<SaveState>(justSaved ? { kind: "saved", text: "Draft saved" } : { kind: "idle" });
   const inflight = useRef(false);
-  const latestJson = useRef("");
 
   const json = useMemo(() => JSON.stringify(state), [state]);
-  useEffect(() => {
-    latestJson.current = json;
-  }, [json]);
   const dirty = json !== savedJson;
   useUnsavedGuard(dirty);
 
@@ -87,15 +93,15 @@ export function ScenarioEditor({
       setSave({ kind: "saved", text: opts.auto ? "Draft saved" : "Saved" });
       idRef.current = res.data.id;
       if (!scenarioId) {
-        // Move to the saved draft's own URL so a reload opens it. This
-        // remounts the editor, so only do it if nothing changed meanwhile;
-        // otherwise the next save will.
-        if (latestJson.current === snapshotJson) {
-          router.replace(`/scenarios/${res.data.id}/edit?step=${step}&saved=1`, { scroll: false });
-        }
+        // Remember the new draft in the URL so a reload reopens it. Stay on
+        // /scenarios/new (see that page): navigating to /edit remounts the
+        // editor, and on a real database that reload is slow enough to throw
+        // away what the user typed, or the step they moved to, meanwhile.
+        setScenarioId(res.data.id);
+        window.history.replaceState(null, "", `/scenarios/new?draft=${res.data.id}&step=${stepRef.current}`);
       }
     },
-    [scenarioId, state, router, step],
+    [scenarioId, state],
   );
 
   // Autosave drafts once they have a title.

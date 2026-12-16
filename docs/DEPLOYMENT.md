@@ -27,6 +27,8 @@ This is the checklist for the first real deployment (Supabase + Anthropic + Verc
    | `…0014_memory_consolidation` | Merging old minor memories (`character_memories.superseded_turn`) |
    | `…0015_character_agendas` | Character goals and whereabouts (`character_states.whereabouts`) |
    | `…0016_ai_usage` | Usage summary and quota counting (`ai_usage_summary`) |
+   | `…0017_security_hardening` | Fixes from Supabase's security advisor |
+   | `…0018_branch_keeps_new_chapter` | Branching right after a chapter ended keeps the new chapter |
 3. **Auth** → URL configuration: set **Site URL** to the app's URL and add `<app-url>/auth/callback` to **Redirect URLs** (add the Vercel preview pattern too if you use previews, e.g. `https://*-<team>.vercel.app/auth/callback`).
 4. **Auth** → Providers: email is on by default. Decide whether to require email confirmation; the app handles both.
 5. Storage needs no manual setup: the migrations create the private buckets `character-images` and `scene-assets` (10 MB per file, PNG/JPEG/WebP/GIF).
@@ -76,5 +78,6 @@ Then by hand (about 10 minutes):
 
 ## Known limits at first deployment
 
-- The Supabase code path is covered by SQL tests on Postgres with a Supabase shim, not yet by a run against live Supabase. Run the smoke test before inviting anyone.
+- The Supabase code path has been played end to end against a live Supabase project (sign-in, uploads, scenario builder, turns, chapters, saves, branching, endings) with the demo storyteller. Run the smoke test before inviting anyone.
+- For local development, Supabase's default **Site URL** is already `http://localhost:3000`, so sign-up confirmation links work without changing Auth settings.
 - The real storyteller prompt has only been exercised through the demo storyteller in tests. Expect to tune `NARRATE_SYSTEM` (`src/lib/story/narrate.ts`) after the first sessions.

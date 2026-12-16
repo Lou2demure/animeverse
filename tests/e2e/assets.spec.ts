@@ -110,8 +110,8 @@ test.describe("User-uploaded visual assets (demo mode)", () => {
     await expectNoBrokenImages(page);
 
     await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
-    await expect(page).toHaveURL(/\/scenarios\/[0-9a-f-]{36}\/edit\?step=visuals&saved=1$/);
-    const scenarioUrl = page.url().replace(/\/edit\?.*$/, "");
+    await expect(page).toHaveURL(/\/scenarios\/new\?draft=[0-9a-f-]{36}&step=visuals$/);
+    const scenarioUrl = page.url().replace(/\/new\?draft=([0-9a-f-]{36}).*$/, "/$1");
 
     // reload keeps the visuals
     await page.reload();
