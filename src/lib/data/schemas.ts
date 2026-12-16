@@ -111,7 +111,7 @@ export const characterInputSchema = z.object({
   identifyingDetails: text(2000),
   tagline: text(200),
   folder: optText(60),
-  tags: list(12, 40),
+  tags: list(12, 80),
   personality: personalitySchema.default(personalitySchema.parse({})),
   background: backgroundSchema.default(backgroundSchema.parse({})),
   behavior: behaviorSchema.default(behaviorSchema.parse({})),

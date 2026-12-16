@@ -12,6 +12,8 @@ export type FieldDef = {
   suggestions?: readonly string[];
   rows?: number;
   maxItems?: number;
+  /** Max characters per entry for list fields (must match the schema). */
+  maxLength?: number;
   wide?: boolean;
 };
 
@@ -40,7 +42,7 @@ export const CHARACTER_SECTIONS: SectionDef[] = [
       { path: "species", label: "Species or type", kind: "text", placeholder: "Human", advanced: true },
       { path: "appearance", label: "Appearance", kind: "textarea", wide: true, rows: 4, placeholder: "Long silver hair tied with a black ribbon, violet eyes, tall, always in a neatly pressed uniform…" },
       { path: "identifyingDetails", label: "Other identifying details", kind: "textarea", wide: true, rows: 2, advanced: true, placeholder: "A small scar on her left palm; always carries a fountain pen." },
-      { path: "tags", label: "Tags", kind: "list", wide: true, maxItems: 12, placeholder: "Add tags to organise your library", hint: "Use tags to group characters, e.g. by series or world." },
+      { path: "tags", label: "Tags", kind: "list", wide: true, maxItems: 12, maxLength: 80, placeholder: "Add tags to organise your library", hint: "Use tags to group characters, e.g. by series or world." },
       { path: "folder", label: "Folder", kind: "text", advanced: true, placeholder: "Academy cast" },
     ],
   },
@@ -61,7 +63,7 @@ export const CHARACTER_SECTIONS: SectionDef[] = [
       { path: "personality.fears", label: "Fears", kind: "list", advanced: true },
       { path: "personality.habits", label: "Habits", kind: "list", advanced: true },
       { path: "personality.mannerisms", label: "Mannerisms", kind: "list", advanced: true },
-      { path: "personality.secrets", label: "Secrets", kind: "list", wide: true, maxItems: 10, hint: "Hidden from the player. The AI keeps these until the story earns a reveal." },
+      { path: "personality.secrets", label: "Secrets", kind: "list", wide: true, maxItems: 10, maxLength: 500, hint: "Hidden from the player. The AI keeps these until the story earns a reveal." },
       { path: "personality.emotionalTendencies", label: "Emotional tendencies", kind: "textarea", wide: true, rows: 2, advanced: true, placeholder: "Bottles things up, then lashes out; softens quickly when someone apologises sincerely." },
     ],
   },
@@ -74,7 +76,7 @@ export const CHARACTER_SECTIONS: SectionDef[] = [
       { path: "background.biography", label: "Biography", kind: "textarea", wide: true, rows: 5 },
       { path: "background.currentCircumstances", label: "Current circumstances", kind: "textarea", wide: true, rows: 3 },
       { path: "background.childhood", label: "Childhood and history", kind: "textarea", wide: true, rows: 3, advanced: true },
-      { path: "background.lifeEvents", label: "Important life events", kind: "list", wide: true, advanced: true, maxItems: 20 },
+      { path: "background.lifeEvents", label: "Important life events", kind: "list", wide: true, advanced: true, maxItems: 20, maxLength: 300 },
       { path: "background.existingRelationships", label: "Existing relationships", kind: "textarea", wide: true, rows: 3, advanced: true, placeholder: "Her older brother left the family business; she hasn't spoken to him in two years." },
       { path: "background.personalConflicts", label: "Personal conflicts", kind: "textarea", wide: true, rows: 3 },
     ],
@@ -86,7 +88,7 @@ export const CHARACTER_SECTIONS: SectionDef[] = [
     description: "Voice and reactions. This is what makes dialogue sound like them and not like a chatbot.",
     fields: [
       { path: "behavior.speechStyle", label: "How they speak", kind: "textarea", wide: true, rows: 2, placeholder: "Formal and precise; drops honorifics only when flustered." },
-      { path: "behavior.sampleLines", label: "Sample lines", kind: "list", wide: true, maxItems: 10, hint: "A few lines in their voice help the AI match it." },
+      { path: "behavior.sampleLines", label: "Sample lines", kind: "list", wide: true, maxItems: 10, maxLength: 300, hint: "A few lines in their voice help the AI match it." },
       { path: "behavior.towardProtagonist", label: "Toward the protagonist", kind: "textarea", wide: true, rows: 2 },
       { path: "behavior.towardOthers", label: "Toward other characters", kind: "textarea", wide: true, rows: 2 },
       { path: "behavior.vocabulary", label: "Vocabulary and speech patterns", kind: "textarea", wide: true, rows: 2, advanced: true },
@@ -124,4 +126,31 @@ export function setPath<T>(obj: T, path: string, value: unknown): T {
   }
   cur[keys.at(-1)!] = value;
   return copy as T;
+}
+
+/**
+ * The error for one field. Server errors can point inside a field (for
+ * example "tags.0" for the first tag), so those count for the field too.
+ */
+export function errorForField(path: string, errors: Record<string, string>): string | undefined {
+  if (errors[path]) return errors[path];
+  const key = Object.keys(errors).find((k) => k.startsWith(`${path}.`));
+  return key ? errors[key] : undefined;
+}
+
+/** All field definitions in on-screen order, with the section they live in. */
+export function allFields(): (FieldDef & { section: SectionDef["id"] })[] {
+  return CHARACTER_SECTIONS.flatMap((s) => s.fields.map((f) => ({ ...f, section: s.id })));
+}
+
+/** A plain-language summary for the save bar, naming what to fix. */
+export function describeErrors(errors: Record<string, string>): string {
+  const bad = allFields()
+    .map((f) => ({ label: f.label, error: errorForField(f.path, errors) }))
+    .filter((f): f is { label: string; error: string } => Boolean(f.error));
+  const visualTraits = Object.keys(errors).some((k) => k.startsWith("extractedVisualTraits"));
+  if (visualTraits) bad.push({ label: "Visual traits (Artwork tab)", error: "Please check these details." });
+  if (bad.length === 0) return "Some details couldn't be saved. Please check the form.";
+  if (bad.length === 1) return `${bad[0].label}: ${bad[0].error}`;
+  return `Please fix ${bad.length} fields, starting with ${bad[0].label}: ${bad[0].error}`;
 }
