@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 
 /**
@@ -71,11 +72,22 @@ export function resolvedAIProvider(e: ServerEnv = env()): "anthropic" | "mock" {
   return e.ANTHROPIC_API_KEY ? "anthropic" : "mock";
 }
 
+// Shared through globalThis: the proxy and the app are separate bundles in one process.
+const SECRET_KEY = Symbol.for("animeverse.demoSecret");
+const holder = globalThis as typeof globalThis & { [SECRET_KEY]?: string };
+
 export function demoSessionSecret(e: ServerEnv = env()) {
   if (e.DEMO_SESSION_SECRET) return e.DEMO_SESSION_SECRET;
-  if (process.env.NODE_ENV === "production" && process.env.VERCEL) {
-    // On a real deployment without a secret, still work but warn loudly.
-    console.warn("[animeverse] DEMO_SESSION_SECRET is not set; using an insecure default.");
+  if (process.env.NODE_ENV === "production") {
+    // Never sign sessions with a known value in production: anyone could forge
+    // a cookie for any demo user. A random per-process secret is safe; sessions
+    // just don't survive a restart (or span serverless instances) until
+    // DEMO_SESSION_SECRET is set.
+    if (!holder[SECRET_KEY]) {
+      holder[SECRET_KEY] = randomBytes(32).toString("hex");
+      console.warn("[animeverse] DEMO_SESSION_SECRET is not set; using a random per-process secret. Set it to keep demo sessions across restarts.");
+    }
+    return holder[SECRET_KEY]!;
   }
   return "animeverse-insecure-dev-demo-secret";
 }
