@@ -108,6 +108,8 @@ export type StoryState = {
   /** Oldest first; the last one is the current chapter. */
   chapters: StoryChapter[];
   npcRelationships: NpcRelationshipState[];
+  /** Demo store only: state after each turn, for branching from earlier turns. */
+  turnSnapshots?: TurnSnapshot[];
 };
 
 /** Everything a turn changes, already validated against the current state. */
@@ -140,6 +142,58 @@ export type StoryInit = {
   characters: CharacterPlayState[];
   locationId: string | null;
 };
+
+/**
+ * The parts of a story that change in place, as they were right after a
+ * turn. Saved every turn so a story can be branched from an earlier point;
+ * everything else (messages, memories, events) is filtered by turn.
+ */
+export type TurnSnapshot = {
+  turn: number;
+  session: Pick<StorySessionInfo, "locationId" | "runningSummary" | "stage" | "shownIllustrationIds" | "pendingChoices">;
+  characters: CharacterPlayState[];
+  relationships: RelationshipState[];
+  npcRelationships: NpcRelationshipState[];
+  flags: Record<string, string>;
+  consequences: Consequence[];
+  chapters: StoryChapter[];
+};
+
+export function takeSnapshot(s: StoryState): TurnSnapshot {
+  return structuredClone({
+    turn: s.session.turn,
+    session: {
+      locationId: s.session.locationId,
+      runningSummary: s.session.runningSummary,
+      stage: s.session.stage,
+      shownIllustrationIds: s.session.shownIllustrationIds,
+      pendingChoices: s.session.pendingChoices,
+    },
+    characters: s.characters,
+    relationships: s.relationships,
+    npcRelationships: s.npcRelationships,
+    flags: s.flags,
+    consequences: s.consequences,
+    chapters: s.chapters,
+  });
+}
+
+/** The story as it was right after `snap.turn`: later messages, memories and events are dropped. */
+export function rewindTo(s: StoryState, snap: TurnSnapshot): StoryState {
+  const c = structuredClone(s);
+  const t = snap.turn;
+  Object.assign(c.session, structuredClone(snap.session), { turn: t });
+  c.messages = c.messages.filter((m) => m.turn <= t);
+  c.memories = c.memories.filter((m) => m.turn <= t);
+  c.events = c.events.filter((e) => e.turn <= t);
+  c.characters = structuredClone(snap.characters);
+  c.relationships = structuredClone(snap.relationships);
+  c.npcRelationships = structuredClone(snap.npcRelationships);
+  c.flags = structuredClone(snap.flags);
+  c.consequences = structuredClone(snap.consequences);
+  c.chapters = structuredClone(snap.chapters);
+  return c;
+}
 
 export class StoryConflictError extends Error {
   constructor() {

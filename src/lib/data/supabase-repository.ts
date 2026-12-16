@@ -851,8 +851,9 @@ export class SupabaseRepository implements DataRepository {
     if (error) fail("Story", error);
   }
 
-  async branchStory(id: string, title: string) {
-    const { data, error } = await this.db.rpc("branch_story", { p_session: id, p_title: title });
+  async branchStory(id: string, title: string, atTurn?: number) {
+    const { data, error } = await this.db.rpc("branch_story", { p_session: id, p_title: title, p_turn: atTurn ?? null });
+    if (error?.code === "P0001") throw new UserFacingError(error.message);
     if (error) fail("Story", error);
     return data as string;
   }

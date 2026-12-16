@@ -60,15 +60,18 @@ export async function deleteStoryAction(storyId: string): Promise<ActionResult> 
 }
 
 /** Branches the story at its current point and opens the copy. */
-export async function branchStoryAction(storyId: string): Promise<ActionResult> {
+export async function branchStoryAction(storyId: string, atTurn?: number): Promise<ActionResult> {
   const session = await requireSession();
   if (!id.safeParse(storyId).success) return { ok: false, error: "Invalid story." };
+  if (atTurn !== undefined && !(Number.isInteger(atTurn) && atTurn >= 1)) return { ok: false, error: "Invalid turn." };
   let newId: string;
   try {
     const story = await session.repo.getStory(storyId, { messageLimit: 1 });
     if (!story) return { ok: false, error: "Story not found. It may have been deleted." };
     const base = story.session.title.replace(/ \(branch, turn \d+\)$/, "");
-    newId = await session.repo.branchStory(storyId, `${base} (branch, turn ${story.session.turn})`);
+    const turn = atTurn ?? story.session.turn;
+    if (turn > story.session.turn) return { ok: false, error: "That turn hasn't happened yet." };
+    newId = await session.repo.branchStory(storyId, `${base} (branch, turn ${turn})`, atTurn);
   } catch (err) {
     return toActionError(err, "branchStory");
   }

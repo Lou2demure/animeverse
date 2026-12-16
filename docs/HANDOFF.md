@@ -172,6 +172,13 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 - Story notes shows "Between characters" (a word, or values when the overview setting is on). Branches copy these too.
 - The demo storyteller shows everyone present on stage (up to three) and has another present character react (jealousy or sympathy) to how you treat the lead.
 
+### Phase 5 so far: branch from an earlier turn (branch `phase-5`)
+
+- After every turn the in-place state (session fields, character and relationship state including pairs, flags, consequence statuses, chapters) is saved: `story_turn_states` + `capture_turn_state()` in SQL (migration `20261216000010_branch_from_turn.sql`), `turnSnapshots` in the demo store (never sent to the browser).
+- `branch_story(p_session, p_title, p_turn)`: with a turn, the copy is the story as it was right after it. Accumulating rows are filtered by turn, or by that turn's transaction time where a table has no turn column. Chapters closed later reopen, consequences fired later are pending again, and later relationship pairs and reasons are left out.
+- UI: the Backlog groups lines by turn, with "Branch from here" at the end of each earlier turn.
+- Stories started before this migration have no snapshots for their old turns, so they can only be branched from the current point (the error says so).
+
 ### Tests (all passing at handoff)
 
 - `npm run typecheck`, `npm run lint`: clean.
@@ -197,7 +204,7 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 
 1. **Multi-character scenes:** let the storyteller bring characters in and out deliberately (presence is already stored); lead-character rotation is only in the demo storyteller.
 2. ~~Chapters~~: done (see "Phase 4 so far").
-3. ~~Branching~~: done ("Branch" copies the story at its current point). Still open: branching from an *earlier* turn (needs per-turn snapshots, see `save_checkpoints`).
+3. ~~Branching~~: done, from the current point or any earlier turn.
 4. ~~NPC↔NPC relationships~~: done.
 5. **Live Supabase verification** of `start_story` / `apply_story_turn` and `getStory` (embedded `event_knowledge`).
 6. Later (Phase 5): embedding-based memory retrieval, consolidation of old memories, NPCs acting on what they *believe* (`event_knowledge`).

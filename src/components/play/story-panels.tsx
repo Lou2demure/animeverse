@@ -6,10 +6,29 @@ import { RELATIONSHIP_DIMENSIONS, UNSIGNED_DIMENSIONS, type RelationshipValues }
 import type { PlayView } from "@/lib/story/view";
 import { cn } from "@/lib/utils/cn";
 
-/** Everything said so far (the most recent lines the server sent). */
-export function BacklogModal({ open, onClose, view }: { open: boolean; onClose: () => void; view: PlayView }) {
+/**
+ * Everything said so far (the most recent lines the server sent), grouped by
+ * turn. Each earlier turn can be branched from: "what if I'd chosen
+ * differently after this?"
+ */
+export function BacklogModal({
+  open,
+  onClose,
+  view,
+  onBranch,
+  branching,
+}: {
+  open: boolean;
+  onClose: () => void;
+  view: PlayView;
+  onBranch?: (turn: number) => void;
+  branching?: boolean;
+}) {
+  const lastOfTurn = new Map<number, number>();
+  for (const m of view.messages) lastOfTurn.set(m.turn, m.seq);
   return (
     <Modal open={open} onClose={onClose} title="Backlog">
+      <p className="px-5 pt-4 text-xs text-ink-faint">Want to try another path? Branch from the end of an earlier turn: the original story stays as it is.</p>
       <ol className="grid gap-3 p-5" data-testid="backlog">
         {view.messages.map((m) => (
           <li key={m.seq} className={cn("text-sm", m.kind === "player" && "rounded-lg bg-accent-soft px-3 py-2")}>
@@ -21,6 +40,20 @@ export function BacklogModal({ open, onClose, view }: { open: boolean; onClose: 
                 <span className="text-ink-muted">{m.kind === "thought" ? " (thinking): " : ": "}</span>
                 <span className="text-ink">{m.content}</span>
               </p>
+            )}
+            {onBranch && lastOfTurn.get(m.turn) === m.seq && m.turn >= 1 && m.turn < view.session.turn && (
+              <div className="mt-2 flex items-center gap-2 border-b border-dashed border-line pb-2 text-xs text-ink-faint">
+                <span>End of turn {m.turn}</span>
+                <button
+                  type="button"
+                  disabled={branching}
+                  onClick={() => onBranch(m.turn)}
+                  className="rounded-full border border-line px-2.5 py-0.5 text-ink-muted hover:border-accent hover:text-ink disabled:opacity-50"
+                  aria-label={`Branch from turn ${m.turn}`}
+                >
+                  Branch from here
+                </button>
+              </div>
             )}
           </li>
         ))}

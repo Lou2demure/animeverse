@@ -287,7 +287,19 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
         <p className="py-2 text-center text-xs text-ink-faint">Click the dialogue or press Space to continue</p>
       )}
 
-      <BacklogModal open={panel === "backlog"} onClose={() => setPanel(null)} view={view} />
+      <BacklogModal
+        open={panel === "backlog"}
+        onClose={() => setPanel(null)}
+        view={view}
+        branching={pending}
+        onBranch={(t) =>
+          startTransition(async () => {
+            setPanel(null);
+            const res = await branchStoryAction(view.session.id, t);
+            if (res && !res.ok) setError({ message: res.error, retry: null, conflict: false });
+          })
+        }
+      />
       <StoryNotesModal open={panel === "notes"} onClose={() => setPanel(null)} view={view} usedMemoryIds={usedMemoryIds} showValues={settings.showRelationshipHud} />
     </div>
   );

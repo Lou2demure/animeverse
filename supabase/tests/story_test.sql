@@ -175,6 +175,45 @@ do $$ begin
   assert (select trust from relationship_states where session_id = (select v from ids where k='br') and target_character_id is null) = -5, 'branch moved on';
 end $$;
 
+-- Branch from an earlier turn: the story as it was right after turn 2
+insert into ids select 'b2', public.branch_story((select v from ids where k='st'), 'Seiran (turn 2)', 2);
+do $$ declare a uuid := (select v from ids where k='st'); b uuid := (select v from ids where k='b2'); begin
+  assert (select turn from story_sessions where id = b) = 2, 'rewound to turn 2';
+  assert (select pending_choices from story_sessions where id = b) = '["Apologise", "Leave"]'::jsonb, 'turn 2 choices';
+  assert (select current_location_id from story_sessions where id = b) = (select v from ids where k='l2'), 'turn 2 location';
+  assert (select max(turn) from dialogue_messages where session_id = b) = 2, 'later lines dropped';
+  assert (select message_count from story_sessions where id = b) = 4, 'message count as of turn 2';
+  assert (select count(*) from chapters where session_id = b) = 1, 'chapter 2 did not exist yet';
+  assert (select status from chapters where session_id = b) = 'active', 'chapter 1 reopened';
+  assert (select title from chapters where session_id = b) = 'Chapter 1', 'chapter title as of turn 2';
+  assert (select c.index from story_sessions ss join chapters c on c.id = ss.current_chapter_id where ss.id = b) = 1, 'current chapter 1';
+  assert (select sc.session_id from story_sessions ss join scenes sc on sc.id = ss.current_scene_id where ss.id = b) = b, 'current scene in branch';
+  assert (select count(*) from scenes where session_id = b) = 2, 'scenes as of turn 2';
+  assert (select status from pending_consequences where session_id = b) = 'pending', 'consequence not fired yet';
+  assert (select count(*) from relationship_states where session_id = b and target_character_id is not null) = 0, 'no character pair yet';
+  assert (select trust from relationship_states where session_id = b) = -15, 'turn 2 relationship';
+  assert (select count(*) from relationship_events where session_id = b) = 2, 'turn 2 reasons only';
+  assert (select count(*) from story_memories where session_id = b and kind = 'milestone') = 0, 'no chapter memory yet';
+  assert (select count(*) from story_memories where session_id = b and kind = 'decision') = 1, 'decision kept';
+  assert (select value from story_flags where session_id = b and key = 'met_hikari') = '"twice"'::jsonb, 'turn 2 flags';
+  assert (select max(turn) from story_turn_states where session_id = b) = 2, 'snapshots up to turn 2';
+  assert (select turn from story_sessions where id = a) = 5, 'original untouched';
+end $$;
+-- and it plays on from there
+select public.apply_story_turn((select v from ids where k='b2'), 2, jsonb_build_object(
+  'turn', 3, 'locationId', (select v from ids where k='l1'),
+  'beats', jsonb_build_array(jsonb_build_object('kind', 'narration', 'content', 'This time, you apologise.')),
+  'choices', jsonb_build_array('a', 'b')));
+do $$ begin
+  assert (select turn from story_sessions where id = (select v from ids where k='b2')) = 3, 'branch plays on';
+  assert (select count(*) from scenes where session_id = (select v from ids where k='b2')) = 3, 'new scene for the move';
+end $$;
+-- turns that don't exist are refused
+do $$ begin
+  perform public.branch_story((select v from ids where k='st'), 'x', 9);
+  assert false, 'branched from the future';
+exception when raise_exception then null; end $$;
+
 -- Another user can't read or write this story
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
 do $$ begin

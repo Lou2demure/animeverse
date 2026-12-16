@@ -356,6 +356,24 @@ describe("story engine with the demo storyteller", () => {
     await repo.deleteStory(branchId);
   });
 
+  it("branches from an earlier turn: the story as it was then", async () => {
+    const original = (await repo.getStory(storyId))!;
+    const id2 = await repo.branchStory(storyId, "Seiran (turn 2)", 2);
+    const b = (await repo.getStory(id2))!;
+    expect(b.session.turn).toBe(2);
+    expect(Math.max(...b.messages.map((m) => m.turn))).toBe(2);
+    expect(b.chapters).toEqual([expect.objectContaining({ index: 1, status: "active" })]);
+    expect(b.consequences).toHaveLength(1); // scheduled at turn 2, not yet fired
+    expect(b.memories.every((m) => m.turn <= 2)).toBe(true);
+    expect(b.relationships[0].trust).toBeLessThan(0);
+    // plays on independently
+    await engine.playTurn(ctx, id2, { type: "choice", index: 0, expectedTurn: 2 });
+    expect((await repo.getStory(id2))!.session.turn).toBe(3);
+    expect((await repo.getStory(storyId))!.session.turn).toBe(original.session.turn);
+    await expect(repo.branchStory(storyId, "x", 99)).rejects.toThrow(/can't be branched/);
+    await repo.deleteStory(id2);
+  });
+
   it("with two characters: both on stage, and they react to each other", async () => {
     const a = await repo.saveCharacter(null, characterInputSchema.parse({ name: "Mio" }));
     const b = await repo.saveCharacter(null, characterInputSchema.parse({ name: "Ren" }));

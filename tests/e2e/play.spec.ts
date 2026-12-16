@@ -157,13 +157,21 @@ test.describe("Phase 3: a playable story (demo mode)", () => {
     await expect(page).toHaveURL(playUrl);
     await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "5");
 
-    // ---- Stories page lists both; Continue resumes; delete removes them ----
+    // ---- Branch from an earlier turn (from the backlog) ----
+    await page.getByRole("button", { name: "Backlog" }).click();
+    await page.getByRole("button", { name: "Branch from turn 2" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("(branch, turn 2)", { timeout: 15_000 });
+    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "2");
+    await page.getByRole("button", { name: "Skip to choices" }).click();
+    await expect(page.getByTestId("choice")).toHaveCount(3);
+
+    // ---- Stories page lists all three; Continue resumes; delete removes them ----
     await page.goto("/home");
     await page.getByRole("link", { name: "Continue", exact: true }).click();
     await expect(page).toHaveURL(/\/play\//);
     await page.goto("/stories");
-    await expect(page.getByTestId("story-card")).toHaveCount(2);
-    for (const remaining of [1, 0]) {
+    await expect(page.getByTestId("story-card")).toHaveCount(3);
+    for (const remaining of [2, 1, 0]) {
       await page.getByTestId("story-card").first().getByRole("button", { name: "Delete" }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
       await expect(page.getByTestId("story-card")).toHaveCount(remaining);

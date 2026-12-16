@@ -5,7 +5,7 @@ import { env } from "@/lib/config/env";
 import { UserFacingError } from "@/lib/utils/errors";
 import { NotFoundError, type AssetUsage, type DataRepository } from "./repository";
 import { applyDeltaToState } from "@/lib/story/delta";
-import { StoryConflictError, type StoryInit, type StoryState, type TurnDelta } from "@/lib/story/types";
+import { rewindTo, StoryConflictError, takeSnapshot, type StoryInit, type StoryState, type TurnDelta } from "@/lib/story/types";
 import {
   assetPackInputSchema,
   MAX_PACKS,
@@ -587,9 +587,11 @@ export class DemoRepository implements DataRepository {
     const d = await this.read();
     const s = d.stories.find((x) => x.session.id === id);
     if (!s) return null;
+    const { turnSnapshots: _snapshots, ...rest } = s;
+    void _snapshots;
     return {
-      ...s,
-      messages: s.messages.slice(-messageLimit),
+      ...rest,
+      messages: rest.messages.slice(-messageLimit),
       consequences: s.consequences.filter((c) => c.status === "pending"),
       events: s.events.slice(0, 20),
     };
@@ -600,15 +602,23 @@ export class DemoRepository implements DataRepository {
       const i = d.stories.findIndex((x) => x.session.id === id);
       if (i < 0) throw new NotFoundError("Story");
       if (d.stories[i].session.turn !== expectedTurn || delta.turn !== expectedTurn + 1) throw new StoryConflictError();
-      d.stories[i] = applyDeltaToState(d.stories[i], delta, () => crypto.randomUUID(), now());
+      const next = applyDeltaToState(d.stories[i], delta, () => crypto.randomUUID(), now());
+      next.turnSnapshots = [...(next.turnSnapshots ?? []), takeSnapshot(next)];
+      d.stories[i] = next;
     });
   }
 
-  async branchStory(id: string, title: string) {
+  async branchStory(id: string, title: string, atTurn?: number) {
     return this.mutate((d) => {
       const src = d.stories.find((x) => x.session.id === id);
       if (!src) throw new NotFoundError("Story");
-      const copy = structuredClone(src);
+      let copy = structuredClone(src);
+      if (atTurn !== undefined && atTurn !== src.session.turn) {
+        const snap = src.turnSnapshots?.find((t) => t.turn === atTurn);
+        if (!snap || atTurn > src.session.turn) throw new UserFacingError("This story can't be branched from that turn.");
+        copy = rewindTo(copy, snap);
+        copy.turnSnapshots = copy.turnSnapshots?.filter((t) => t.turn <= atTurn);
+      }
       const newId = crypto.randomUUID();
       const t = now();
       copy.session = { ...copy.session, id: newId, title: title.trim().slice(0, 200) || src.session.title, createdAt: t, lastPlayedAt: t, parentId: id };
