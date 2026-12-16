@@ -23,7 +23,7 @@ export async function saveScenarioAction(
   if (scenarioId !== null && !id.safeParse(scenarioId).success) return { ok: false, error: "Invalid scenario." };
   const parsed = scenarioInputSchema.safeParse(input);
   if (!parsed.success) {
-    const errs = fieldErrors(parsed.error);
+    const errs = fieldErrors(parsed.error, input);
     return { ok: false, error: Object.values(errs)[0] ?? "Please fix the highlighted fields.", fieldErrors: errs };
   }
   try {

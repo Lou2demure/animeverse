@@ -23,7 +23,7 @@ export async function saveCharacterAction(characterId: string | null, input: unk
   if (characterId !== null && !id.safeParse(characterId).success) return { ok: false, error: "Invalid character." };
   const parsed = characterInputSchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error) };
+    return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error, input) };
   }
   try {
     const savedId = await session.repo.saveCharacter(characterId, parsed.data);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ImagePlus, Save } from "lucide-react";
 import { BoundField } from "@/components/forms/bound-field";
@@ -10,7 +10,7 @@ import { Badge, Panel } from "@/components/ui/panel";
 import { saveCharacterAction } from "@/lib/characters/actions";
 import { RELATIONSHIP_TYPES, type CharacterImage, type CharacterInput, type VisualTraits } from "@/lib/data/schemas";
 import { cn } from "@/lib/utils/cn";
-import { CHARACTER_SECTIONS, getPath, setPath } from "./character-fields";
+import { CHARACTER_SECTIONS, describeErrors, errorForField, getPath, setPath } from "./character-fields";
 import { CharacterArt } from "@/components/assets/character-art";
 import { AssetImage } from "@/components/ui/asset-image";
 import { thumbUrl } from "@/lib/visuals/urls";
@@ -39,6 +39,17 @@ export function CharacterEditor({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
+  const [focusRequest, setFocusRequest] = useState(0);
+  const formRef = useRef<HTMLDivElement>(null);
+
+  // After a failed save, bring the first highlighted field into view.
+  useEffect(() => {
+    if (!focusRequest) return;
+    const el = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.focus({ preventScroll: true });
+  }, [focusRequest]);
 
   const dirty = useMemo(() => JSON.stringify(state) !== JSON.stringify(saved), [state, saved]);
   useUnsavedGuard(dirty);
@@ -55,11 +66,12 @@ export function CharacterEditor({
       const res = await saveCharacterAction(characterId, state);
       if (!res.ok) {
         setErrors(res.fieldErrors ?? {});
-        setMessage({ tone: "error", text: res.error });
+        setMessage({ tone: "error", text: res.fieldErrors ? describeErrors(res.fieldErrors) : res.error });
         const firstBad = (["basics", "personality", "background", "behavior", "relationship", "references"] as Tab[]).find((t) =>
           res.fieldErrors ? tabErrorsFor(t, res.fieldErrors) : false,
         );
         if (firstBad) setTab(firstBad);
+        setFocusRequest((n) => n + 1);
         return;
       }
       setErrors({});
@@ -79,7 +91,7 @@ export function CharacterEditor({
 
   return (
     <div className="grid gap-8 lg:grid-cols-[1fr_300px]">
-      <div className="min-w-0">
+      <div className="min-w-0" ref={formRef}>
         {/* tabs */}
         <div className="mb-6 flex items-center justify-between gap-4">
           <div role="tablist" aria-label="Character sections" className="flex gap-1 overflow-x-auto rounded-2xl border border-line p-1">
@@ -114,9 +126,18 @@ export function CharacterEditor({
             </div>
             <div className="grid gap-5 sm:grid-cols-2">
               {section.fields
-                .filter((f) => advanced || !f.advanced || hasValue(getPath(state, f.path)))
+                .filter((f) => advanced || !f.advanced || hasValue(getPath(state, f.path)) || errorForField(f.path, errors))
                 .map((f) => (
-                  <BoundField key={f.path} def={f} value={getPath(state, f.path)} onChange={(v) => update(f.path, v)} error={errors[f.path]} />
+                  <BoundField
+                    key={f.path}
+                    def={f}
+                    value={getPath(state, f.path)}
+                    onChange={(v) => {
+                      update(f.path, v);
+                      if (errorForField(f.path, errors)) setErrors((e) => clearFieldErrors(e, f.path));
+                    }}
+                    error={errorForField(f.path, errors)}
+                  />
                 ))}
             </div>
             {!advanced && section.fields.some((f) => f.advanced && !hasValue(getPath(state, f.path))) && (
@@ -223,6 +244,10 @@ function tabErrorsFor(tab: Tab, errs: Record<string, string>) {
   if (tab === "references") return keys.some((k) => k.startsWith("extractedVisualTraits"));
   const s = CHARACTER_SECTIONS.find((x) => x.id === tab)!;
   return s.fields.some((f) => keys.some((k) => k === f.path || k.startsWith(`${f.path}.`)));
+}
+
+function clearFieldErrors(errs: Record<string, string>, path: string) {
+  return Object.fromEntries(Object.entries(errs).filter(([k]) => k !== path && !k.startsWith(`${path}.`)));
 }
 
 function hasValue(v: unknown) {

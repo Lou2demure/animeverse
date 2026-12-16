@@ -7,14 +7,41 @@ export type ActionResult<T = undefined> =
   | ({ ok: true } & (T extends undefined ? object : { data: T }))
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
-/** Flattens zod issues to "a.b.c" → message (first message per path). */
-export function fieldErrors(error: z.ZodError): Record<string, string> {
+/**
+ * Flattens zod issues to "a.b.c" → message (first message per path). Pass the
+ * original input to get friendlier "too long" messages that name the entry.
+ */
+export function fieldErrors(error: z.ZodError, input?: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   for (const issue of error.issues) {
     const key = issue.path.join(".");
-    if (!(key in out)) out[key] = issue.message;
+    if (!(key in out)) out[key] = friendlyMessage(issue, input);
   }
   return out;
+}
+
+function friendlyMessage(issue: z.core.$ZodIssue, input: unknown): string {
+  if (issue.code !== "too_big") return issue.message;
+  const max = Number(issue.maximum);
+  if (issue.origin === "array") return `Too many entries. The limit is ${max}.`;
+  if (issue.origin !== "string") return issue.message;
+  const value = valueAt(input, issue.path);
+  const inList = typeof issue.path.at(-1) === "number";
+  if (inList) {
+    const shown = typeof value === "string" ? `"${value.length > 40 ? `${value.slice(0, 40)}…` : value}"` : "One entry";
+    return `${shown} is too long. Each entry can be up to ${max} characters${typeof value === "string" ? ` (this one has ${value.trim().length})` : ""}.`;
+  }
+  const len = typeof value === "string" ? ` You have ${value.trim().length}.` : "";
+  return `Too long. Please keep this to ${max} characters or fewer.${len}`;
+}
+
+function valueAt(input: unknown, path: readonly PropertyKey[]): unknown {
+  let cur = input;
+  for (const k of path) {
+    if (cur == null || typeof cur !== "object") return undefined;
+    cur = (cur as Record<PropertyKey, unknown>)[k];
+  }
+  return cur;
 }
 
 /** Maps known errors to friendly messages; logs and hides unknown ones. */

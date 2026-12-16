@@ -204,4 +204,33 @@ test.describe("Phase 2 authoring (demo mode)", () => {
     await expect(p2.getByText("This path leads nowhere")).toBeVisible();
     await other.close();
   });
+
+  test("character creator: long tag saves, and a bad field is highlighted and explained", async ({ page }) => {
+    await enterDemo(page);
+    await page.goto("/characters/new");
+    await page.getByLabel("Name", { exact: true }).fill("Yuki Suou");
+
+    // A hook over the limit: the save bar names the field and the field is highlighted and focused.
+    const hook = page.getByLabel("One-line hook");
+    await hook.fill("a".repeat(230));
+    const tags = page.getByLabel("Tags");
+    await tags.fill("Alya Sometimes Hides Her Feelings in Russian");
+    await tags.press("Enter");
+    await page.getByRole("button", { name: "Create character" }).click();
+    await expect(page.getByRole("status")).toContainText("One-line hook: Too long. Please keep this to 200 characters or fewer. You have 230.");
+    await expect(hook).toHaveAttribute("aria-invalid", "true");
+    await expect(hook).toBeFocused();
+
+    // An over-long tag isn't cut off: it stays in the box with a note.
+    await tags.fill("x".repeat(90));
+    await tags.press("Enter");
+    await expect(page.getByText("That's 90 characters. Each entry can be up to 80")).toBeVisible();
+    await tags.fill("");
+
+    // Fixing the hook lets the character save with the 44-character tag.
+    await hook.fill("The Noble Princess of Seirei Private Academy");
+    await expect(hook).toHaveAttribute("aria-invalid", "false");
+    await page.getByRole("button", { name: "Create character" }).click();
+    await expect(page).toHaveURL(/\/characters\/[0-9a-f-]{36}\/edit\?tab=references/);
+  });
 });

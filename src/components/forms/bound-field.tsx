@@ -54,6 +54,7 @@ export function BoundField({
           placeholder={def.placeholder ?? "Type and press Enter"}
           suggestions={def.suggestions}
           maxItems={def.maxItems}
+          maxLength={def.maxLength}
           invalid={invalid}
         />
       )}
