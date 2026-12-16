@@ -45,7 +45,7 @@ export async function applyPackToScenario(repo: DataRepository, packId: string, 
       result.skipped.push(`${bg.name} (too many locations)`);
       continue;
     }
-    locations.push({ id: crypto.randomUUID(), name: bg.name, description: bg.description, backgroundId: bg.id, isDefault: locations.length === 0 });
+    locations.push({ id: crypto.randomUUID(), name: bg.name, description: bg.description, backgroundId: bg.id, isDefault: locations.length === 0, characterDisplay: {} });
     result.locations++;
   }
 

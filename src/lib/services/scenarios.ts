@@ -2,6 +2,7 @@ import "server-only";
 import type { CastOption } from "@/components/scenarios/scenario-sections";
 import type { VisualLibrary } from "@/components/scenarios/scenario-visuals";
 import type { DataRepository } from "@/lib/data/repository";
+import { DEFAULT_CHARACTER_DISPLAY } from "@/lib/visuals/display";
 
 /** Characters available for a scenario cast, with their default relationship. */
 export async function getCastOptions(repo: DataRepository): Promise<CastOption[]> {
@@ -15,6 +16,7 @@ export async function getCastOptions(repo: DataRepository): Promise<CastOption[]
       occupation: s.occupation,
       primaryImagePath: s.primaryImagePath,
       defaultRelationshipType: full[i]?.defaultRelationship.type ?? "strangers",
+      display: full[i]?.display ?? DEFAULT_CHARACTER_DISPLAY,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }

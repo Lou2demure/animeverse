@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { toAssetKey } from "@/lib/data/asset-schemas";
 import type { CatalogImage, VisualCatalog } from "./catalog";
+import { placeSprite, type DialogueTheme, type SpritePlacement } from "./display";
 
 /**
  * Visual instructions the story engine returns with each beat, and the
@@ -51,6 +52,10 @@ export type ResolvedStage = {
     image: CatalogImage | null;
     requested: { expression: string | null; pose: string | null; outfit: string | null };
     match: MatchQuality;
+    /** Where and how big the sprite is drawn (character default, scene override, or the story's slot). */
+    placement: SpritePlacement;
+    nameColor: string;
+    theme: DialogueTheme | null;
   }[];
   illustration: { id: string; name: string; src: string } | null;
   warnings: string[];
@@ -132,7 +137,7 @@ function lookup<T extends { ref: string; id: string; name: string }>(items: T[],
   return items.find((i) => i.ref === k.toUpperCase() || i.id === k) ?? items.find((i) => i.name.toLowerCase() === lower) ?? null;
 }
 
-const DEFAULT_LAYOUT: Record<number, StagePosition[]> = {
+export const DEFAULT_LAYOUT: Record<number, StagePosition[]> = {
   1: ["center"],
   2: ["left", "right"],
   3: ["left", "center", "right"],
@@ -194,7 +199,8 @@ export function resolveStage(
     taken.add(position);
     const requested = { expression: key(c.expression), pose: key(c.pose), outfit: key(c.outfit) };
     const { image, match } = pickCharacterImage(ch.images, requested);
-    return { characterId: ch.id, name: ch.name, position, image, requested, match };
+    const placement = placeSprite(ch.display, location?.characterDisplay[ch.id], POSITION_X[position]);
+    return { characterId: ch.id, name: ch.name, position, image, requested, match, placement, nameColor: ch.nameColor, theme: ch.display.theme };
   });
 
   // ---- illustration ----------------------------------------------------------

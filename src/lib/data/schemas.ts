@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { characterDisplaySchema, DEFAULT_CHARACTER_DISPLAY, dialogueThemeSchema } from "@/lib/visuals/display";
 import {
   illustrationLinkSchema,
   scenarioLocationSchema,
@@ -117,6 +118,8 @@ export const characterInputSchema = z.object({
   behavior: behaviorSchema.default(behaviorSchema.parse({})),
   defaultRelationship: defaultRelationshipSchema.default(defaultRelationshipSchema.parse({})),
   extractedVisualTraits: visualTraitsSchema.default(visualTraitsSchema.parse({})),
+  /** How the character appears in the visual novel (sprite size/position, nameplate, dialogue theme). */
+  display: characterDisplaySchema.default(DEFAULT_CHARACTER_DISPLAY),
 });
 export type CharacterInput = z.infer<typeof characterInputSchema>;
 export type Personality = z.infer<typeof personalitySchema>;
@@ -229,6 +232,8 @@ export const scenarioInputSchema = z
     worldFacts: z.array(worldFactSchema).max(50).default([]),
     locations: z.array(scenarioLocationSchema).max(30).default([]),
     illustrationLinks: z.array(illustrationLinkSchema).max(40).default([]),
+    /** Default dialogue box theme for this story; null = the app default. */
+    dialogueTheme: dialogueThemeSchema.nullable().default(null),
   })
   .superRefine((s, ctx) => {
     const ids = s.cast.map((c) => c.characterId);

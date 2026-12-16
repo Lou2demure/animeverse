@@ -116,12 +116,18 @@ export async function startStory(ctx: Ctx, scenarioId: string): Promise<string> 
   return id;
 }
 
-/** The visual catalog for a story: its snapshot plus the user's current art. */
-export async function loadStoryCatalog(repo: DataRepository, state: StoryState): Promise<VisualCatalog> {
-  const [images, backgrounds, illustrations] = await Promise.all([
-    repo.listAllCharacterImages(state.snapshot.cast.map((c) => c.characterId)),
+/**
+ * The visual catalog for a story: its snapshot plus the user's current art. With `withDisplay`, also the live sprite
+ * placement / dialogue theme settings (the game screen needs them; the
+ * storyteller doesn't).
+ */
+export async function loadStoryCatalog(repo: DataRepository, state: StoryState, opts: { withDisplay?: boolean } = {}): Promise<VisualCatalog> {
+  const castIds = state.snapshot.cast.map((c) => c.characterId);
+  const [images, backgrounds, illustrations, display] = await Promise.all([
+    repo.listAllCharacterImages(castIds),
     repo.listLibraryAssets("background"),
     repo.listLibraryAssets("illustration"),
+    opts.withDisplay ? repo.getStageDisplay(state.session.scenarioId, castIds).catch(() => undefined) : undefined,
   ]);
   const s = state.snapshot;
   return buildVisualCatalog({
@@ -133,6 +139,7 @@ export async function loadStoryCatalog(repo: DataRepository, state: StoryState):
     characters: s.cast.map((c) => ({ id: c.characterId, name: c.name, images: images[c.characterId] ?? [] })),
     backgrounds,
     illustrations,
+    display,
   });
 }
 

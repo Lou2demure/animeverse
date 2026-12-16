@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { env } from "@/lib/config/env";
 import { UserFacingError } from "@/lib/utils/errors";
+import { parseCharacterDisplay, parseLocationDisplay, type StageDisplay } from "@/lib/visuals/display";
 import { NotFoundError, type AssetUsage, type DataRepository } from "./repository";
 import { applyDeltaToState } from "@/lib/story/delta";
 import { MAX_SAVES, rewindTo, savePreview, StoryConflictError, takeSnapshot, type StoryInit, type StoryState, type TurnDelta } from "@/lib/story/types";
@@ -195,7 +196,20 @@ export class DemoRepository implements DataRepository {
 
   async getCharacter(id: string) {
     const doc = await this.read();
-    return doc.characters.find((c) => c.id === id) ?? null;
+    const c = doc.characters.find((x) => x.id === id);
+    // Characters saved before display settings existed get the defaults.
+    return c ? { ...c, display: parseCharacterDisplay(c.display) } : null;
+  }
+
+  async getStageDisplay(scenarioId: string | null, characterIds: string[]): Promise<StageDisplay> {
+    const doc = await this.read();
+    const s = scenarioId ? doc.scenarios.find((x) => x.id === scenarioId) : undefined;
+    const ids = new Set(characterIds);
+    return {
+      theme: s?.dialogueTheme ?? null,
+      characters: Object.fromEntries(doc.characters.filter((c) => ids.has(c.id)).map((c) => [c.id, parseCharacterDisplay(c.display)])),
+      locations: Object.fromEntries((s?.locations ?? []).map((l) => [l.id, parseLocationDisplay(l.characterDisplay)])),
+    };
   }
 
   async saveCharacter(id: string | null, input: CharacterInput) {
@@ -471,7 +485,14 @@ export class DemoRepository implements DataRepository {
 
   async getScenario(id: string) {
     const doc = await this.read();
-    return doc.scenarios.find((s) => s.id === id) ?? null;
+    const s = doc.scenarios.find((x) => x.id === id);
+    if (!s) return null;
+    // Scenarios saved before display settings existed get the defaults.
+    return {
+      ...s,
+      dialogueTheme: s.dialogueTheme ?? null,
+      locations: s.locations.map((l) => ({ ...l, characterDisplay: parseLocationDisplay(l.characterDisplay) })),
+    };
   }
 
   async saveScenario(id: string | null, input: ScenarioInput) {

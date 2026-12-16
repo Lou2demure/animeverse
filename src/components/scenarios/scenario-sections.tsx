@@ -1,5 +1,6 @@
 "use client";
 
+import type { CharacterDisplay } from "@/lib/visuals/display";
 import { AssetImage } from "@/components/ui/asset-image";
 import { assetUrl } from "@/lib/visuals/urls";
 import { Plus, Trash2, UserRound, Users, X } from "lucide-react";
@@ -24,6 +25,8 @@ export type CastOption = {
   occupation: string | null;
   primaryImagePath: string | null;
   defaultRelationshipType: CastMember["relationshipToProtagonist"];
+  /** The character's default display settings (sprite size/position, nameplate, theme). */
+  display: CharacterDisplay;
 };
 
 type SectionProps = {
