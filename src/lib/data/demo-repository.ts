@@ -2,10 +2,15 @@ import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { env } from "@/lib/config/env";
+import { UserFacingError } from "@/lib/utils/errors";
 import { NotFoundError, type AssetUsage, type DataRepository } from "./repository";
 import { applyDeltaToState } from "@/lib/story/delta";
 import { StoryConflictError, type StoryInit, type StoryState, type TurnDelta } from "@/lib/story/types";
 import {
+  assetPackInputSchema,
+  MAX_PACKS,
+  type AssetPack,
+  type AssetPackInput,
   characterInputSchema,
   imageMetaSchema,
   libraryMetaSchema,
@@ -39,13 +44,14 @@ import {
  * server instances, and on serverless hosts the data lives in /tmp.
  */
 export type DemoDocument = {
-  version: 4;
+  version: 5;
   profile: Profile;
   characters: Character[];
   scenarios: Scenario[];
   backgrounds: Background[];
   illustrations: Illustration[];
   stories: StoryState[];
+  packs: AssetPack[];
 };
 
 export function demoDataDir() {
@@ -84,7 +90,7 @@ export class DemoRepository implements DataRepository {
 
   private fresh(): DemoDocument {
     return {
-      version: 4,
+      version: 5,
       profile: {
         id: this.userId,
         displayName: this.initialName,
@@ -97,6 +103,7 @@ export class DemoRepository implements DataRepository {
       backgrounds: [],
       illustrations: [],
       stories: [],
+      packs: [],
     };
   }
 
@@ -108,7 +115,7 @@ export class DemoRepository implements DataRepository {
       if ((err as NodeJS.ErrnoException).code === "ENOENT") return this.fresh();
       throw err;
     }
-    const doc = JSON.parse(raw) as Omit<DemoDocument, "version"> & { version: 1 | 2 | 3 | 4; sessions?: unknown };
+    const doc = JSON.parse(raw) as Omit<DemoDocument, "version"> & { version: 1 | 2 | 3 | 4 | 5; sessions?: unknown };
     if (doc.version === 1) {
       // v1 had summaries only and no way to create content yet.
       Object.assign(doc, { version: 2, characters: [], scenarios: [] });
@@ -125,6 +132,10 @@ export class DemoRepository implements DataRepository {
       // v4 stores full playable stories (v3 only had empty session summaries).
       delete doc.sessions;
       Object.assign(doc, { version: 4, stories: [] });
+    }
+    if (doc.version === 4) {
+      // v5 adds asset packs.
+      Object.assign(doc, { version: 5, packs: [] });
     }
     doc.profile.settings = userSettingsSchema.parse(doc.profile.settings ?? {});
     return doc as DemoDocument;
@@ -220,6 +231,7 @@ export class DemoRepository implements DataRepository {
       if (d.characters.length === before) throw new NotFoundError("Character");
       // Same as ON DELETE CASCADE on scenario_characters / relationships.
       for (const ill of d.illustrations) ill.characterIds = ill.characterIds.filter((c) => c !== id);
+      dropFromPacks(d, "character", id);
       for (const s of d.scenarios) {
         s.cast = s.cast.filter((m) => m.characterId !== id);
         for (const l of s.illustrationLinks) l.characterIds = l.characterIds.filter((c) => c !== id);
@@ -360,6 +372,7 @@ export class DemoRepository implements DataRepository {
     await this.mutate((d) => {
       const list = this.lib(d, kind);
       if (!list.some((a) => a.id === id)) throw new NotFoundError(kind === "background" ? "Background" : "Illustration");
+      dropFromPacks(d, kind, id);
       if (kind === "background") {
         d.backgrounds = d.backgrounds.filter((a) => a.id !== id);
         // ON DELETE SET NULL
@@ -369,6 +382,44 @@ export class DemoRepository implements DataRepository {
         // ON DELETE CASCADE
         for (const s of d.scenarios) s.illustrationLinks = s.illustrationLinks.filter((l) => l.illustrationId !== id);
       }
+    });
+  }
+
+  async listAssetPacks() {
+    const d = await this.read();
+    return [...d.packs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  async getAssetPack(id: string) {
+    const d = await this.read();
+    return d.packs.find((p) => p.id === id) ?? null;
+  }
+
+  async saveAssetPack(id: string | null, input: AssetPackInput) {
+    const data = assetPackInputSchema.parse(input);
+    return this.mutate((d) => {
+      // Same as the composite foreign keys: only your own, existing assets.
+      const exists = { character: new Set(d.characters.map((c) => c.id)), background: new Set(d.backgrounds.map((b) => b.id)), illustration: new Set(d.illustrations.map((i) => i.id)) };
+      if (data.items.some((i) => !exists[i.kind].has(i.id))) throw new NotFoundError("Asset");
+      const t = now();
+      if (!id) {
+        if (d.packs.length >= MAX_PACKS) throw new UserFacingError(`You can have up to ${MAX_PACKS} packs.`);
+        const pack: AssetPack = { ...data, id: crypto.randomUUID(), createdAt: t, updatedAt: t };
+        d.packs.push(pack);
+        return pack.id;
+      }
+      const pack = d.packs.find((p) => p.id === id);
+      if (!pack) throw new NotFoundError("Pack");
+      Object.assign(pack, data, { updatedAt: t });
+      return id;
+    });
+  }
+
+  async deleteAssetPack(id: string) {
+    await this.mutate((d) => {
+      const before = d.packs.length;
+      d.packs = d.packs.filter((p) => p.id !== id);
+      if (d.packs.length === before) throw new NotFoundError("Pack");
     });
   }
 
@@ -598,4 +649,9 @@ function toScenarioSummary(s: Scenario): ScenarioSummary {
 
 function byUpdatedDesc(a: { updatedAt: string }, b: { updatedAt: string }) {
   return b.updatedAt.localeCompare(a.updatedAt);
+}
+
+/** ON DELETE CASCADE for asset_pack_items. */
+function dropFromPacks(d: DemoDocument, kind: "character" | "background" | "illustration", id: string) {
+  for (const p of d.packs) p.items = p.items.filter((i) => !(i.kind === kind && i.id === id));
 }

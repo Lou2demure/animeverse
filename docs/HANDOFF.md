@@ -22,7 +22,7 @@ These came directly from the product owner. Every phase must keep them.
 | 3. Playable vertical slice (start story, AI turns with visuals, choices + free text, save/resume, real memory and relationship writes) | ✅ Done (2026-12-16, branch `phase-3`) |
 | 4. Narrative intelligence (chapters, branching saves, richer consequences, multi-character scenes) | ⏭ Next (consequences and flags already work) |
 | 5. Deep memory (embeddings retrieval, memory consolidation, beliefs vs truth, character knowledge) | Not started (ranking and summaries already work) |
-| 6. Visual asset packs and stage polish (transitions, sprite animation) | Not started |
+| 6. Visual asset packs and stage polish (transitions, sprite animation) | Asset packs ✅ (2026-12-16, branch `phase-4`); stage polish not started |
 | 7. Polish and deployment | Not started |
 
 The old Phase 6 ("visual generation") was removed at Louis's request.
@@ -145,6 +145,13 @@ Also: **Auto** (advances after the "auto-advance delay" setting) and **Skip** (j
 
 Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔NPC relationship changes, story completion.
 
+### Asset packs (Louis's rule 6): what works now
+
+- **Assets → Packs** tab: create a pack (name, description) and pick any of your characters (with all their art), backgrounds and illustrations. Edit or delete it at any time. Packs only reference assets; deleting an asset removes it from every pack, and deleting a pack deletes no art.
+- **Add to scenario** (from a pack card): characters join the cast with their default relationship, each background becomes a location showing it (the first becomes the default if the scenario had none), each illustration gets a "story event" trigger whose condition is the illustration's description. Anything already in the scenario is skipped, so adding twice is safe; limits (12 cast, 30 locations, 40 illustrations) are reported as skipped. A link goes straight to the scenario's Visuals step to fine-tune.
+- Data: `asset_packs` + `asset_pack_items` (one of `character_id` / `background_id` / `illustration_id` per row, composite FKs to the owner's assets, cascade on delete); `save_asset_pack(p_id, p)` replaces a pack atomically. Demo store v5 adds `packs`. Code: `src/lib/services/packs.ts`, `src/components/assets/pack-manager.tsx`.
+- Not yet: sharing packs between users (needs community features), "save this scenario as a pack".
+
 ### Tests (all passing at handoff)
 
 - `npm run typecheck`, `npm run lint`: clean.
@@ -178,7 +185,7 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 ## Later phases: decisions already made
 
 - **Choices must not leak hidden values.** Never put relationship numbers or consequences in the choice wording.
-- **Asset packs (Phase 6):** `asset_packs` + `asset_pack_items` (character, background or illustration references, owner-scoped with composite FKs). "Add pack to scenario" adds its characters to the cast and its backgrounds as locations. Export/import between users only after community features exist.
+- **Asset packs:** built (see above). Export/import between users only after community features exist.
 - **Stage polish:** cross-fades between backgrounds, sprite enter/exit, a per-character default outfit that persists across scenes (store the current outfit in `character_states`).
 - **Rate limiting at scale:** use `recent_ai_request_count()` or a shared store.
 

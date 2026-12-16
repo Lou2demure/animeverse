@@ -1,4 +1,6 @@
 import type {
+  AssetPack,
+  AssetPackInput,
   Character,
   CharacterImage,
   CharacterInput,
@@ -67,6 +69,13 @@ export interface DataRepository {
   /** Where each background and illustration is used, across the user's scenarios. */
   listAssetUsage(): Promise<AssetUsage>;
   setLocationBackground(scenarioId: string, locationId: string, backgroundId: string | null): Promise<void>;
+
+  // asset packs (reusable bundles; items reference the user's own assets)
+  listAssetPacks(): Promise<AssetPack[]>;
+  getAssetPack(id: string): Promise<AssetPack | null>;
+  /** Creates when id is null; replaces name, description and items. Returns the id. */
+  saveAssetPack(id: string | null, input: AssetPackInput): Promise<string>;
+  deleteAssetPack(id: string): Promise<void>;
 
   // scenarios
   listScenarios(opts?: { limit?: number }): Promise<ScenarioSummary[]>;

@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
-import { libraryMetaSchema, type LibraryKind } from "@/lib/data/schemas";
+import { assetPackInputSchema, libraryMetaSchema, type LibraryKind } from "@/lib/data/schemas";
+import { applyPackToScenario, type ApplyPackResult } from "@/lib/services/packs";
 import { deleteLibraryAsset } from "@/lib/services/assets";
 import { toActionError, type ActionResult } from "@/lib/utils/action-result";
 
@@ -52,5 +53,46 @@ export async function setLocationBackgroundAction(scenarioId: string, locationId
     return { ok: true };
   } catch (err) {
     return toActionError(err, "setLocationBackground");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Asset packs
+// ---------------------------------------------------------------------------
+export async function savePackAction(packId: string | null, input: unknown): Promise<ActionResult<{ id: string }>> {
+  const session = await requireSession();
+  if (packId !== null && !id.safeParse(packId).success) return { ok: false, error: "Invalid pack." };
+  const parsed = assetPackInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid pack." };
+  try {
+    const saved = await session.repo.saveAssetPack(packId, parsed.data);
+    revalidatePath("/assets");
+    return { ok: true, data: { id: saved } };
+  } catch (err) {
+    return toActionError(err, "savePack");
+  }
+}
+
+export async function deletePackAction(packId: string): Promise<ActionResult> {
+  const session = await requireSession();
+  if (!id.safeParse(packId).success) return { ok: false, error: "Invalid pack." };
+  try {
+    await session.repo.deleteAssetPack(packId);
+    revalidatePath("/assets");
+    return { ok: true };
+  } catch (err) {
+    return toActionError(err, "deletePack");
+  }
+}
+
+export async function applyPackAction(packId: string, scenarioId: string): Promise<ActionResult<ApplyPackResult>> {
+  const session = await requireSession();
+  if (!id.safeParse(packId).success || !id.safeParse(scenarioId).success) return { ok: false, error: "Choose a scenario." };
+  try {
+    const result = await applyPackToScenario(session.repo, packId, scenarioId);
+    revalidateAssets();
+    return { ok: true, data: result };
+  } catch (err) {
+    return toActionError(err, "applyPack");
   }
 }

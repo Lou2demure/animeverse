@@ -4,13 +4,14 @@ import { HardDrive, UserRoundPlus } from "lucide-react";
 import { CharacterArt } from "@/components/assets/character-art";
 import { formatBytes } from "@/lib/utils/format";
 import { LibraryManager } from "@/components/assets/library-manager";
+import { PackManager } from "@/components/assets/pack-manager";
 import { PageHeader } from "@/components/layout/page-header";
 import { AssetImage } from "@/components/ui/asset-image";
 import { ButtonLink } from "@/components/ui/button";
 import { Badge, EmptyState, Panel } from "@/components/ui/panel";
 import { requireSession } from "@/lib/auth/session";
 import { cn } from "@/lib/utils/cn";
-import { assetUrl } from "@/lib/visuals/urls";
+import { assetUrl, thumbUrl } from "@/lib/visuals/urls";
 
 export const metadata: Metadata = { title: "Assets" };
 
@@ -18,6 +19,7 @@ const TABS = [
   { id: "characters", label: "Character art" },
   { id: "backgrounds", label: "Backgrounds" },
   { id: "illustrations", label: "Illustrations" },
+  { id: "packs", label: "Packs" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -26,18 +28,25 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
   const sp = await searchParams;
   const tab: TabId = TABS.find((t) => t.id === sp.tab)?.id ?? "characters";
 
-  const [characters, imagesByCharacter, backgrounds, illustrations, usage] = await Promise.all([
+  const [characters, imagesByCharacter, backgrounds, illustrations, usage, packs, scenarios] = await Promise.all([
     repo.listCharacters({ limit: 500 }),
     repo.listAllCharacterImages(),
     repo.listLibraryAssets("background"),
     repo.listLibraryAssets("illustration"),
     repo.listAssetUsage(),
+    repo.listAssetPacks(),
+    repo.listScenarios({ limit: 500 }),
   ]);
 
   const allImages = Object.values(imagesByCharacter).flat();
   const files = allImages.length + backgrounds.length + illustrations.length;
   const bytes = [...allImages, ...backgrounds, ...illustrations].reduce((n, a) => n + (a.byteSize ?? 0), 0);
-  const counts: Record<TabId, number> = { characters: allImages.length, backgrounds: backgrounds.length, illustrations: illustrations.length };
+  const counts: Record<TabId, number> = {
+    characters: allImages.length,
+    backgrounds: backgrounds.length,
+    illustrations: illustrations.length,
+    packs: packs.length,
+  };
   const selectedId = typeof sp.character === "string" && characters.some((c) => c.id === sp.character) ? sp.character : characters[0]?.id;
   const selected = characters.find((c) => c.id === selectedId);
   const charOptions = characters.map((c) => ({ id: c.id, name: c.name }));
@@ -126,6 +135,17 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
 
       {tab === "backgrounds" && <LibraryManager kind="background" assets={backgrounds} usage={usage} characters={charOptions} />}
       {tab === "illustrations" && <LibraryManager kind="illustration" assets={illustrations} usage={usage} characters={charOptions} />}
+      {tab === "packs" && (
+        <PackManager
+          packs={packs}
+          scenarios={scenarios.map((s) => ({ id: s.id, title: s.title }))}
+          library={{
+            character: characters.map((c) => ({ id: c.id, name: c.name, thumb: assetUrl("character-images", c.primaryImagePath) })),
+            background: backgrounds.map((b) => ({ id: b.id, name: b.name, thumb: thumbUrl("scene-assets", b) })),
+            illustration: illustrations.map((i) => ({ id: i.id, name: i.name, thumb: thumbUrl("scene-assets", i) })),
+          }}
+        />
+      )}
     </>
   );
 }

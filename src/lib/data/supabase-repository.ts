@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { UserFacingError } from "@/lib/utils/errors";
 import { NotFoundError, type AssetUsage, type DataRepository } from "./repository";
 import { keywordsOf } from "@/lib/story/memory";
 import { StoryConflictError, type StoryInit, type StorySnapshot, type StoryState, type TurnDelta } from "@/lib/story/types";
@@ -12,6 +13,10 @@ import {
   personalitySchema,
   scenarioInputSchema,
   visualTraitsSchema,
+  assetPackInputSchema,
+  type AssetPack,
+  type AssetPackInput,
+  type PackItem,
   type Background,
   type Character,
   type CharacterImage,
@@ -52,6 +57,31 @@ function toProfile(row: ProfileRow): Profile {
     settings: parseSettings(row.settings),
     createdAt: row.created_at,
   };
+}
+
+const PACK_COLS = "id, name, description, created_at, updated_at, asset_pack_items(position, character_id, background_id, illustration_id)";
+
+type PackRow = {
+  id: string;
+  name: string;
+  description: string;
+  created_at: string;
+  updated_at: string;
+  asset_pack_items: { position: number; character_id: string | null; background_id: string | null; illustration_id: string | null }[] | null;
+};
+
+function toPack(row: unknown): AssetPack {
+  const r = row as PackRow;
+  const items: PackItem[] = [...(r.asset_pack_items ?? [])]
+    .sort((a, b) => a.position - b.position)
+    .map((i) =>
+      i.character_id
+        ? { kind: "character" as const, id: i.character_id }
+        : i.background_id
+          ? { kind: "background" as const, id: i.background_id }
+          : { kind: "illustration" as const, id: i.illustration_id! },
+    );
+  return { id: r.id, name: r.name, description: r.description, items, createdAt: r.created_at, updatedAt: r.updated_at };
 }
 
 function fail(context: string, error: { message: string; code?: string } | null): never {
@@ -469,6 +499,38 @@ export class SupabaseRepository implements DataRepository {
         trigger: i.trigger,
       })),
     };
+  }
+
+  async listAssetPacks(): Promise<AssetPack[]> {
+    const { data, error } = await this.db
+      .from("asset_packs")
+      .select(PACK_COLS)
+      .eq("owner_id", this.userId)
+      .order("updated_at", { ascending: false });
+    if (error) fail("Load packs", error);
+    return (data ?? []).map(toPack);
+  }
+
+  async getAssetPack(id: string): Promise<AssetPack | null> {
+    const { data, error } = await this.db.from("asset_packs").select(PACK_COLS).eq("id", id).eq("owner_id", this.userId).maybeSingle();
+    if (error) fail("Load pack", error);
+    return data ? toPack(data) : null;
+  }
+
+  async saveAssetPack(id: string | null, input: AssetPackInput): Promise<string> {
+    const p = assetPackInputSchema.parse(input);
+    const { data, error } = await this.db.rpc("save_asset_pack", { p_id: id, p });
+    // 23503: an item isn't one of this user's assets (composite FK).
+    if (error?.code === "23503") throw new NotFoundError("Asset");
+    if (error?.code === "54000") throw new UserFacingError(error.message);
+    if (error) fail("Pack", error);
+    return data as string;
+  }
+
+  async deleteAssetPack(id: string) {
+    const { data, error } = await this.db.from("asset_packs").delete().eq("id", id).eq("owner_id", this.userId).select("id");
+    if (error) fail("Delete pack", error);
+    if (!data?.length) throw new NotFoundError("Pack");
   }
 
   async setLocationBackground(scenarioId: string, locationId: string, backgroundId: string | null) {

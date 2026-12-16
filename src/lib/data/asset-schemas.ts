@@ -192,3 +192,30 @@ export const illustrationLinkSchema = z.object({
   playOnce: z.boolean().default(true),
 });
 export type IllustrationLink = z.infer<typeof illustrationLinkSchema>;
+
+// ---------------------------------------------------------------------------
+// Asset packs: reusable bundles of characters, backgrounds and illustrations.
+// A pack only references assets; deleting an asset removes it from packs.
+// ---------------------------------------------------------------------------
+export const PACK_ITEM_KINDS = ["character", "background", "illustration"] as const;
+export type PackItemKind = (typeof PACK_ITEM_KINDS)[number];
+export const MAX_PACK_ITEMS = 200;
+export const MAX_PACKS = 100;
+
+export const packItemSchema = z.object({ kind: z.enum(PACK_ITEM_KINDS), id: z.uuid() });
+export type PackItem = z.infer<typeof packItemSchema>;
+
+export const assetPackInputSchema = z.object({
+  name: z.string().trim().min(1, "Name the pack").max(80),
+  description: text(1000),
+  items: z
+    .array(packItemSchema)
+    .max(MAX_PACK_ITEMS, `A pack can hold up to ${MAX_PACK_ITEMS} items`)
+    .default([])
+    .transform((items) => {
+      const seen = new Set<string>();
+      return items.filter((i) => (seen.has(`${i.kind}:${i.id}`) ? false : (seen.add(`${i.kind}:${i.id}`), true)));
+    }),
+});
+export type AssetPackInput = z.infer<typeof assetPackInputSchema>;
+export type AssetPack = AssetPackInput & { id: string; createdAt: string; updatedAt: string };
