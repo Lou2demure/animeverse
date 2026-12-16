@@ -5,7 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DemoRepository } from "@/lib/data/demo-repository";
 import { characterInputSchema, scenarioInputSchema } from "@/lib/data/schemas";
 import { applyDeltaToState, MAX_RELATIONSHIP_STEP, validateTurn } from "@/lib/story/delta";
-import { mentionedIn, rankMemories } from "@/lib/story/memory";
+import { mentionedIn, rankMemories, stem } from "@/lib/story/memory";
+import { localRetriever, retrieveMemories, type MemoryRetriever } from "@/lib/story/retrieval";
 import type { TurnOutput } from "@/lib/story/narrate";
 import { initialRelationship, rewindTo, StoryConflictError, takeSnapshot, type StoryMemory, type StoryState } from "@/lib/story/types";
 import { toPlayView } from "@/lib/story/view";
@@ -127,6 +128,29 @@ describe("rankMemories", () => {
     const ms = [...Array.from({ length: 10 }, () => mem({ importance: 8 })), mem({ content: "critical", importance: 10, turn: 0 })];
     const out = rankMemories(ms, { turn: 30, presentIds: [], input: "" }, { total: 2, perCharacter: 2 });
     expect(out.map((m) => m.content)).toContain("critical");
+  });
+});
+
+describe("memory retrieval", () => {
+  it("stems so word forms match", () => {
+    for (const [a, b] of [["promised", "promise"], ["promises", "promise"], ["letters", "letter"], ["apologized", "apologise"], ["stopped", "stop"], ["kisses", "kiss"], ["studies", "study"], ["invitation", "invite"]]) {
+      expect(stem(a), `${a} ~ ${b}`).toBe(stem(b));
+    }
+    expect(stem("さくら")).toBe("さくら");
+  });
+
+  it("finds a memory by a different word form", () => {
+    const promise = mem({ characterId: null, content: "Hikari made a promise on the roof", keywords: ["promise", "roof"], importance: 3, turn: 1 });
+    const filler = Array.from({ length: 20 }, (_, i) => mem({ characterId: null, content: `chat ${i}`, importance: 3, turn: 18 }));
+    const picked = rankMemories([promise, ...filler], { turn: 20, presentIds: [], input: "You promised me!" }, { total: 3, perCharacter: 3 });
+    expect(picked[0]).toBe(promise);
+  });
+
+  it("falls back to the local retriever when another one fails", async () => {
+    const broken: MemoryRetriever = { name: "broken", retrieve: async () => { throw new Error("down"); } };
+    const ms = [mem({ content: "a" })];
+    const q = { turn: 2, presentIds: [A], input: "" };
+    expect(await retrieveMemories(ms, q, broken)).toEqual(await localRetriever.retrieve(ms, q));
   });
 });
 

@@ -48,8 +48,10 @@ src/
     storage/                  FileStorage (Supabase Storage or local disk in demo mode)
     services/assets.ts        upload pipeline: validate, thumbnail, store, DB row, rollback, replace
     visuals/                  catalog (what a scenario may show), resolver (AI instructions → assets + fallbacks)
-    story/                    play engine: types, memory ranking, narrate_turn task + demo storyteller,
-                              turn validation (delta.ts), engine (start/playTurn), actions, client-safe view
+    story/                    play engine: types, memory ranking (memory.ts) behind a retriever interface
+                              (retrieval.ts), memory consolidation (consolidate.ts), narrate_turn task + demo
+                              storyteller, turn validation (delta.ts), engine (start/playTurn), recap.ts,
+                              actions, client-safe view
 supabase/
   migrations/                 schema + RLS + storage buckets/policies
   tests/                      Supabase shim for plain Postgres + RLS test script
@@ -126,3 +128,13 @@ The story model never sees file paths or invents images. For each scenario, `bui
 ## Story turns
 
 `playTurn` (server only) loads the saved state, ranks memories, asks `narrate_turn` for a structured turn, validates it into a `TurnDelta` (`validateTurn`: ids only, clamped numbers, real asset refs) and saves it in one transaction (`apply_story_turn` RPC with a row lock and an expected-turn check; demo: one mutate using the same `applyDeltaToState` logic). The model never writes to the database. The browser gets a `PlayView` without character sheets, secrets or consequence text.
+
+The SQL turn function is a chain of wrappers, one per feature migration: `apply_story_turn` (0014: memory consolidation) → `apply_story_turn_endings` (0012: endings, refuses turns once ended) → `apply_story_turn_knowledge` (0007–0011: chapters, NPC pairs, who knows what, turn snapshot) → `apply_story_turn_core` (0005). `branch_story` is chained the same way (`branch_story` 0014 → `branch_story_endings` 0012 → `branch_story_core` 0010). To add a feature, rename the current top function and wrap it.
+
+**Memory retrieval** goes through `MemoryRetriever` (`story/retrieval.ts`). The only retriever is `local` (importance + recency + presence + stemmed keyword overlap; free, no external service). A future semantic retriever plugs in there and must fall back to `local` on failure (`retrieveMemories` does this). Adding a paid service needs Louis's approval first.
+
+**Memory consolidation**: when one character has at least 8 first-hand, everyday memories (importance ≤ 3, not promises, secrets or revelations) older than 12 turns, the engine merges up to 12 into one summary (`consolidate_memories` task; a plain digest if the AI call fails) and saves it with the turn. The originals stay in the database, inactive, with `superseded_turn`; branching from an earlier turn reactivates them.
+
+**Endings**: the storyteller may return `state.ending` (happy, bittersweet, tragic, open + epilogue) from turn 8. The story is then completed: no more turns, no saves; branching from an earlier turn or loading a save reopens that path.
+
+**Save slots** (`story_saves`) store a name and a turn; loading one branches from that turn, so it never overwrites anything.

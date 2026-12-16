@@ -22,6 +22,9 @@ This is the checklist for the first real deployment (Supabase + Anthropic + Verc
    | `…0009_npc_relationships` | Relationships between characters |
    | `…0010_branch_from_turn` | Per-turn state, branching from earlier turns |
    | `…0011_event_knowledge` | Who knows what (rumours, false beliefs) |
+   | `…0012_story_endings` | Story endings (`story_sessions.ending`) |
+   | `…0013_story_saves` | Save slots (`story_saves`, `save_story_point`) |
+   | `…0014_memory_consolidation` | Merging old minor memories (`character_memories.superseded_turn`) |
 3. **Auth** → URL configuration: set **Site URL** to the app's URL and add `<app-url>/auth/callback` to **Redirect URLs** (add the Vercel preview pattern too if you use previews, e.g. `https://*-<team>.vercel.app/auth/callback`).
 4. **Auth** → Providers: email is on by default. Decide whether to require email confirmation; the app handles both.
 5. Storage needs no manual setup: the migrations create the private buckets `character-images` and `scene-assets` (10 MB per file, PNG/JPEG/WebP/GIF).

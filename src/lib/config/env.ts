@@ -19,7 +19,8 @@ const schema = z.object({
   AI_MODEL: z.string().min(1).default("claude-opus-5-5"),
   AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(30),
 
-  /** "mock" for now; real adapters register here in Phase 6. */
+  /** Which memory retriever picks the memories for each turn. Only "local" (free, built in) exists today. */
+  MEMORY_RETRIEVER: z.enum(["local"]).default("local"),
 
   /** Force demo mode even when Supabase is configured. */
   DEMO_MODE: z.enum(["true", "false"]).optional(),

@@ -20,9 +20,9 @@ These came directly from the product owner. Every phase must keep them.
 | 1. Foundation | ✅ Done |
 | 2. Character and scenario creation, user-uploaded visual assets | ✅ Done (2026-12-16) |
 | 3. Playable vertical slice (start story, AI turns with visuals, choices + free text, save/resume, real memory and relationship writes) | ✅ Done (2026-12-16, branch `phase-3`) |
-| 4. Narrative intelligence (chapters, branching saves, richer consequences, multi-character scenes) | 🟡 Mostly done on `phase-4`: chapters ✅, branching ✅, relationships between characters ✅; branching from an earlier turn and deeper multi-character direction next |
-| 5. Deep memory (embeddings retrieval, memory consolidation, beliefs vs truth, character knowledge) | Not started (ranking and summaries already work) |
-| 6. Visual asset packs and stage polish (transitions, sprite animation) | Asset packs ✅ (2026-12-16, branch `phase-4`); stage polish not started |
+| 4. Narrative intelligence (chapters, branching saves, richer consequences, multi-character scenes) | ✅ Chapters, branching (any turn), relationships between characters (`phase-4`, `phase-5`); endings, save slots, recap (`phase-6`). Deeper multi-character direction still open |
+| 5. Deep memory (embeddings retrieval, memory consolidation, beliefs vs truth, character knowledge) | ✅ Who knows what (`phase-5`); consolidation and a swappable retriever with a local stemmed ranker (`phase-6`). Embedding retrieval waits for Louis's OK on a provider |
+| 6. Visual asset packs and stage polish (transitions, sprite animation) | ✅ Asset packs (`phase-4`), stage polish (`phase-5`) |
 | 7. Polish and deployment | Deployment prep ✅ (docs, deep health check, smoke script); first live deploy waits for credentials |
 
 The old Phase 6 ("visual generation") was removed at Louis's request.
@@ -193,6 +193,15 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 - Everything respects the "Reduce motion" setting (`motion` prop on `VisualStage`) and the system's reduced-motion preference (`[data-motion]` in `globals.css`).
 - Not yet: sprite idle animation, per-character outfit persistence across scenes, screen shake or flash effects.
 
+### Phase 6: endings, save slots, recap, memory consolidation (branch `phase-6`)
+
+- **Endings.** From turn 8 the storyteller may end the story with `state.ending` (happy, bittersweet, tragic or open, with a title and an epilogue). The story is marked completed, takes no more turns or saves, and the play screen shows an ending card ("Choose differently" opens the Backlog to branch; "Load a save"; "Endings you've found"). The scenario page lists the endings found across playthroughs ("1 of 4 kinds of ending"), and story cards show an ending badge. SQL: migration `0012` (`story_sessions.ending`; the turn wrapper refuses turns on an ended story; branching from an earlier turn reopens it). The demo storyteller ends the story when you say goodbye, farewell or "the end" at turn 8 or later.
+- **Save slots.** "Saves" in the play header: name the current point; "Load" opens a copy of the story from that turn (a branch), so loading never overwrites anything. Up to 30 per story. SQL: migration `0013` (`story_saves`, `save_story_point`, which takes the turn and preview from the database).
+- **Recap.** "Previously…" opens when you come back to a story you last played more than 30 minutes ago (once per browser session), and from Story notes. Built from saved state only (closed chapters, running summary, top events, where you stand with each character, the last exchange); no AI call.
+- **Memory consolidation.** See ARCHITECTURE.md ("Memory consolidation"). SQL: migration `0014`. The demo storyteller writes a "[Demo] … remembers N small moments" summary.
+- **Retrieval interface.** `MemoryRetriever` with the `local` retriever (now with light stemming, so "promised" finds "promise"). `MEMORY_RETRIEVER=local` is the only option; no paid service was added.
+- `/api/health?deep=1` probes the new migrations (it can now probe a column, not only a table).
+
 ### Deployment prep
 
 - `docs/DEPLOYMENT.md`: Supabase setup with migration order, auth URLs, Anthropic and Vercel settings, an env var table, and a smoke test checklist.
@@ -203,13 +212,13 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 ### Tests (all passing at handoff)
 
 - `npm run typecheck`, `npm run lint`: clean.
-- `npm test`: 68 Vitest unit tests (packs, chapters, branching from any turn, character-to-character relationships, who-knows-what and recall by name included), including 14 for the visual resolver and 13 for the story engine (memory ranking, turn validation and clamping, state application, no secrets in the play view, and a full demo playthrough: opening → cold choice → free text that triggers a recalled memory → consequence firing → stale-turn rejection).
-- `npm run test:db`: five suites (`packs_test.sql` added; `story_test.sql` also covers chapters and branching) on a real local Postgres 16 with a Supabase shim:
+- `npm test`: 80 Vitest unit tests (packs, chapters, branching from any turn, character-to-character relationships, who-knows-what, recall by name, endings, save slots, recap, memory consolidation and stemmed retrieval included), including 14 for the visual resolver and 13 for the story engine (memory ranking, turn validation and clamping, state application, no secrets in the play view, and a full demo playthrough: opening → cold choice → free text that triggers a recalled memory → consequence firing → stale-turn rejection).
+- `npm run test:db`: five suites (`story_test.sql` also covers chapters, branching, endings, save slots and memory consolidation) on a real local Postgres 16 with a Supabase shim:
   - `rls_test.sql`: cross-user isolation for every table and storage policies;
   - `authoring_test.sql`: save/duplicate functions for characters and scenarios;
   - `story_test.sql`: `start_story` and `apply_story_turn` (scene change on new location, clamped relationship steps with reasons, memory importance clamp, decision memory and keywords, flag upsert, witnesses, consequences scheduled and fired, stale turn rejected, another user can't read or write the story);
   - `visuals_test.sql`: locations, backgrounds, illustration triggers, stable location ids, duplicate remapping, delete behaviour, and that user B cannot attach user A's backgrounds, illustrations or locations.
-- `npm run test:e2e`: 14 Playwright tests, including the play loop (upload art → ready scenario → Start story → choice → free text → the character remembers → story notes → reload resumes → skip/auto → consequence fires → chapter closes → branch, play the branch, back to the original → delete both) and asset packs (build, add to a scenario, add again is a no-op, edit, delete), and a draft scenario explaining why it can't start. Earlier tests: (desktop; foundation also on mobile), including the full asset flow (upload art into slots, custom expression, backgrounds, illustrations, attach to a scenario, stage preview fallbacks, reload persistence, usage list, replace, delete with fallback, no broken images) and upload security (wrong type rejected, other users get 404 on your files, forged uploads rejected).
+- `npm run test:e2e`: 14 Playwright tests, including the play loop (upload art → ready scenario → Start story → choice → free text → the character remembers → story notes → reload resumes → skip/auto → consequence fires → chapter closes → recap → save slot → branch, play the branch, back to the original → branch from turn 2 → play on to an ending → endings on the scenario page and story cards → load the save → delete all) and asset packs (build, add to a scenario, add again is a no-op, edit, delete), and a draft scenario explaining why it can't start. Earlier tests: (desktop; foundation also on mobile), including the full asset flow (upload art into slots, custom expression, backgrounds, illustrations, attach to a scenario, stage preview fallbacks, reload persistence, usage list, replace, delete with fallback, no broken images) and upload security (wrong type rejected, other users get 404 on your files, forged uploads rejected).
 
 ### Known gaps and risks
 
@@ -219,7 +228,9 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 - The demo store is single-instance JSON; not for production.
 - The Supabase story path (`start_story`, `apply_story_turn`, `getStory`) is tested in Postgres but not yet against live Supabase/PostgREST.
 - The real Claude storyteller has not been played with an API key in this environment; the prompt and schema are tested through the demo storyteller only. Expect to tune `NARRATE_SYSTEM` after the first real sessions.
-- `getStory` loads up to 300 character memories and 80 messages per turn; fine for now, needs paging or SQL-side ranking for very long stories.
+- `getStory` loads up to 300 active character memories and 80 messages per turn. Consolidation keeps the active set small, but very long stories may still need SQL-side ranking.
+- Endings, saves and consolidation are tested on Postgres and in demo mode, not yet on live Supabase.
+- The ending rule ("from turn 8, when the story has reached a natural close") is prompt-only for the real storyteller; tune it after real sessions.
 
 ## Phase 4 plan (next): narrative intelligence
 

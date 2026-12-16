@@ -7,7 +7,8 @@ import { UserFacingError } from "@/lib/utils/errors";
 import { buildVisualCatalog, type VisualCatalog } from "@/lib/visuals/catalog";
 import { validateTurn } from "./delta";
 import { CONSOLIDATE_SYSTEM, consolidationPrompt, consolidationSchema, fallbackSummary, pickConsolidation, toConsolidation, validConsolidation } from "./consolidate";
-import { mentionedIn, rankMemories } from "./memory";
+import { mentionedIn } from "./memory";
+import { retrieveMemories } from "./retrieval";
 import { NARRATE_SYSTEM, buildTurnContext, turnOutputSchema } from "./narrate";
 import { initialRelationship, StoryConflictError, type StorySnapshot, type StoryState, type TurnDelta } from "./types";
 
@@ -167,7 +168,7 @@ export async function playTurn(ctx: Ctx, storyId: string, input: TurnInput): Pro
   // about someone brings back what they (and others) remember of them.
   const mentioned = mentionedIn(playerInput?.text ?? "", state.snapshot.cast);
   const presentIds = [...new Set([...state.characters.filter((c) => c.isPresent).map((c) => c.characterId), ...mentioned])];
-  const memories = rankMemories(state.memories, { turn: state.session.turn + 1, presentIds, input: playerInput?.text ?? "" });
+  const memories = await retrieveMemories(state.memories, { turn: state.session.turn + 1, presentIds, input: playerInput?.text ?? "" });
 
   const result = await getAI().run(
     {
