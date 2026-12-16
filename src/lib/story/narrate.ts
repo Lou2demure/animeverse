@@ -89,8 +89,21 @@ export const turnOutputSchema = z.object({
     flags: z.array(z.object({ key: z.string(), value: z.string() })),
     scheduleConsequences: z.array(z.object({ description: z.string(), triggerCondition: z.string(), afterTurns: z.number().int() })),
     firedConsequences: z.array(z.string()).describe("Refs (Q1…) of pending consequences that happened this turn"),
-    entering: z.array(z.string()),
-    leaving: z.array(z.string()),
+    entering: z
+      .array(z.object({ character: z.string(), reason: z.string().describe("Why they come, in a few words, from their own point of view") }))
+      .describe("Characters who arrive this turn"),
+    leaving: z
+      .array(z.object({ character: z.string(), reason: z.string().describe("Why they go, in a few words") }))
+      .describe("Characters who leave this turn"),
+    agendas: z
+      .array(
+        z.object({
+          character: z.string(),
+          goal: z.string().describe("What they want right now, in a short phrase; empty to keep the current one"),
+          whereabouts: z.string().describe("If off stage: where they are and what they're doing; else empty"),
+        }),
+      )
+      .describe("Update when a character's goal changes or when they go off stage"),
     moods: z.array(z.object({ character: z.string(), mood: z.string() })),
     summary: z.string().nullable().describe("Updated story-so-far summary when asked, else null"),
     ending: z
@@ -118,6 +131,8 @@ Rules:
 - Knowledge is real: a character only knows events listed as known to them, and acts on the version they believe. When someone learns of an event (told, rumour, deduction), record it in state.knowledge, with believedVersion when what they heard is distorted.
 - Pending consequences are real. When one's trigger condition is met, make it happen and list its ref in firedConsequences.
 - Choices: 2 to 4 short, distinct actions or lines the protagonist could take. Never reveal hidden numbers, flags or outcomes in choice text.
+- Characters are people with their own lives. Each has a current goal (AGENDAS) and pursues it: they start conversations, change the subject, interrupt, ask for things, or leave to do something else. Off-stage characters keep doing what AGENDAS says and may arrive on their own when their goal brings them here (state.entering, with their reason). At most one unprompted arrival or departure per turn, and only when it makes sense. Update agendas when a goal is reached, abandoned or changes, and give whereabouts when someone leaves.
+- Multi-character scenes: when several characters are present, let them talk to each other as well as to the protagonist, and let their relationships with each other show. Keep at most three characters on stage.
 - Characters also have feelings about each other (npcRelationshipChanges): jealousy, rivalry, friendship between cast members should shift when the story gives them reason.
 - Relationship changes are small and justified (usually ±1 to ±8). Only change what this turn's events earn. Give a short reason.
 - Memories: record what characters would genuinely remember from this turn (promises, revelations, arguments, kindnesses), from their own perspective, with an honest epistemic status. 0 to 4 per turn.
@@ -181,6 +196,12 @@ export function buildTurnContext(opts: {
   out.push(`CURRENT LOCATION: ${loc ? `${locRef} ${loc.name}` : "unspecified"}`);
   const present = state.characters.filter((c) => c.isPresent);
   out.push(`PRESENT: ${present.map((c) => `${ref(c.characterId)} ${nameOf.get(c.characterId)}${c.mood ? ` (${c.mood})` : ""}`).join(", ") || "nobody but the protagonist"}`);
+  const away = state.characters.filter((c) => !c.isPresent);
+  if (away.length) out.push(`ELSEWHERE: ${away.map((c) => `${ref(c.characterId)} ${nameOf.get(c.characterId)}`).join(", ")}`);
+  out.push("\nAGENDAS (hidden from the player; set one for anyone without a goal):");
+  for (const c of state.characters) {
+    out.push(`- ${ref(c.characterId)} ${nameOf.get(c.characterId)}: wants ${c.goal || "(no goal yet)"}${!c.isPresent ? `; now ${c.whereabouts || "somewhere else"}` : ""}`);
+  }
 
   out.push("\nRELATIONSHIPS TOWARD THE PROTAGONIST (hidden from the player):");
   for (const r of state.relationships) {
@@ -295,6 +316,7 @@ registerMockResponder("narrate_turn", (req) => {
     firedConsequences: [],
     entering: [],
     leaving: [],
+    agendas: [],
     moods: [],
     summary: null,
     chapterEnd: null,
@@ -307,6 +329,7 @@ registerMockResponder("narrate_turn", (req) => {
     if (lead) {
       beats.push({ kind: "dialogue", speaker: lead.ref, text: `So you're ${protagonist}. I've heard about you.`, expression: "neutral" });
       state.flags.push({ key: `met_${lead.name.toLowerCase().split(" ")[0]}`, value: "true" });
+      state.agendas.push({ character: lead.ref, goal: `size up ${protagonist}`, whereabouts: "" });
       state.event = { title: `Meeting ${lead.name}`, description: `${protagonist} met ${lead.name} for the first time.`, importance: "moderate", witnesses: [lead.ref] };
       state.memories.push({
         character: lead.ref,
@@ -359,6 +382,13 @@ registerMockResponder("narrate_turn", (req) => {
         keywords: said.toLowerCase().match(/[a-z]{4,}/g)?.slice(0, 5) ?? [],
       });
       state.moods.push({ character: lead.ref, mood: tone === "positive" ? "warm" : tone === "negative" ? "hurt" : "curious" });
+      // Characters act on their own account: someone off stage comes looking, and goals follow the mood.
+      if (!present.includes(lead.ref)) state.entering.push({ character: lead.ref, reason: `came looking for ${protagonist}` });
+      state.agendas.push({
+        character: lead.ref,
+        goal: tone === "positive" ? `get closer to ${protagonist}` : tone === "negative" ? `keep ${protagonist} at arm's length` : `work out what ${protagonist} is after`,
+        whereabouts: "",
+      });
       if (tone === "negative") {
         state.scheduleConsequences.push({
           description: `${lead.name} tells others how ${protagonist} treated them.`,
@@ -369,6 +399,10 @@ registerMockResponder("narrate_turn", (req) => {
       state.flags.push({ key: "last_tone", value: tone });
       // Someone else present reacts to how the lead was treated.
       const other = cast.find((c) => c.ref !== lead.ref && present.includes(c.ref));
+      if (other && tone === "negative") {
+        state.leaving.push({ character: other.ref, reason: "doesn't want to be part of this" });
+        state.agendas.push({ character: other.ref, goal: `check on ${lead.name} later`, whereabouts: "waiting outside" });
+      }
       if (other && tone !== "neutral") {
         state.npcRelationshipChanges.push(
           tone === "positive"
@@ -410,7 +444,7 @@ registerMockResponder("narrate_turn", (req) => {
         ? [
             { character: lead.ref, position: null, expression: beats.at(-1)?.expression ?? "neutral", pose: null, outfit: null },
             ...present
-              .filter((r) => r !== lead.ref)
+              .filter((r) => r !== lead.ref && !state.leaving.some((x) => x.character === r))
               .slice(0, 2)
               .map((r) => ({ character: r, position: null, expression: "neutral", pose: null, outfit: null })),
           ]

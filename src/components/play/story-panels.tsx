@@ -35,6 +35,10 @@ export function BacklogModal({
           <li key={m.seq} className={cn("text-sm", m.kind === "player" && "rounded-lg bg-accent-soft px-3 py-2")}>
             {m.kind === "narration" ? (
               <p className="italic text-ink-muted">{m.content}</p>
+            ) : m.kind === "system" ? (
+              <p className="text-xs uppercase tracking-widest text-ink-faint" data-testid="movement">
+                {m.content}
+              </p>
             ) : (
               <p>
                 <span className="font-semibold text-ink">{m.kind === "player" ? view.protagonistName : m.speakerName}</span>

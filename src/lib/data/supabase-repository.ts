@@ -733,7 +733,7 @@ export class SupabaseRepository implements DataRepository {
     if (!s) return null;
     const [msgs, chars, rels, flags, cons, cmem, smem, events, chaps, npc, saves] = await Promise.all([
       this.db.from("dialogue_messages").select("seq, turn, kind, speaker_character_id, speaker_name, content, expression").eq("session_id", id).order("seq", { ascending: false }).limit(messageLimit),
-      this.db.from("character_states").select("character_id, is_present, emotional_state, current_outfit").eq("session_id", id),
+      this.db.from("character_states").select("character_id, is_present, emotional_state, current_outfit, current_goals, whereabouts").eq("session_id", id),
       this.db.from("relationship_states").select("subject_character_id, label, friendship, affection, trust, romance, respect, rivalry, hostility, jealousy").eq("session_id", id).is("target_character_id", null),
       this.db.from("story_flags").select("key, value").eq("session_id", id),
       this.db.from("pending_consequences").select("id, description, trigger_condition, earliest_scene_index, status").eq("session_id", id).eq("status", "pending").order("created_at"),
@@ -786,6 +786,8 @@ export class SupabaseRepository implements DataRepository {
         isPresent: c.is_present,
         mood: (c.emotional_state as { mood?: string } | null)?.mood ?? "",
         outfit: c.current_outfit,
+        goal: Array.isArray(c.current_goals) && typeof c.current_goals[0] === "string" ? c.current_goals[0] : "",
+        whereabouts: c.whereabouts ?? "",
       })),
       relationships: (rels.data ?? []).map((r) => ({
         characterId: r.subject_character_id!,

@@ -241,7 +241,7 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
             <DialogueBox
               speaker={beat.kind === "player" ? view.protagonistName : (beat.speakerName ?? undefined)}
               speakerColor={beat.kind === "player" ? PLAYER_COLOR : colorOf(beat.speakerId)}
-              kind={beat.kind === "narration" ? "narration" : beat.kind === "thought" ? "thought" : "dialogue"}
+              kind={beat.kind === "narration" || beat.kind === "system" ? "narration" : beat.kind === "thought" ? "thought" : "dialogue"}
             >
               <Typewriter
                 key={beat.seq}

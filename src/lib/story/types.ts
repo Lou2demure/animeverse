@@ -90,7 +90,16 @@ export type RelationshipState = RelationshipValues & { characterId: string; labe
 /** How one cast member feels about another (directed). Only pairs that have changed are stored. */
 export type NpcRelationshipState = RelationshipValues & { fromId: string; toId: string; label: string };
 export type StoryChapter = { index: number; title: string; summary: string; status: "active" | "completed"; startedTurn: number };
-export type CharacterPlayState = { characterId: string; isPresent: boolean; mood: string; outfit: string | null };
+export type CharacterPlayState = {
+  characterId: string;
+  isPresent: boolean;
+  mood: string;
+  outfit: string | null;
+  /** What they want right now (hidden from the player). */
+  goal?: string;
+  /** Where they are and what they're doing while off stage (hidden from the player). */
+  whereabouts?: string;
+};
 
 export type StorySessionInfo = {
   id: string;
@@ -150,6 +159,10 @@ export type TurnDelta = {
   shownIllustrationId: string | null;
   presence: { characterId: string; isPresent: boolean }[];
   moods: { characterId: string; mood: string }[];
+  /** Characters who came or went this turn on their own account, with why. */
+  movements: { characterId: string; entered: boolean; reason: string }[];
+  /** Updated goals / whereabouts (empty string = unchanged). */
+  agendas: { characterId: string; goal: string; whereabouts: string }[];
   relationshipChanges: { characterId: string; dimension: RelationshipDimension; amount: number; reason: string }[];
   npcRelationshipChanges: { fromId: string; toId: string; dimension: RelationshipDimension; amount: number; reason: string }[];
   memories: Omit<StoryMemory, "id" | "turn">[];

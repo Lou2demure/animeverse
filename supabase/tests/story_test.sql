@@ -308,6 +308,28 @@ do $$ begin
   assert (select count(*) from character_memories where session_id = (select v from ids where k='m5') and content like 'Hikari remembers three%' and is_active) = 1, 'full copy has the summary';
 end $$;
 
+-- Character autonomy: goals, whereabouts and arrival lines (turn 6 of the turn-2 branch)
+select public.apply_story_turn((select v from ids where k='b2'), 5, jsonb_build_object(
+  'turn', 6, 'locationId', (select v from ids where k='l1'),
+  'beats', jsonb_build_array(
+    jsonb_build_object('kind', 'system', 'speakerId', (select v from ids where k='c2'), 'speakerName', 'Ren', 'content', 'Ren arrives: looking for Hikari'),
+    jsonb_build_object('kind', 'narration', 'content', 'Ren waves.')),
+  'choices', jsonb_build_array('a', 'b'),
+  'presence', jsonb_build_array(jsonb_build_object('characterId', (select v from ids where k='c2'), 'isPresent', true)),
+  'agendas', jsonb_build_array(
+    jsonb_build_object('characterId', (select v from ids where k='c1'), 'goal', 'finish the budget', 'whereabouts', 'council room'),
+    jsonb_build_object('characterId', (select v from ids where k='c2'), 'goal', '', 'whereabouts', ''))));
+do $$ declare b uuid := (select v from ids where k='b2'); begin
+  assert (select current_goals ->> 0 from character_states where session_id = b and character_id = (select v from ids where k='c1')) = 'finish the budget', 'goal saved';
+  assert (select whereabouts from character_states where session_id = b and character_id = (select v from ids where k='c1')) = 'council room', 'whereabouts saved';
+  assert (select count(*) from dialogue_messages where session_id = b and kind = 'system' and content like 'Ren arrives%') = 1, 'arrival line saved';
+  assert (select state -> 'characters' @> jsonb_build_array(jsonb_build_object('whereabouts', 'council room')) from story_turn_states where session_id = b and turn = 6), 'snapshot has the goals';
+end $$;
+insert into ids select 'g5', public.branch_story((select v from ids where k='b2'), 'before the goals', 5);
+do $$ begin
+  assert (select whereabouts from character_states where session_id = (select v from ids where k='g5') and character_id = (select v from ids where k='c1')) = '', 'branch from before: no whereabouts';
+end $$;
+
 -- Save slots: the current point under a name; the turn comes from the database
 insert into ids select 'sv', public.save_story_point((select v from ids where k='st'), '  ');
 insert into ids select 'sv2', public.save_story_point((select v from ids where k='st'), 'Before the rumor spreads');

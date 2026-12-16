@@ -102,6 +102,7 @@ function output(p: Partial<Omit<TurnOutput, "state">> & { state?: Partial<TurnOu
       firedConsequences: [],
       entering: [],
       leaving: [],
+      agendas: [],
       moods: [],
       summary: null,
       chapterEnd: null,
@@ -172,14 +173,45 @@ describe("validateTurn", () => {
     );
     expect(delta.turn).toBe(3);
     expect(delta.beats.map((b) => [b.kind, b.speakerId])).toEqual([
+      ["system", B], // Ren wasn't here: an arrival line comes first
       ["dialogue", A],
       ["narration", null],
       ["dialogue", B],
     ]);
-    expect(delta.beats[0].expression).toBe("happy_smile");
+    expect(delta.beats[0].content).toBe("Ren arrives.");
+    expect(delta.beats[1].expression).toBe("happy_smile");
     expect(warnings.join(" ")).toMatch(/protagonist/);
     // Ren spoke, so Ren is now present.
     expect(delta.presence.find((p) => p.characterId === B)?.isPresent).toBe(true);
+  });
+
+  it("characters come and go with reasons, and keep their own goals", () => {
+    const { delta } = validateTurn(
+      output({
+        beats: [{ kind: "dialogue", speaker: "C1", text: "I have to go.", expression: null }],
+        state: {
+          entering: [{ character: "Ren", reason: "  looking for Hikari " }],
+          leaving: [{ character: "C1", reason: "student council meeting" }, { character: "Ghost", reason: "x" }],
+          agendas: [
+            { character: "C1", goal: "finish the budget", whereabouts: "council room" },
+            { character: "C2", goal: "", whereabouts: "" },
+          ],
+        },
+      }),
+      { state, catalog, playerInput: null },
+    );
+    expect(delta.movements).toEqual([
+      { characterId: A, entered: false, reason: "student council meeting" },
+      { characterId: B, entered: true, reason: "looking for Hikari" },
+    ]);
+    expect(delta.beats.map((b) => b.content)).toEqual(["Ren arrives: looking for Hikari", "I have to go.", "Hikari leaves: student council meeting"]);
+    // She spoke this turn but left at the end: absent, and off the stage.
+    expect(delta.presence.find((p) => p.characterId === A)?.isPresent).toBe(false);
+    expect(delta.stage.characters.some((c) => c.character === A)).toBe(false);
+    expect(delta.agendas).toEqual([{ characterId: A, goal: "finish the budget", whereabouts: "council room" }]);
+    let n = 0;
+    const next = applyDeltaToState(state, delta, () => `x${n++}`, "2026-01-01T00:00:00Z");
+    expect(next.characters.find((c) => c.characterId === A)).toMatchObject({ isPresent: false, goal: "finish the budget", whereabouts: "council room" });
   });
 
   it("clamps relationship steps and ignores unknown characters", () => {

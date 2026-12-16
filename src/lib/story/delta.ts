@@ -70,16 +70,23 @@ export function validateTurn(
   for (const fallback of ["Continue", "Wait and observe"]) if (choices.length < 2 && !choices.includes(fallback)) choices.push(fallback);
 
   // ---- presence & location -------------------------------------------------
-  const presence = new Map(state.characters.map((c) => [c.characterId, c.isPresent]));
-  for (const k of out.state.entering) {
-    const id = charId(k);
-    if (id) presence.set(id, true);
+  const wasPresent = new Map(state.characters.map((c) => [c.characterId, c.isPresent]));
+  const presence = new Map(wasPresent);
+  const reasons = new Map<string, string>();
+  for (const k of out.state.entering ?? []) {
+    const id = charId(k.character);
+    if (!id) continue;
+    presence.set(id, true);
+    reasons.set(id, text(k.reason, 120));
   }
-  for (const k of out.state.leaving) {
-    const id = charId(k);
-    if (id) presence.set(id, false);
+  const leaving = new Set<string>();
+  for (const k of out.state.leaving ?? []) {
+    const id = charId(k.character);
+    if (!id) continue;
+    leaving.add(id);
+    reasons.set(id, text(k.reason, 120));
   }
-  // Anyone speaking or shown on stage is present.
+  // Anyone speaking or shown on stage is present (unless they leave at the end of the turn).
   for (const b of beats) if (b.speakerId) presence.set(b.speakerId, true);
 
   const stageResult = resolveStage(
@@ -94,6 +101,24 @@ export function validateTurn(
   );
   warnings.push(...stageResult.warnings);
   for (const c of stageResult.characters) if (castIds.has(c.characterId)) presence.set(c.characterId, true);
+  for (const id of leaving) presence.set(id, false);
+  // Arrivals and departures are shown as short system lines: arrivals first, departures last.
+  const movements: TurnDelta["movements"] = [];
+  for (const [id, now] of presence) {
+    if (now === (wasPresent.get(id) ?? false)) continue;
+    movements.push({ characterId: id, entered: now, reason: reasons.get(id) ?? "" });
+  }
+  const line = (m: TurnDelta["movements"][number]) => ({
+    kind: "system" as const,
+    speakerId: m.characterId,
+    speakerName: nameOf.get(m.characterId) ?? null,
+    content: `${nameOf.get(m.characterId) ?? "Someone"} ${m.entered ? "arrives" : "leaves"}${m.reason ? `: ${m.reason}` : "."}`,
+    expression: null,
+  });
+  if (state.session.turn > 0) {
+    beats.unshift(...movements.filter((m) => m.entered).map(line));
+    beats.push(...movements.filter((m) => !m.entered).map(line));
+  }
   const locationId = stageResult.locationId ?? state.session.locationId;
 
   // Store the instruction with real ids so a reload re-resolves the same stage
@@ -101,7 +126,7 @@ export function validateTurn(
   const stage: VisualInstruction = {
     location: locationId,
     background: stageResult.background.fallback === "none" && !catalog.locations.find((l) => l.id === locationId)?.backgroundId ? stageResult.background.id : null,
-    characters: stageResult.characters.map((c) => ({
+    characters: stageResult.characters.filter((c) => !leaving.has(c.characterId)).map((c) => ({
       character: c.characterId,
       position: c.position,
       expression: c.requested.expression,
@@ -217,6 +242,13 @@ export function validateTurn(
     ),
   ];
 
+  const agendas = (out.state.agendas ?? []).flatMap((a) => {
+    const id = charId(a.character);
+    const goal = text(a.goal ?? "", 160);
+    const whereabouts = text(a.whereabouts ?? "", 160);
+    return id && (goal || whereabouts) ? [{ characterId: id, goal, whereabouts }] : [];
+  });
+
   const moods = out.state.moods.flatMap((m) => {
     const id = charId(m.character);
     return id ? [{ characterId: id, mood: text(m.mood, 40) }] : [];
@@ -254,6 +286,8 @@ export function validateTurn(
       shownIllustrationId: stageResult.illustration?.id ?? null,
       presence: [...presence].map(([characterId, isPresent]) => ({ characterId, isPresent })),
       moods,
+      movements,
+      agendas,
       relationshipChanges,
       npcRelationshipChanges,
       knowledgeUpdates,
@@ -284,6 +318,12 @@ export function applyDeltaToState(state: StoryState, delta: TurnDelta, ids: () =
   for (const p of delta.presence) {
     const c = s.characters.find((x) => x.characterId === p.characterId);
     if (c) c.isPresent = p.isPresent;
+  }
+  for (const a of delta.agendas ?? []) {
+    const c = s.characters.find((x) => x.characterId === a.characterId);
+    if (!c) continue;
+    if (a.goal) c.goal = a.goal;
+    if (a.whereabouts) c.whereabouts = a.whereabouts;
   }
   for (const m of delta.moods) {
     const c = s.characters.find((x) => x.characterId === m.characterId);
