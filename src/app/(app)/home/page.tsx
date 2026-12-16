@@ -58,8 +58,8 @@ export default async function HomePage() {
       <section>
         <SectionHeader kicker="Create" title="Start something new" />
         <div className="grid gap-4 sm:grid-cols-3">
-          <QuickLink href="/characters" icon={<UserRoundPlus />} title="Characters" body={`${counts.characters} in your library`} />
-          <QuickLink href="/scenarios" icon={<LibraryBig />} title="Scenarios" body={`${counts.scenarios} saved`} />
+          <QuickLink href="/characters/new" icon={<UserRoundPlus />} title="New character" body={`${counts.characters} in your library`} />
+          <QuickLink href="/scenarios/new" icon={<LibraryBig />} title="New scenario" body={`${counts.scenarios} saved`} />
           <QuickLink href="/stories" icon={<BookOpen />} title="Stories" body={`${counts.stories} playthroughs`} />
         </div>
       </section>

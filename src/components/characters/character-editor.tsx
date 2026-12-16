@@ -149,7 +149,7 @@ export function CharacterEditor({
 
         {/* save bar */}
         <div className="sticky bottom-24 z-20 mt-6 lg:bottom-4">
-          <div className="vn-panel flex items-center justify-between gap-3 rounded-2xl px-4 py-3">
+          <div className="vn-panel flex items-center justify-between gap-3 rounded-2xl bg-surface-strong px-4 py-3">
             <div className="text-sm" role="status" aria-live="polite">
               {message?.tone === "error" && <span className="text-danger">{message.text}</span>}
               {message?.tone === "ok" && !dirty && (
