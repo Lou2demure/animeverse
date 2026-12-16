@@ -543,6 +543,8 @@ export class DemoRepository implements DataRepository {
       .map((s) => ({
         id: s.session.id,
         title: s.session.title,
+        scenarioId: s.session.scenarioId,
+        ending: s.session.ending ? { title: s.session.ending.title, kind: s.session.ending.kind } : null,
         scenarioTitle: s.snapshot.title,
         status: s.session.status,
         chapterIndex: s.chapters?.at(-1)?.index ?? 1,

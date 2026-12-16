@@ -93,6 +93,14 @@ export const turnOutputSchema = z.object({
     leaving: z.array(z.string()),
     moods: z.array(z.object({ character: z.string(), mood: z.string() })),
     summary: z.string().nullable().describe("Updated story-so-far summary when asked, else null"),
+    ending: z
+      .object({
+        title: z.string().describe("Name of this ending"),
+        kind: z.enum(["happy", "bittersweet", "tragic", "open"]),
+        epilogue: z.string().describe("3 to 6 sentences: how things settle for the protagonist and each character"),
+      })
+      .nullable()
+      .describe("Only when the story genuinely concludes; else null"),
     chapterEnd: z
       .object({ title: z.string().describe("Short evocative chapter title"), summary: z.string().describe("2 to 3 sentences: what happened and what changed") })
       .nullable()
@@ -116,6 +124,7 @@ Rules:
 - Visuals: use only refs listed in the visual catalog. Pick expressions each character actually has; if unsure, use neutral. Show an illustration only when its condition has just been met.
 - Writing: vivid but concise visual novel prose. Each beat is one narration paragraph or one character line. 2 to 8 beats per turn. Match the scenario's tone and pacing.
 - Chapters: when the current chapter's arc reaches a natural turning point (usually after 6 to 15 turns), close it with state.chapterEnd (title and summary). The next turn opens a new chapter; let it feel like one. Otherwise chapterEnd is null.
+- Endings: from turn 8 on, the story may end when its central conflict is resolved or the protagonist's choices close it off. Then write the final beats and state.ending (title, kind, epilogue). Different choices must lead to different endings: base the kind on the relationships, decisions and consequences. Never end early just to wrap up.
 - Content: keep it suitable for a general audience unless the scenario clearly sets otherwise; no sexual content involving minors under any circumstances.`;
 
 const DIM_WORDS = (v: number) => (v >= 60 ? "very high" : v >= 30 ? "high" : v >= 10 ? "some" : v > -10 ? "neutral" : v > -30 ? "low" : "very low");
@@ -289,6 +298,7 @@ registerMockResponder("narrate_turn", (req) => {
     moods: [],
     summary: null,
     chapterEnd: null,
+    ending: null,
   };
 
   if (opening) {
@@ -376,6 +386,16 @@ registerMockResponder("narrate_turn", (req) => {
       summary: `[Demo] Chapter ${chapterNo} closes after ${chapterTurn} turns${lead ? `; ${protagonist} and ${lead.name} know where they stand` : ""}.`,
     };
     beats.push({ kind: "narration", speaker: null, text: "The day draws to a close. Whatever comes next, today has changed something.", expression: null });
+  }
+  if (!opening && turn >= 8 && /\b(goodbye|farewell|the end)\b/i.test(said)) {
+    const kind = tone === "positive" ? "happy" : tone === "negative" ? "tragic" : "open";
+    state.ending = {
+      title: lead ? `${lead.name}: ${kind === "happy" ? "Together" : kind === "tragic" ? "Apart" : "Unwritten"}` : "The end",
+      kind,
+      epilogue: `[Demo] ${protagonist} says goodbye after ${turn} turns.${lead ? ` ${lead.name} remembers it ${kind === "happy" ? "fondly" : kind === "tragic" ? "with regret" : "and wonders what comes next"}.` : ""}`,
+    };
+    state.chapterEnd = null;
+    beats.push({ kind: "narration", speaker: null, text: "And so, this story comes to its end.", expression: null });
   }
   const illustration = !opening && turn >= 4 && illustrations.length && !ctx.includes("illustration_shown") ? illustrations[0] : null;
   if (illustration) state.flags.push({ key: "illustration_shown", value: "true" });

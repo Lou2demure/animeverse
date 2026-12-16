@@ -61,6 +61,8 @@ export type ScenarioSummary = {
 export type StorySessionSummary = {
   id: string;
   title: string;
+  scenarioId: string | null;
+  ending: { title: string; kind: string } | null;
   scenarioTitle: string | null;
   status: "active" | "completed" | "abandoned";
   chapterIndex: number | null;

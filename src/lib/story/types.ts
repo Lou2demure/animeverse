@@ -105,6 +105,8 @@ export type StorySessionInfo = {
   lastPlayedAt: string;
   /** The story this one was branched from, if any. */
   parentId?: string | null;
+  /** Set when the story has reached an ending (status "completed"). */
+  ending?: StoryEnding | null;
 };
 
 export type StoryState = {
@@ -147,6 +149,8 @@ export type TurnDelta = {
   summary: string | null;
   /** Closes the current chapter; the next one starts on the following turn. */
   chapterEnd: { title: string; summary: string } | null;
+  /** Ends the story. */
+  ending: Omit<StoryEnding, "turn"> | null;
 };
 
 export type StoryInit = {
@@ -164,7 +168,7 @@ export type StoryInit = {
  */
 export type TurnSnapshot = {
   turn: number;
-  session: Pick<StorySessionInfo, "locationId" | "runningSummary" | "stage" | "shownIllustrationIds" | "pendingChoices">;
+  session: Pick<StorySessionInfo, "locationId" | "runningSummary" | "stage" | "shownIllustrationIds" | "pendingChoices" | "status" | "ending">;
   characters: CharacterPlayState[];
   relationships: RelationshipState[];
   npcRelationships: NpcRelationshipState[];
@@ -182,6 +186,8 @@ export function takeSnapshot(s: StoryState): TurnSnapshot {
       stage: s.session.stage,
       shownIllustrationIds: s.session.shownIllustrationIds,
       pendingChoices: s.session.pendingChoices,
+      status: s.session.status,
+      ending: s.session.ending ?? null,
     },
     characters: s.characters,
     relationships: s.relationships,
@@ -197,6 +203,8 @@ export function rewindTo(s: StoryState, snap: TurnSnapshot): StoryState {
   const c = structuredClone(s);
   const t = snap.turn;
   Object.assign(c.session, structuredClone(snap.session), { turn: t });
+  c.session.status = snap.session.status ?? "active";
+  c.session.ending = snap.session.ending ?? null;
   c.messages = c.messages.filter((m) => m.turn <= t);
   c.memories = c.memories.filter((m) => m.turn <= t);
   c.events = c.events.filter((e) => e.turn <= t);
@@ -216,6 +224,12 @@ export class StoryConflictError extends Error {
     this.name = "StoryConflictError";
   }
 }
+
+export const ENDING_KINDS = ["happy", "bittersweet", "tragic", "open"] as const;
+export type EndingKind = (typeof ENDING_KINDS)[number];
+export type StoryEnding = { title: string; kind: EndingKind; epilogue: string; turn: number };
+/** The storyteller may not end a story before this turn. */
+export const MIN_ENDING_TURNS = 8;
 
 /** A chapter must run at least this many turns before the storyteller may close it. */
 export const MIN_CHAPTER_TURNS = 4;

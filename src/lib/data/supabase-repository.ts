@@ -686,7 +686,7 @@ export class SupabaseRepository implements DataRepository {
   async listSessions({ limit = 50 } = {}): Promise<StorySessionSummary[]> {
     const { data, error } = await this.db
       .from("story_sessions")
-      .select("id, title, status, message_count, last_played_at, scenarios(title), chapters!story_sessions_current_chapter_id_fkey(index)")
+      .select("id, title, status, message_count, last_played_at, scenario_id, ending, scenarios(title), chapters!story_sessions_current_chapter_id_fkey(index)")
       .eq("owner_id", this.userId)
       .order("last_played_at", { ascending: false })
       .limit(limit);
@@ -697,6 +697,8 @@ export class SupabaseRepository implements DataRepository {
       scenarioTitle: (s.scenarios as unknown as { title: string } | null)?.title ?? null,
       status: s.status,
       chapterIndex: (s.chapters as unknown as { index: number } | null)?.index ?? null,
+      scenarioId: s.scenario_id,
+      ending: s.ending ? { title: (s.ending as { title: string }).title, kind: (s.ending as { kind: string }).kind } : null,
       messageCount: s.message_count,
       lastPlayedAt: s.last_played_at,
     }));
@@ -723,7 +725,7 @@ export class SupabaseRepository implements DataRepository {
   async getStory(id: string, { messageLimit = 80 } = {}): Promise<StoryState | null> {
     const { data: s, error } = await this.db
       .from("story_sessions")
-      .select("id, scenario_id, title, status, turn, current_location_id, running_summary, stage, shown_illustration_ids, pending_choices, scenario_snapshot, created_at, last_played_at, parent_session_id")
+      .select("id, scenario_id, title, status, turn, current_location_id, running_summary, stage, shown_illustration_ids, pending_choices, scenario_snapshot, created_at, last_played_at, parent_session_id, ending")
       .eq("id", id)
       .eq("owner_id", this.userId)
       .maybeSingle();
@@ -763,6 +765,7 @@ export class SupabaseRepository implements DataRepository {
         createdAt: s.created_at,
         lastPlayedAt: s.last_played_at,
         parentId: s.parent_session_id,
+        ending: s.ending ?? null,
       },
       snapshot,
       npcRelationships: (npc.data ?? []).map(({ subject_character_id, target_character_id, ...v }) => ({ ...v, fromId: subject_character_id!, toId: target_character_id! })),

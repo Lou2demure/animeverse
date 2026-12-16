@@ -102,6 +102,7 @@ function output(p: Partial<Omit<TurnOutput, "state">> & { state?: Partial<TurnOu
       moods: [],
       summary: null,
       chapterEnd: null,
+      ending: null,
       ...p.state,
     },
   };

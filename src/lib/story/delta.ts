@@ -3,7 +3,7 @@ import type { VisualCatalog } from "@/lib/visuals/catalog";
 import { resolveStage, type VisualInstruction } from "@/lib/visuals/resolve";
 import type { TurnOutput } from "./narrate";
 import { keywordsOf } from "./memory";
-import { clampDimension, currentChapter, emptyValues, MIN_CHAPTER_TURNS, RELATIONSHIP_DIMENSIONS, type RelationshipDimension, type StoryState, type TurnDelta } from "./types";
+import { clampDimension, currentChapter, emptyValues, ENDING_KINDS, MIN_CHAPTER_TURNS, MIN_ENDING_TURNS, RELATIONSHIP_DIMENSIONS, type RelationshipDimension, type StoryState, type TurnDelta } from "./types";
 
 /**
  * Turns the model's proposal into a safe, id-based delta. Every reference is
@@ -231,6 +231,18 @@ export function validateTurn(
     else chapterEnd = { title: text(ce.title, 80), summary: text(ce.summary ?? "", 1000) };
   }
 
+  // ---- ending ---------------------------------------------------------------
+  let ending: TurnDelta["ending"] = null;
+  const en = out.state.ending;
+  if (en && text(en.title, 80)) {
+    if (turn < MIN_ENDING_TURNS) warnings.push("Ending ignored: too early in the story.");
+    else if (!ENDING_KINDS.includes(en.kind)) warnings.push("Ending ignored: unknown kind.");
+    else {
+      ending = { title: text(en.title, 80), kind: en.kind, epilogue: text(en.epilogue ?? "", 2000) };
+      chapterEnd = null;
+    }
+  }
+
   return {
     delta: {
       turn,
@@ -252,6 +264,7 @@ export function validateTurn(
       firedConsequenceIds,
       summary: out.state.summary ? text(out.state.summary, 2000) : null,
       chapterEnd,
+      ending,
     },
     warnings,
   };
@@ -332,6 +345,11 @@ export function applyDeltaToState(state: StoryState, delta: TurnDelta, ids: () =
   if (delta.shownIllustrationId) s.session.shownIllustrationIds = [...new Set([...s.session.shownIllustrationIds, delta.shownIllustrationId])];
   s.session.pendingChoices = delta.choices;
   if (delta.summary) s.session.runningSummary = delta.summary;
+  if (delta.ending) {
+    s.session.status = "completed";
+    s.session.ending = { ...delta.ending, turn: delta.turn };
+    s.session.pendingChoices = [];
+  }
   if (delta.chapterEnd) {
     if (!s.chapters.length) s.chapters.push({ index: 1, title: "", summary: "", status: "active", startedTurn: 1 });
     const ch = s.chapters.at(-1)!;
