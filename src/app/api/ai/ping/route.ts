@@ -1,3 +1,4 @@
+import { toActionError } from "@/lib/utils/action-result";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSession } from "@/lib/auth/session";
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
   } catch (err) {
     if (err instanceof AIError) {
       const status = err.code === "rate_limited" ? 429 : err.code === "not_configured" ? 503 : 502;
-      return NextResponse.json({ error: err.message }, { status });
+      return NextResponse.json({ error: toActionError(err, "api/ai/ping").error }, { status });
     }
     console.error("[api/ai/ping]", err);
     return NextResponse.json({ error: "Unexpected error" }, { status: 500 });

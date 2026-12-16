@@ -18,6 +18,8 @@ const schema = z.object({
   /** Default model for every AI task; per-task overrides via AI_MODEL_<TASK>. */
   AI_MODEL: z.string().min(1).default("claude-opus-5-5"),
   AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(30),
+  /** Most AI calls one user may make in 24 hours (cost guard). */
+  AI_DAILY_LIMIT_PER_USER: z.coerce.number().int().positive().default(400),
 
   /** Which memory retriever picks the memories for each turn. Only "local" (free, built in) exists today. */
   MEMORY_RETRIEVER: z.enum(["local"]).default("local"),

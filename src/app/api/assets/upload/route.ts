@@ -5,6 +5,7 @@ import { getSession } from "@/lib/auth/session";
 import { NotFoundError } from "@/lib/data/repository";
 import { uploadCharacterImage, replaceCharacterImage, uploadLibraryAsset, replaceLibraryAsset } from "@/lib/services/assets";
 import { toActionError } from "@/lib/utils/action-result";
+import { SlidingWindowLimiter } from "@/lib/ai/rate-limit";
 
 /**
  * One upload endpoint for every user-uploaded image (multipart/form-data):
@@ -22,9 +23,19 @@ const fieldsSchema = z.object({
   meta: z.string().max(10_000).optional(),
 });
 
+/** Per-user upload burst limit (per server instance; storage quotas still apply). */
+const uploadLimiter = new SlidingWindowLimiter(60, 60_000);
+
 export async function POST(request: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  const gate = uploadLimiter.take(session.user.id);
+  if (!gate.allowed) {
+    return NextResponse.json(
+      { ok: false, error: `Too many uploads at once. Try again in ${Math.ceil(gate.retryAfterMs / 1000)}s.` },
+      { status: 429, headers: { "Retry-After": String(Math.ceil(gate.retryAfterMs / 1000)) } },
+    );
+  }
 
   let form: FormData;
   try {
