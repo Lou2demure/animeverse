@@ -194,6 +194,22 @@ do $$ begin
   assert (select trust from relationship_states where session_id = (select v from ids where k='br') and target_character_id is null) = -5, 'branch moved on';
 end $$;
 
+-- Branching from the turn that closed a chapter keeps the chapter it opened
+insert into ids select 'bc', public.branch_story((select v from ids where k='st'), 'After chapter 1', 4);
+do $$ declare b uuid := (select v from ids where k='bc'); begin
+  assert (select count(*) from chapters where session_id = b) = 2, 'new chapter copied';
+  assert (select c.index from story_sessions ss join chapters c on c.id = ss.current_chapter_id where ss.id = b) = 2, 'current chapter is the new one';
+  assert (select ch.index from story_sessions ss join scenes sc on sc.id = ss.current_scene_id join chapters ch on ch.id = sc.chapter_id where ss.id = b) = 2, 'current scene in the new chapter';
+end $$;
+select public.apply_story_turn((select v from ids where k='bc'), 4, jsonb_build_object(
+  'turn', 5, 'locationId', (select v from ids where k='l2'),
+  'beats', jsonb_build_array(jsonb_build_object('kind', 'narration', 'content', 'Chapter 2 is short.')),
+  'choices', jsonb_build_array('a', 'b'),
+  'chapterEnd', jsonb_build_object('title', 'Second', 'summary', 'Quick.')));
+do $$ begin
+  assert (select count(*) from chapters where session_id = (select v from ids where k='bc')) = 3, 'branch closes its chapter 2';
+end $$;
+
 -- Endings: the branch ends at turn 8; no more turns; branches keep or reopen it
 select public.apply_story_turn((select v from ids where k='br'), 7, jsonb_build_object(
   'turn', 8, 'locationId', (select v from ids where k='l1'),

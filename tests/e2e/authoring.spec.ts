@@ -102,7 +102,7 @@ test.describe("Phase 2 authoring (demo mode)", () => {
     await page.getByRole("button", { name: "Mystery", exact: true }).click();
     // autosave creates the draft and updates the URL
     await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
-    await expect(page).toHaveURL(/\/scenarios\/[0-9a-f-]{36}\/edit\?step=premise&saved=1$/);
+    await expect(page).toHaveURL(/\/scenarios\/new\?draft=[0-9a-f-]{36}&step=premise$/);
 
     await page.getByRole("button", { name: "Next" }).click();
     await page.getByRole("textbox", { name: "Setting" }).fill("A misty island boarding school, present day.");
