@@ -196,7 +196,7 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
       </header>
 
       <div className="relative">
-        <VisualStage stage={stage} speakingId={beat?.kind === "dialogue" ? beat.speakerId : null} className="max-h-[62dvh]">
+        <VisualStage stage={stage} speakingId={beat?.kind === "dialogue" ? beat.speakerId : null} motion={!settings.reduceMotion} className="max-h-[62dvh]">
           <button
             type="button"
             aria-label="Next line"

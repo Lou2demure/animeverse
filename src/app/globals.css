@@ -108,6 +108,26 @@
   to { opacity: 1; }
 }
 
+@keyframes sprite-in {
+  from { opacity: 0; transform: translate(-50%, 4%); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+@keyframes sprite-out {
+  from { opacity: 1; transform: translate(-50%, 0); }
+  to { opacity: 0; transform: translate(-50%, 3%); }
+}
+
+@keyframes title-card {
+  0% { opacity: 0; transform: translateX(-12px); }
+  12%, 80% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-motion] { animation: none !important; transition: none !important; }
+}
+
 @keyframes shimmer {
   from { background-position: -200% 0; }
   to { background-position: 200% 0; }

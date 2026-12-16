@@ -64,6 +64,12 @@ test.describe("Asset packs (demo mode)", () => {
     await expect(page.getByTestId("location-row")).toHaveCount(1);
     await expect(page.getByLabel("Location name")).toHaveValue(/rooftop/i);
 
+    // Stage preview: moving to another location shows a title card
+    await page.getByRole("button", { name: "Add location" }).click();
+    await page.getByLabel("Location name").nth(1).fill("Library");
+    await page.getByLabel("Location", { exact: true }).selectOption({ label: "Library" });
+    await expect(page.getByTestId("location-title")).toHaveText("Library");
+
     // Adding again changes nothing
     await page.goto("/assets?tab=packs");
     await card.getByLabel("Scenario for School set").selectOption({ label: "Seiran" });

@@ -187,6 +187,12 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 - The demo storyteller spreads a slanted rumour of the latest event to another cast member when a consequence fires.
 - Still open for deeper memory: embedding-based retrieval (pgvector), consolidating old minor memories into summaries, and NPCs proactively passing on information between scenes.
 
+### Phase 5 so far: stage polish
+
+- Backgrounds cross-fade (the old scenery stays underneath while the new one fades in), characters fade and rise in when they enter and fade out where they stood when they leave, and moving to another location shows a short title card with its name.
+- Everything respects the "Reduce motion" setting (`motion` prop on `VisualStage`) and the system's reduced-motion preference (`[data-motion]` in `globals.css`).
+- Not yet: sprite idle animation, per-character outfit persistence across scenes, screen shake or flash effects.
+
 ### Tests (all passing at handoff)
 
 - `npm run typecheck`, `npm run lint`: clean.
