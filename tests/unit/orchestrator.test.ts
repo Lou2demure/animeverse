@@ -1,0 +1,121 @@
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { AIOrchestrator, type AIRequestLog } from "@/lib/ai/orchestrator";
+import { SlidingWindowLimiter } from "@/lib/ai/rate-limit";
+import { MockProvider } from "@/lib/ai/providers/mock";
+import { AIError, type LLMProvider } from "@/lib/ai/types";
+
+const schema = z.object({ reply: z.string(), mood: z.string() });
+
+function setup(provider: LLMProvider, limit = 10) {
+  const logs: AIRequestLog[] = [];
+  const ai = new AIOrchestrator({
+    provider,
+    limiter: new SlidingWindowLimiter(limit, 60_000),
+    logger: (e) => {
+      logs.push(e);
+    },
+  });
+  return { ai, logs };
+}
+
+function scripted(outputs: unknown[]): LLMProvider & { calls: number; lastMessages: unknown } {
+  const p = {
+    id: "scripted",
+    isMock: false,
+    calls: 0,
+    lastMessages: null as unknown,
+    async generateStructured(req: { messages: unknown }) {
+      p.lastMessages = req.messages;
+      const out = outputs[p.calls++];
+      if (out instanceof Error) throw out;
+      return { output: out, model: "test-model", usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0 } };
+    },
+  };
+  return p;
+}
+
+const req = { task: "ping" as const, system: "sys", messages: [{ role: "user" as const, content: "hi" }], schema };
+
+describe("AIOrchestrator", () => {
+  it("returns validated data and logs usage", async () => {
+    const { ai, logs } = setup(scripted([{ reply: "hello", mood: "calm" }]));
+    const res = await ai.run(req, { userId: "u1" });
+    expect(res.data).toEqual({ reply: "hello", mood: "calm" });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ status: "ok", attempts: 1, ownerId: "u1", task: "ping" });
+    expect(logs[0].usage).toEqual({ inputTokens: 10, outputTokens: 5, cacheReadTokens: 0 });
+  });
+
+  it("retries once with corrective feedback when output fails validation", async () => {
+    const provider = scripted([{ reply: 42 }, { reply: "fixed", mood: "ok" }]);
+    const { ai, logs } = setup(provider);
+    const res = await ai.run(req, { userId: "u1" });
+    expect(res.data.reply).toBe("fixed");
+    expect(res.attempts).toBe(2);
+    const msgs = provider.lastMessages as { role: string; content: string }[];
+    expect(msgs.at(-1)?.content).toMatch(/did not match the required schema/);
+    expect(logs[0].usage?.inputTokens).toBe(20);
+  });
+
+  it("throws invalid_output after exhausting retries and never returns bad data", async () => {
+    const { ai, logs } = setup(scripted([{ bad: 1 }, { bad: 2 }]));
+    await expect(ai.run(req, { userId: "u1" })).rejects.toMatchObject({ code: "invalid_output" });
+    expect(logs[0].status).toBe("invalid_output");
+  });
+
+  it("does not retry refusals", async () => {
+    const provider = scripted([new AIError("no", "refused"), { reply: "x", mood: "y" }]);
+    const { ai, logs } = setup(provider);
+    await expect(ai.run(req, { userId: "u1" })).rejects.toMatchObject({ code: "refused" });
+    expect(provider.calls).toBe(1);
+    expect(logs[0].status).toBe("refused");
+  });
+
+  it("rate limits per user", async () => {
+    const { ai, logs } = setup(scripted(Array(5).fill({ reply: "a", mood: "b" })), 2);
+    await ai.run(req, { userId: "u1" });
+    await ai.run(req, { userId: "u1" });
+    await expect(ai.run(req, { userId: "u1" })).rejects.toMatchObject({ code: "rate_limited" });
+    await expect(ai.run(req, { userId: "u2" })).resolves.toBeTruthy();
+    expect(logs.filter((l) => l.status === "rate_limited")).toHaveLength(1);
+  });
+
+  it("works end-to-end with the mock provider", async () => {
+    const { ai } = setup(new MockProvider(0));
+    const res = await ai.run(req, { userId: "u1" });
+    expect(res.isMock).toBe(true);
+    expect(res.data.reply).toContain("demo storyteller");
+  });
+
+  it("mock provider fails clearly for tasks without a responder", async () => {
+    const { ai } = setup(new MockProvider(0));
+    await expect(ai.run({ ...req, task: "narrate_turn" }, { userId: "u1" })).rejects.toMatchObject({
+      code: "not_configured",
+    });
+  });
+
+  it("survives a throwing logger", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ai = new AIOrchestrator({
+      provider: scripted([{ reply: "a", mood: "b" }]),
+      limiter: new SlidingWindowLimiter(5, 1000),
+      logger: () => {
+        throw new Error("db down");
+      },
+    });
+    await expect(ai.run(req, { userId: "u1" })).resolves.toBeTruthy();
+    spy.mockRestore();
+  });
+});
+
+describe("SlidingWindowLimiter", () => {
+  it("frees capacity after the window", () => {
+    let t = 0;
+    const l = new SlidingWindowLimiter(1, 1000, () => t);
+    expect(l.take("k").allowed).toBe(true);
+    expect(l.take("k")).toMatchObject({ allowed: false, retryAfterMs: 1000 });
+    t = 1001;
+    expect(l.take("k").allowed).toBe(true);
+  });
+});

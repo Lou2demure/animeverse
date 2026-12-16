@@ -1,0 +1,77 @@
+import type { z } from "zod";
+
+/**
+ * Every AI call is tagged with a task. Tasks are separated (spec §18) so each
+ * can have its own model, effort, schema, mock responder and usage metrics.
+ */
+export const AI_TASKS = [
+  "ping",
+  "interpret_player_input",
+  "narrate_turn",
+  "character_dialogue",
+  "generate_choices",
+  "character_behavior",
+  "retrieve_memory_queries",
+  "extract_memories",
+  "summarize_story",
+  "update_relationships",
+  "update_story_state",
+  "plan_visuals",
+  "analyze_reference_image",
+] as const;
+export type AITask = (typeof AI_TASKS)[number];
+
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
+export type ImagePart = { type: "image"; mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif"; base64: string };
+export type TextPart = { type: "text"; text: string };
+export type LLMMessage = { role: "user" | "assistant"; content: string | Array<TextPart | ImagePart> };
+
+export type TaskModelConfig = {
+  model: string;
+  effort: Effort;
+  maxTokens: number;
+};
+
+export type StructuredRequest<T> = {
+  task: AITask;
+  /** Stable instructions first (cache-friendly); volatile context goes in messages. */
+  system: string;
+  messages: LLMMessage[];
+  schema: z.ZodType<T>;
+  /** Overrides the task's default config. */
+  config?: Partial<TaskModelConfig>;
+};
+
+export type Usage = {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+};
+
+export type ProviderResult = {
+  /** Raw parsed JSON, validated again by the orchestrator. */
+  output: unknown;
+  usage: Usage;
+  model: string;
+};
+
+export interface LLMProvider {
+  readonly id: string;
+  /** Mock providers are labelled in the UI as demo content. */
+  readonly isMock: boolean;
+  generateStructured<T>(
+    req: StructuredRequest<T> & { config: TaskModelConfig },
+  ): Promise<ProviderResult>;
+}
+
+export class AIError extends Error {
+  constructor(
+    message: string,
+    readonly code: "invalid_output" | "refused" | "rate_limited" | "provider_error" | "not_configured",
+    readonly retryable = false,
+  ) {
+    super(message);
+    this.name = "AIError";
+  }
+}

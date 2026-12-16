@@ -1,0 +1,91 @@
+import { z } from "zod";
+
+/**
+ * Server-side environment. Never import this from client components: it may
+ * contain secrets. Public values are exposed separately in `publicEnv`.
+ *
+ * Every integration is optional. When a credential is missing the app falls
+ * back to a clearly labelled demo implementation instead of crashing.
+ */
+const schema = z.object({
+  NEXT_PUBLIC_SUPABASE_URL: z.url().optional(),
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1).optional(),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
+
+  /** "anthropic" | "mock". Defaults to anthropic when a key exists, else mock. */
+  AI_PROVIDER: z.enum(["anthropic", "mock"]).optional(),
+  ANTHROPIC_API_KEY: z.string().min(1).optional(),
+  /** Default model for every AI task; per-task overrides via AI_MODEL_<TASK>. */
+  AI_MODEL: z.string().min(1).default("claude-opus-5-5"),
+  AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(30),
+
+  /** "mock" for now; real adapters register here in Phase 6. */
+  IMAGE_PROVIDER: z.string().min(1).default("mock"),
+
+  /** Force demo mode even when Supabase is configured. */
+  DEMO_MODE: z.enum(["true", "false"]).optional(),
+  /** Secret used to sign the demo-session cookie. */
+  DEMO_SESSION_SECRET: z.string().min(16).optional(),
+  /** Where the demo-mode file store keeps data. */
+  DEMO_DATA_DIR: z.string().min(1).optional(),
+});
+
+export type ServerEnv = z.infer<typeof schema>;
+
+let cached: ServerEnv | null = null;
+
+export function env(): ServerEnv {
+  if (cached) return cached;
+  // Treat empty strings as unset so a blank line in .env doesn't break parsing.
+  const raw = Object.fromEntries(
+    Object.entries(process.env).filter(([, v]) => v !== undefined && v !== ""),
+  );
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(
+      `Invalid environment configuration:\n${z.prettifyError(parsed.error)}`,
+    );
+  }
+  cached = parsed.data;
+  return cached;
+}
+
+/** For tests. */
+export function resetEnvCache() {
+  cached = null;
+}
+
+export function isSupabaseConfigured(e: ServerEnv = env()) {
+  return Boolean(e.NEXT_PUBLIC_SUPABASE_URL && e.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+}
+
+/** Demo mode: no Supabase (or forced). Data lives in a local file store. */
+export function isDemoMode(e: ServerEnv = env()) {
+  return e.DEMO_MODE === "true" || !isSupabaseConfigured(e);
+}
+
+export function resolvedAIProvider(e: ServerEnv = env()): "anthropic" | "mock" {
+  if (e.AI_PROVIDER) return e.AI_PROVIDER;
+  return e.ANTHROPIC_API_KEY ? "anthropic" : "mock";
+}
+
+export function demoSessionSecret(e: ServerEnv = env()) {
+  if (e.DEMO_SESSION_SECRET) return e.DEMO_SESSION_SECRET;
+  if (process.env.NODE_ENV === "production" && process.env.VERCEL) {
+    // On a real deployment without a secret, still work but warn loudly.
+    console.warn("[animeverse] DEMO_SESSION_SECRET is not set; using an insecure default.");
+  }
+  return "animeverse-insecure-dev-demo-secret";
+}
+
+/** Summary safe to show to users (no secrets). */
+export function runtimeModeSummary() {
+  const e = env();
+  return {
+    demoMode: isDemoMode(e),
+    auth: isDemoMode(e) ? "demo" : "supabase",
+    aiProvider: resolvedAIProvider(e),
+    aiModel: resolvedAIProvider(e) === "mock" ? "mock-narrator" : e.AI_MODEL,
+    imageProvider: e.IMAGE_PROVIDER,
+  } as const;
+}

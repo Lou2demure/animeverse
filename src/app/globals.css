@@ -1,26 +1,174 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* -------------------------------------------------------------------------
+   Animeverse design tokens
+   Dark ("Moonlit") is the default; light ("Paper Lantern") via data-theme.
+   ------------------------------------------------------------------------- */
+:root,
+[data-theme="dark"] {
+  --bg: #0b0a1a;
+  --bg-elevated: #13112a;
+  --surface: rgb(22 19 48 / 0.72);
+  --surface-strong: rgb(28 24 60 / 0.92);
+  --ink: #f5f0fd;
+  --ink-muted: #a9a1c8;
+  --ink-faint: #6f6790;
+  --line: rgb(255 255 255 / 0.09);
+  --line-strong: rgb(255 255 255 / 0.18);
+  --accent: #ff7eb6;        /* sakura */
+  --accent-ink: #2b0c1c;
+  --accent-soft: rgb(255 126 182 / 0.16);
+  --violet: #9d8cff;        /* twilight */
+  --gold: #f3c677;          /* lantern */
+  --danger: #ff6b7d;
+  --success: #6ee7b7;
+  --shadow: 0 20px 60px -20px rgb(0 0 0 / 0.65);
+  --glow: 0 0 0 1px rgb(255 126 182 / 0.35), 0 8px 30px -6px rgb(255 126 182 / 0.45);
+  color-scheme: dark;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+[data-theme="light"] {
+  --bg: #f7f1ea;
+  --bg-elevated: #fffaf4;
+  --surface: rgb(255 255 255 / 0.72);
+  --surface-strong: rgb(255 252 247 / 0.95);
+  --ink: #261f3b;
+  --ink-muted: #645b80;
+  --ink-faint: #9b93b3;
+  --line: rgb(38 31 59 / 0.1);
+  --line-strong: rgb(38 31 59 / 0.2);
+  --accent: #df4f8f;
+  --accent-ink: #ffffff;
+  --accent-soft: rgb(223 79 143 / 0.12);
+  --violet: #6d5ce8;
+  --gold: #b7832a;
+  --danger: #d43c50;
+  --success: #138a5e;
+  --shadow: 0 20px 50px -24px rgb(60 40 90 / 0.35);
+  --glow: 0 0 0 1px rgb(223 79 143 / 0.3), 0 8px 24px -8px rgb(223 79 143 / 0.4);
+  color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@media (prefers-color-scheme: light) {
+  [data-theme="system"] {
+    --bg: #f7f1ea;
+    --bg-elevated: #fffaf4;
+    --surface: rgb(255 255 255 / 0.72);
+    --surface-strong: rgb(255 252 247 / 0.95);
+    --ink: #261f3b;
+    --ink-muted: #645b80;
+    --ink-faint: #9b93b3;
+    --line: rgb(38 31 59 / 0.1);
+    --line-strong: rgb(38 31 59 / 0.2);
+    --accent: #df4f8f;
+    --accent-ink: #ffffff;
+    --accent-soft: rgb(223 79 143 / 0.12);
+    --violet: #6d5ce8;
+    --gold: #b7832a;
+    --danger: #d43c50;
+    --success: #138a5e;
+    --shadow: 0 20px 50px -24px rgb(60 40 90 / 0.35);
+    --glow: 0 0 0 1px rgb(223 79 143 / 0.3), 0 8px 24px -8px rgb(223 79 143 / 0.4);
+    color-scheme: light;
   }
 }
 
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-elevated: var(--bg-elevated);
+  --color-surface: var(--surface);
+  --color-surface-strong: var(--surface-strong);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-violet: var(--violet);
+  --color-gold: var(--gold);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --font-display: var(--font-shippori), "Hiragino Mincho ProN", Georgia, serif;
+  --font-sans: var(--font-zen), "Hiragino Sans", system-ui, sans-serif;
+  --shadow-panel: var(--shadow);
+  --shadow-glow: var(--glow);
+  --animate-fade-up: fade-up 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-shimmer: shimmer 2.2s linear infinite;
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes shimmer {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+
+@keyframes petal-fall {
+  0% { transform: translate3d(0, -10vh, 0) rotate(0deg); opacity: 0; }
+  10% { opacity: 0.9; }
+  100% { transform: translate3d(var(--drift, 80px), 110vh, 0) rotate(540deg); opacity: 0; }
+}
+
+@keyframes twinkle {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+
+@keyframes caret-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(3px); }
+}
+
+html {
+  background: var(--bg);
+  color: var(--ink);
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  min-height: 100dvh;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Respect user preference and the in-app "reduce motion" setting. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+}
+[data-reduce-motion="true"] *, [data-reduce-motion="true"] *::before, [data-reduce-motion="true"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+@utility text-balance {
+  text-wrap: balance;
+}
+
+/* Visual-novel window: glass panel with a thin luminous frame. */
+@utility vn-panel {
+  background: var(--surface);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow), inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+
+@utility skeleton {
+  background: linear-gradient(90deg, var(--line) 25%, var(--line-strong) 50%, var(--line) 75%);
+  background-size: 200% 100%;
+  animation: var(--animate-shimmer);
 }
