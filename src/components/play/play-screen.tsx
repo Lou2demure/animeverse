@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BookOpen, Check, History, Loader2, RotateCcw, Send } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, FastForward, History, Loader2, Play, RotateCcw, Send } from "lucide-react";
 import { DialogueBox } from "@/components/scene/dialogue-box";
 import { VisualStage } from "@/components/scene/visual-stage";
 import { Button } from "@/components/ui/button";
@@ -46,6 +46,7 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
   const [savedTurn, setSavedTurn] = useState<number | null>(null);
   const [panel, setPanel] = useState<"backlog" | "notes" | null>(null);
   const [draft, setDraft] = useState("");
+  const [auto, setAuto] = useState(false);
 
   const turn = view.session.turn;
   const beats = useMemo(() => view.messages.filter((m) => m.turn === turn && m.kind !== "system"), [view.messages, turn]);
@@ -78,6 +79,10 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
     if (revealed < index) reveal();
     else if (index < beats.length - 1) setPos({ turn, index: index + 1, revealed: cps <= 0 ? index + 1 : -1 });
   }, [beat, revealed, index, beats.length, turn, cps, reveal]);
+
+  const skip = useCallback(() => {
+    if (beats.length) setPos({ turn, index: beats.length - 1, revealed: beats.length - 1 });
+  }, [beats.length, turn]);
 
   const send = useCallback(
     (input: Input) => {
@@ -116,6 +121,13 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Auto mode: move on by itself once a line is fully shown.
+  useEffect(() => {
+    if (!auto || !beat || revealed < index || index >= beats.length - 1 || panel) return;
+    const t = setTimeout(() => advanceRef.current(), settings.autoAdvanceDelayMs);
+    return () => clearTimeout(t);
+  }, [auto, beat, revealed, index, beats.length, panel, settings.autoAdvanceDelayMs]);
+
   const location = view.locations.find((l) => l.id === view.session.locationId);
   const ended = view.session.status !== "active";
 
@@ -137,6 +149,19 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
             )}
           </p>
         </div>
+        <Button
+          variant={auto ? "primary" : "secondary"}
+          size="sm"
+          icon={<Play className="h-4 w-4" />}
+          onClick={() => setAuto((a) => !a)}
+          aria-pressed={auto}
+          aria-label="Auto"
+        >
+          <span className="hidden sm:inline">Auto</span>
+        </Button>
+        <Button variant="secondary" size="sm" icon={<FastForward className="h-4 w-4" />} onClick={skip} disabled={atEnd} aria-label="Skip to choices">
+          <span className="hidden sm:inline">Skip</span>
+        </Button>
         <Button variant="secondary" size="sm" icon={<History className="h-4 w-4" />} onClick={() => setPanel("backlog")} aria-label="Backlog">
           <span className="hidden sm:inline">Backlog</span>
         </Button>

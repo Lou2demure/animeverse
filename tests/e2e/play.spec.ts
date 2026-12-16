@@ -112,11 +112,21 @@ test.describe("Phase 3: a playable story (demo mode)", () => {
     await expect(page.getByTestId("backlog")).toContainText("Ignore Hikari");
     await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
 
+    // Skip jumps straight to the choices
+    await page.getByRole("button", { name: "Skip to choices" }).click();
+    await expect(page.getByTestId("action-panel")).toBeVisible();
+
     // ---- Turn 4: the earlier choice catches up ----
-    await finishTurn(page);
     await page.getByRole("button", { name: "Stay quiet and let the scene continue" }).click();
     await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "4", { timeout: 15_000 });
+    // Auto mode plays the lines by itself
+    await page.getByRole("button", { name: "Auto" }).click();
+    await expect(page.getByTestId("action-panel")).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Auto" }).click();
     const texts: string[] = [];
+    await page.getByRole("button", { name: "Backlog" }).click();
+    texts.push((await page.getByTestId("backlog").textContent()) ?? "");
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
     for (let i = 0; i < 30 && !(await panel.isVisible()); i++) {
       texts.push((await page.getByTestId("dialogue-text").getAttribute("data-text")) ?? "");
       await page.getByTestId("dialogue").click();

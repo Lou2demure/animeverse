@@ -141,7 +141,9 @@ The first genuinely playable story. Demo mode plays end to end with the built-in
 - **Save and resume:** saved after every turn; reload or another device resumes exactly. Stories page lists playthroughs (click to continue, Delete with confirmation); Home shows Continue for the latest active story.
 - A running summary is refreshed every 6 turns.
 
-Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, auto-advance and skip, NPC↔NPC relationship changes, story completion.
+Also: **Auto** (advances after the "auto-advance delay" setting) and **Skip** (jump to the choices).
+
+Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔NPC relationship changes, story completion.
 
 ### Tests (all passing at handoff)
 
@@ -170,9 +172,8 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, auto-a
 2. **Chapters:** a chapter-end signal in `narrate_turn` (with a title and summary), new `chapters` row, a chapter card on the play screen.
 3. **Save slots and branching:** `save_checkpoints` exists in the schema; add "Save to slot" and "Branch from here" (copy the session up to a turn, using `parent_session_id`).
 4. **NPC↔NPC relationships** in play (the table supports directed pairs; the turn delta only changes protagonist relationships today).
-5. **Auto-advance and skip** (settings exist: `autoAdvanceDelayMs`).
-6. **Live Supabase verification** of `start_story` / `apply_story_turn` and `getStory` (embedded `event_knowledge`).
-7. Later (Phase 5): embedding-based memory retrieval, consolidation of old memories, NPCs acting on what they *believe* (`event_knowledge`).
+5. **Live Supabase verification** of `start_story` / `apply_story_turn` and `getStory` (embedded `event_knowledge`).
+6. Later (Phase 5): embedding-based memory retrieval, consolidation of old memories, NPCs acting on what they *believe* (`event_knowledge`).
 
 ## Later phases: decisions already made
 

@@ -102,7 +102,7 @@ export function StoryNotesModal({
               );
             })}
           </ul>
-          {!showValues && <p className="mt-2 text-xs text-ink-faint">Exact values are hidden. Turn on "Show relationship overview" in Settings to see them.</p>}
+          {!showValues && <p className="mt-2 text-xs text-ink-faint">Exact values are hidden. Turn on &ldquo;Show relationship overview&rdquo; in Settings to see them.</p>}
         </section>
 
         <section>
