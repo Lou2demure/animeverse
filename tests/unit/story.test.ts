@@ -53,7 +53,7 @@ function baseState(): StoryState {
       pacing: "balanced",
       genres: [],
       worldFacts: [],
-      locations: [{ id: L, name: "Rooftop", description: "", backgroundId: null, isDefault: true }],
+      locations: [{ id: L, name: "Rooftop", description: "", backgroundId: null, isDefault: true, characterDisplay: {} }],
       illustrationLinks: [],
       protagonist: { mode: "self", name: "Aoi", pronouns: "", age: null, appearance: "", personality: "", backstory: "" } as never,
       cast: [

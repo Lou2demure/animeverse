@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Shippori_Mincho, Zen_Kaku_Gothic_New } from "next/font/google";
+import { Dancing_Script, Shippori_Mincho, Zen_Kaku_Gothic_New } from "next/font/google";
 import { cookies } from "next/headers";
 import { decodePrefs, PREFS_COOKIE } from "@/lib/config/ui-prefs";
 import "./globals.css";
@@ -14,6 +14,14 @@ const display = Shippori_Mincho({
 const sans = Zen_Kaku_Gothic_New({
   variable: "--font-zen",
   weight: ["400", "500", "700"],
+  subsets: ["latin"],
+  display: "swap",
+});
+
+/** Nameplates in the visual novel dialogue box. */
+const script = Dancing_Script({
+  variable: "--font-dancing",
+  weight: ["600", "700"],
   subsets: ["latin"],
   display: "swap",
 });
@@ -35,7 +43,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       lang="en"
       data-theme={prefs.theme}
       data-reduce-motion={prefs.reduceMotion}
-      className={`${display.variable} ${sans.variable}`}
+      className={`${display.variable} ${sans.variable} ${script.variable}`}
     >
       <body className="bg-bg text-ink antialiased">{children}</body>
     </html>

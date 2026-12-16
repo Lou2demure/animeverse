@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Bookmark, BookOpen, Check, FastForward, GitBranch, History, Loader2, Play, RotateCcw, Send } from "lucide-react";
 import { ConfirmButton } from "@/components/ui/confirm-button";
+import { ChoiceList } from "@/components/scene/choice-list";
 import { DialogueBox } from "@/components/scene/dialogue-box";
 import { VisualStage } from "@/components/scene/visual-stage";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -15,19 +16,12 @@ import { ENDING_LABEL, type StoryMessage } from "@/lib/story/types";
 import type { PlayView } from "@/lib/story/view";
 import { cn } from "@/lib/utils/cn";
 import type { VisualCatalog } from "@/lib/visuals/catalog";
+import { PLAYER_NAME_COLOR, type DialogueTheme } from "@/lib/visuals/display";
 import { resolveStage, type VisualInstruction } from "@/lib/visuals/resolve";
 import { SavesModal } from "./saves-panel";
 import { BacklogModal, RecapModal, StoryNotesModal } from "./story-panels";
 
 const MAX_FREE_TEXT = 500;
-const NAME_COLORS = [
-  "linear-gradient(90deg,#e0558f,#9b5de5)",
-  "linear-gradient(90deg,#3a86ff,#6f5cf2)",
-  "linear-gradient(90deg,#f08a24,#e0558f)",
-  "linear-gradient(90deg,#16a37f,#3a86ff)",
-  "linear-gradient(90deg,#b4508c,#f08a24)",
-];
-const PLAYER_COLOR = "linear-gradient(90deg,#4b5563,#6b7280)";
 
 type Input =
   | { type: "opening" }
@@ -82,10 +76,21 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
   const atEnd = !beats.length || (index >= beats.length - 1 && revealed >= index);
   const cps = settings.reduceMotion ? 0 : settings.textSpeed;
 
-  const colorOf = useMemo(() => {
-    const m = new Map(view.cast.map((c, i) => [c.characterId, NAME_COLORS[i % NAME_COLORS.length]]));
-    return (id: string | null) => (id ? m.get(id) : undefined);
-  }, [view.cast]);
+  // Nameplate colour and dialogue theme: the speaker's own, else the story's.
+  const styleOf = useMemo(() => {
+    const m = new Map(catalog.characters.map((c) => [c.id, { nameColor: c.nameColor, theme: c.display.theme ?? catalog.theme }]));
+    return (id: string | null) => (id ? m.get(id) : undefined) ?? { nameColor: undefined, theme: catalog.theme };
+  }, [catalog]);
+  const look = !beat
+    ? { nameColor: undefined, theme: catalog.theme }
+    : beat.kind === "player"
+      ? { nameColor: PLAYER_NAME_COLOR, theme: catalog.theme }
+      : beat.kind === "dialogue" || beat.kind === "thought"
+        ? styleOf(beat.speakerId)
+        : { nameColor: undefined, theme: catalog.theme };
+  const [picked, setPicked] = useState<{ turn: number; index: number } | null>(null);
+  const pickedIndex = pending && picked?.turn === turn ? picked.index : null;
+  const actionsRef = useRef<HTMLDivElement>(null);
 
   // Stage for the current beat: the saved stage, with the speaker's
   // expression from this line of dialogue.
@@ -153,6 +158,13 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
     return () => clearTimeout(t);
   }, [auto, beat, revealed, index, beats.length, panel, settings.autoAdvanceDelayMs]);
 
+  // When the choices appear below the scene, make sure they're on screen.
+  const showActions = !pending && view.session.status === "active" && turn > 0 && atEnd;
+  useEffect(() => {
+    if (!showActions) return;
+    actionsRef.current?.scrollIntoView({ block: "nearest", behavior: settings.reduceMotion ? "auto" : "smooth" });
+  }, [showActions, settings.reduceMotion]);
+
   const location = view.locations.find((l) => l.id === view.session.locationId);
   const chapter = view.chapters.at(-1);
   // The chapter that this turn just closed, if any.
@@ -160,7 +172,7 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
   const ended = view.session.status !== "active";
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-3 px-3 py-3 sm:px-6 sm:py-5" data-testid="play-screen" data-turn={turn}>
+    <div className="mx-auto flex min-h-dvh w-full max-w-[1600px] flex-col gap-3 px-3 py-3 sm:px-6 sm:py-5" data-testid="play-screen" data-turn={turn}>
       <header className="flex flex-wrap items-center gap-2">
         <Link href="/stories" className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm text-ink-muted hover:bg-accent-soft hover:text-ink">
           <ArrowLeft className="h-4 w-4" /> Stories
@@ -225,57 +237,67 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
         </div>
       </header>
 
-      <div className="relative">
-<ErrorBoundary
+      {/* The scene: background, sprites and (from sm up) the dialogue box over its lower part. */}
+      <div
+        className="relative mx-auto w-full [container-type:inline-size] sm:w-[min(100%,calc((100dvh-9rem)*16/9))]"
+        data-testid="vn-scene"
+      >
+        <ErrorBoundary
           label="stage"
           resetKey={`${turn}:${index}`}
           fallback={
-            <div className="grid aspect-video max-h-[62dvh] w-full place-items-center rounded-2xl bg-gradient-to-br from-violet/40 to-accent/30 text-sm text-white/80" data-testid="stage-fallback">
+            <div className="grid aspect-video w-full place-items-center rounded-2xl bg-gradient-to-br from-violet/40 to-accent/30 text-sm text-white/80" data-testid="stage-fallback">
               The stage couldn&rsquo;t be drawn. The story continues below.
             </div>
           }
         >
-                  <VisualStage stage={stage} speakingId={beat?.kind === "dialogue" ? beat.speakerId : null} motion={!settings.reduceMotion} className="max-h-[62dvh]">
-          <button
-            type="button"
-            aria-label="Next line"
-            className="absolute inset-0 z-[5] cursor-pointer"
-            onClick={advance}
-            disabled={!beat || atEnd}
-            tabIndex={-1}
-          />
-        </VisualStage>
+          <VisualStage stage={stage} speakingId={beat?.kind === "dialogue" ? beat.speakerId : null} motion={!settings.reduceMotion}>
+            <button
+              type="button"
+              aria-label="Next line"
+              className="absolute inset-0 z-[5] cursor-pointer"
+              onClick={advance}
+              disabled={!beat || atEnd}
+              tabIndex={-1}
+            />
+          </VisualStage>
         </ErrorBoundary>
-      </div>
 
-      <div style={{ fontSize: `${settings.dialogueFontScale}em` }}>
-        {beat ? (
-          <div role="button" tabIndex={0} onClick={advance} className="cursor-pointer select-none" aria-label="Dialogue. Click to continue." data-testid="dialogue">
-            <DialogueBox
-              speaker={beat.kind === "player" ? view.protagonistName : (beat.speakerName ?? undefined)}
-              speakerColor={beat.kind === "player" ? PLAYER_COLOR : colorOf(beat.speakerId)}
-              kind={beat.kind === "narration" || beat.kind === "system" ? "narration" : beat.kind === "thought" ? "thought" : "dialogue"}
-            >
-              <Typewriter
-                key={beat.seq}
-                text={beat.content}
-                cps={cps}
-                full={revealed >= index}
-                onDone={reveal}
-              />
-              <span className="sr-only">{beat.content}</span>
-              <p className="mt-2 text-right text-[11px] uppercase tracking-widest text-white/40" aria-hidden>
-                {index + 1} / {beats.length}
-              </p>
+        <div
+          className="relative z-10 -mt-4 px-1 sm:absolute sm:inset-x-[2.5%] sm:bottom-[3%] sm:mt-0 sm:px-0"
+          style={{ fontSize: `calc(clamp(15px, 1.7cqw, 24px) * ${settings.dialogueFontScale})` }}
+        >
+          {beat ? (
+            <div role="button" tabIndex={0} onClick={advance} className="cursor-pointer select-none" aria-label="Dialogue. Click to continue." data-testid="dialogue">
+              <DialogueBox
+                speaker={beat.kind === "player" ? view.protagonistName : (beat.speakerName ?? undefined)}
+                nameColor={look.nameColor}
+                theme={look.theme}
+                kind={beat.kind === "narration" || beat.kind === "system" ? "narration" : beat.kind === "thought" ? "thought" : "dialogue"}
+                showCaret={!atEnd}
+              >
+                <Typewriter
+                  key={beat.seq}
+                  text={beat.content}
+                  cps={cps}
+                  full={revealed >= index}
+                  onDone={reveal}
+                />
+                <span className="sr-only">{beat.content}</span>
+                <span className="absolute bottom-[1.05em] right-[3.6em] text-[0.55em] tracking-[0.25em]" style={{ color: "var(--vn-muted)" }} aria-hidden>
+                  {index + 1} / {beats.length}
+                </span>
+              </DialogueBox>
+            </div>
+          ) : (
+            <DialogueBox kind="narration" theme={catalog.theme} showCaret={false}>
+              {turn === 0 ? "The story hasn't begun yet." : "The scene is quiet."}
             </DialogueBox>
-          </div>
-        ) : (
-          <DialogueBox kind="narration">
-            {turn === 0 ? "The story hasn't begun yet." : "The scene is quiet."}
-          </DialogueBox>
-        )}
+          )}
+        </div>
       </div>
 
+      <div ref={actionsRef} className="mx-auto grid w-full gap-3 sm:w-[min(100%,calc((100dvh-9rem)*16/9))]" data-testid="below-scene">
       {error && (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
           <p className="flex-1">{error.message}</p>
@@ -292,6 +314,9 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
         </div>
       )}
 
+      {pending && pickedIndex !== null && (
+        <ChoiceList choices={view.session.pendingChoices} theme={catalog.theme} picked={pickedIndex} onChoice={() => undefined} fontScale={settings.dialogueFontScale} />
+      )}
       {pending ? (
         <p className="flex items-center justify-center gap-2 py-4 text-sm text-ink-muted" role="status" data-testid="story-thinking">
           <Loader2 className="h-4 w-4 animate-spin" /> The story continues…
@@ -318,9 +343,14 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
           )}
           <ActionPanel
           choices={view.session.pendingChoices}
+          theme={catalog.theme}
+          fontScale={settings.dialogueFontScale}
           draft={draft}
           setDraft={setDraft}
-          onChoice={(i) => send({ type: "choice", index: i, expectedTurn: turn })}
+          onChoice={(i) => {
+            setPicked({ turn, index: i });
+            send({ type: "choice", index: i, expectedTurn: turn });
+          }}
           onFree={(text) => send({ type: "free", text, expectedTurn: turn })}
           onContinue={() => send({ type: "continue", expectedTurn: turn })}
           />
@@ -328,6 +358,7 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
       ) : (
         <p className="py-2 text-center text-xs text-ink-faint">Click the dialogue or press Space to continue</p>
       )}
+      </div>
 
       <BacklogModal
         open={panel === "backlog"}
@@ -387,6 +418,8 @@ function EndingCard({ view, onLookBack, onSaves }: { view: PlayView; onLookBack:
 
 function ActionPanel({
   choices,
+  theme,
+  fontScale,
   draft,
   setDraft,
   onChoice,
@@ -394,6 +427,8 @@ function ActionPanel({
   onContinue,
 }: {
   choices: string[];
+  theme: DialogueTheme | null;
+  fontScale: number;
   draft: string;
   setDraft: (v: string) => void;
   onChoice: (i: number) => void;
@@ -403,22 +438,7 @@ function ActionPanel({
   const text = draft.trim();
   return (
     <div className="grid gap-3" data-testid="action-panel">
-      {choices.length > 0 && (
-        <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Choices">
-          {choices.map((c, i) => (
-            <button
-              key={`${i}-${c}`}
-              type="button"
-              onClick={() => onChoice(i)}
-              className="vn-panel rounded-xl px-4 py-3 text-left text-sm text-ink transition hover:-translate-y-0.5 hover:border-accent hover:shadow-glow"
-              data-testid="choice"
-            >
-              <span className="mr-2 font-display text-accent">{i + 1}.</span>
-              {c}
-            </button>
-          ))}
-        </div>
-      )}
+      {choices.length > 0 && <ChoiceList choices={choices} theme={theme} onChoice={onChoice} fontScale={fontScale} />}
       <form
         className="flex items-end gap-2"
         onSubmit={(e) => {
@@ -440,7 +460,7 @@ function ActionPanel({
             rows={2}
             maxLength={MAX_FREE_TEXT}
             placeholder="Or write what you say or do…"
-            className="vn-panel block w-full resize-none rounded-xl px-4 py-2.5 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
+            className="vn-panel block w-full resize-none rounded-2xl px-4 py-2.5 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
           />
         </label>
         <Button type="submit" disabled={!text} icon={<Send className="h-4 w-4" />} aria-label="Send" className="mb-1">

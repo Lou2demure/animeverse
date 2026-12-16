@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { UserFacingError } from "@/lib/utils/errors";
 import { NotFoundError, type AssetUsage, type DataRepository } from "./repository";
 import { keywordsOf } from "@/lib/story/memory";
+import { dialogueThemeSchema, parseCharacterDisplay, parseLocationDisplay, type StageDisplay } from "@/lib/visuals/display";
 import { StoryConflictError, type EndingKind, type KnowledgeHow, type StoryInit, type StorySnapshot, type StoryState, type TurnDelta } from "@/lib/story/types";
 import {
   backgroundSchema,
@@ -179,17 +180,17 @@ function toLibraryAsset(kind: LibraryKind, r: any): Background | Illustration {
 }
 
 const CHARACTER_SELECT =
-  "id, name, age, gender, species, occupation, appearance, identifying_details, tagline, folder, tags, created_at, updated_at, " +
+  "id, name, age, gender, species, occupation, appearance, identifying_details, tagline, folder, tags, display, created_at, updated_at, " +
   "character_profiles(personality, background, behavior, default_relationship, extracted_visual_traits), " +
   `character_images(${IMAGE_COLS})`;
 
 const SCENARIO_SELECT =
-  "id, title, description, setting, world_building, premise, opening_situation, initial_conflict, tone, pacing, genres, custom_genres, builder_mode, status, protagonist_id, created_at, updated_at, " +
+  "id, title, description, setting, world_building, premise, opening_situation, initial_conflict, tone, pacing, genres, custom_genres, builder_mode, status, protagonist_id, dialogue_theme, created_at, updated_at, " +
   "protagonists(mode, name, age, pronouns, appearance, personality, backstory, skills, abilities, details), " +
   "scenario_characters(character_id, role, relationship_to_protagonist, relationship_notes, present_at_start, sort_order), " +
   "scenario_character_relationships(from_character_id, to_character_id, label, description), " +
   "world_facts(category, title, content, is_active), " +
-  "scenario_locations(id, name, description, background_id, is_default, sort_order), " +
+  "scenario_locations(id, name, description, background_id, is_default, sort_order, character_display), " +
   "scenario_illustrations(illustration_id, trigger, condition, character_ids, chapter, location_id, play_once, sort_order)";
 
 /** All queries run with the user's JWT, so RLS scopes them to that user. */
@@ -279,6 +280,7 @@ export class SupabaseRepository implements DataRepository {
       behavior: lenient(behaviorSchema, profile?.behavior),
       defaultRelationship: lenient(defaultRelationshipSchema, profile?.default_relationship),
       extractedVisualTraits: lenient(visualTraitsSchema, profile?.extracted_visual_traits),
+      display: parseCharacterDisplay(row.display),
       images: ((row.character_images ?? []) as ImageRow[]).map(toImage).sort((a, b) => a.sortOrder - b.sortOrder),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -290,6 +292,28 @@ export class SupabaseRepository implements DataRepository {
     const { data, error } = await this.db.rpc("save_character", { p_id: id, p });
     if (error) fail("Character", error);
     return data as string;
+  }
+
+  async getStageDisplay(scenarioId: string | null, characterIds: string[]): Promise<StageDisplay> {
+    const [chars, scen] = await Promise.all([
+      characterIds.length
+        ? this.db.from("characters").select("id, display").in("id", characterIds).eq("owner_id", this.userId)
+        : Promise.resolve({ data: [], error: null }),
+      scenarioId
+        ? this.db.from("scenarios").select("dialogue_theme, scenario_locations(id, character_display)").eq("id", scenarioId).maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+    if (chars.error) fail("Load display settings", chars.error);
+    if (scen.error) fail("Load display settings", scen.error);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const s = scen.data as any;
+    return {
+      theme: s && dialogueThemeSchema.safeParse(s.dialogue_theme).success ? s.dialogue_theme : null,
+      characters: Object.fromEntries(((chars.data ?? []) as { id: string; display: unknown }[]).map((c) => [c.id, parseCharacterDisplay(c.display)])),
+      locations: Object.fromEntries(
+        ((s?.scenario_locations ?? []) as { id: string; character_display: unknown }[]).map((l) => [l.id, parseLocationDisplay(l.character_display)]),
+      ),
+    };
   }
 
   async duplicateCharacter(id: string) {
@@ -606,7 +630,15 @@ export class SupabaseRepository implements DataRepository {
         .map((f) => ({ category: f.category, title: f.title, content: f.content })),
       locations: ((r.scenario_locations ?? []) as Record<string, unknown>[])
         .sort((a, b) => (a.sort_order as number) - (b.sort_order as number))
-        .map((l) => ({ id: l.id, name: l.name, description: l.description, backgroundId: l.background_id, isDefault: l.is_default })),
+        .map((l) => ({
+          id: l.id,
+          name: l.name,
+          description: l.description,
+          backgroundId: l.background_id,
+          isDefault: l.is_default,
+          characterDisplay: parseLocationDisplay(l.character_display),
+        })),
+      dialogueTheme: dialogueThemeSchema.safeParse(r.dialogue_theme).success ? r.dialogue_theme : null,
       illustrationLinks: ((r.scenario_illustrations ?? []) as Record<string, unknown>[])
         .sort((a, b) => (a.sort_order as number) - (b.sort_order as number))
         .map((i) => ({

@@ -1,3 +1,4 @@
+import type { StageDisplay } from "@/lib/visuals/display";
 import type {
   AssetPack,
   AssetPackInput,
@@ -46,6 +47,12 @@ export interface DataRepository {
   /** Copies the character and profile, not images. Returns the new id. */
   duplicateCharacter(id: string): Promise<string>;
   deleteCharacter(id: string): Promise<void>;
+  /**
+   * Live display settings for a story: the characters' sprite defaults, the
+   * scenario's per-location overrides and its dialogue theme. Missing rows
+   * give defaults (a deleted scenario or character never breaks playback).
+   */
+  getStageDisplay(scenarioId: string | null, characterIds: string[]): Promise<StageDisplay>;
 
   // character images (metadata only; bytes live in storage)
   /** Every character's images, keyed by character id (asset manager). */

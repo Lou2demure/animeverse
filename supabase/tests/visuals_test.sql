@@ -112,3 +112,28 @@ do $$ begin
 end $$;
 
 \echo 'Visual asset tests passed'
+
+-- Display settings: character defaults, per-location overrides, dialogue theme
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into ids values ('c9', public.save_character(null, '{"name":"Rin","display":{"scale":140,"x":27,"y":5,"theme":"mint"}}'));
+insert into ids values ('l9', gen_random_uuid());
+insert into ids select 's9', public.save_scenario(null, jsonb_build_object(
+  'title', 'Display', 'dialogueTheme', 'lavender',
+  'cast', jsonb_build_array(jsonb_build_object('characterId', (select v from ids where k='c9'))),
+  'locations', jsonb_build_array(jsonb_build_object('id', (select v from ids where k='l9'), 'name', 'Park',
+    'characterDisplay', jsonb_build_object((select v from ids where k='c9')::text, jsonb_build_object('scale', 160))))));
+insert into ids select 'c9b', public.duplicate_character((select v from ids where k='c9'));
+insert into ids select 's9b', public.duplicate_scenario((select v from ids where k='s9'));
+do $$ begin
+  assert (select (display ->> 'scale')::int from characters where id = (select v from ids where k='c9')) = 140, 'character display saved';
+  assert (select display ->> 'theme' from characters where id = (select v from ids where k='c9b')) = 'mint', 'display copied on duplicate';
+  assert (select dialogue_theme from scenarios where id = (select v from ids where k='s9')) = 'lavender', 'theme saved';
+  assert (select dialogue_theme from scenarios where id = (select v from ids where k='s9b')) = 'lavender', 'theme copied';
+  assert (select (character_display -> (select v from ids where k='c9')::text ->> 'scale')::int
+          from scenario_locations where scenario_id = (select v from ids where k='s9b')) = 160, 'override copied';
+  -- Saving without the new keys keeps working (older clients) and falls back to empty
+  perform public.save_character((select v from ids where k='c9'), '{"name":"Rin"}');
+  assert (select display from characters where id = (select v from ids where k='c9')) = '{}'::jsonb, 'missing display = defaults';
+end $$;
+select 'Display settings tests passed';

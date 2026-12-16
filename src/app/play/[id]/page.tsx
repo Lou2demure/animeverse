@@ -20,6 +20,6 @@ export default async function PlayPage({ params }: PageProps<"/play/[id]">) {
   const { repo } = await requireSession();
   const state = await repo.getStory(id);
   if (!state) notFound();
-  const [catalog, profile] = await Promise.all([loadStoryCatalog(repo, state), repo.getProfile()]);
+  const [catalog, profile] = await Promise.all([loadStoryCatalog(repo, state, { withDisplay: true }), repo.getProfile()]);
   return <PlayScreen key={state.session.id} view={toPlayView(state)} catalog={catalog} settings={profile.settings} />;
 }

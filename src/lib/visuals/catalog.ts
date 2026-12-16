@@ -1,6 +1,15 @@
 import type { Background, Character, CharacterImage, Illustration, Scenario } from "@/lib/data/schemas";
 import { assetKeyLabel } from "@/lib/data/asset-schemas";
 import { assetUrl, thumbUrl } from "./urls";
+import {
+  autoNameColor,
+  parseCharacterDisplay,
+  parseLocationDisplay,
+  type CharacterDisplay,
+  type DialogueTheme,
+  type LocationDisplay,
+  type StageDisplay,
+} from "./display";
 
 /**
  * Everything the story engine is allowed to show for one scenario: its
@@ -25,9 +34,29 @@ export type CatalogImage = {
 };
 
 export type VisualCatalog = {
-  locations: { ref: string; id: string; name: string; description: string; backgroundId: string | null; isDefault: boolean }[];
+  locations: {
+    ref: string;
+    id: string;
+    name: string;
+    description: string;
+    backgroundId: string | null;
+    isDefault: boolean;
+    /** Scene overrides of sprite placement, by character id. */
+    characterDisplay: LocationDisplay;
+  }[];
   backgrounds: { ref: string; id: string; name: string; category: string; tags: string[]; timeOfDay: string; src: string; thumb: string }[];
-  characters: { ref: string; id: string; name: string; presentAtStart: boolean; images: CatalogImage[] }[];
+  characters: {
+    ref: string;
+    id: string;
+    name: string;
+    presentAtStart: boolean;
+    images: CatalogImage[];
+    display: CharacterDisplay;
+    /** Nameplate colour: the character's own, or an automatic one by cast order. */
+    nameColor: string;
+  }[];
+  /** The story's default dialogue theme (null = app default). */
+  theme: DialogueTheme | null;
   illustrations: {
     ref: string;
     id: string;
@@ -44,13 +73,18 @@ export type VisualCatalog = {
   }[];
 };
 
-export const EMPTY_CATALOG: VisualCatalog = { locations: [], backgrounds: [], characters: [], illustrations: [] };
+export const EMPTY_CATALOG: VisualCatalog = { locations: [], backgrounds: [], characters: [], illustrations: [], theme: null };
 
 export function buildVisualCatalog(input: {
-  scenario: Pick<Scenario, "locations" | "illustrationLinks" | "cast">;
-  characters: Pick<Character, "id" | "name" | "images">[];
+  scenario: Pick<Scenario, "illustrationLinks" | "cast"> & {
+    locations: (Omit<Scenario["locations"][number], "characterDisplay"> & { characterDisplay?: unknown })[];
+    dialogueTheme?: DialogueTheme | null;
+  };
+  characters: (Pick<Character, "id" | "name" | "images"> & { display?: unknown })[];
   backgrounds: Background[];
   illustrations: Illustration[];
+  /** Live display settings; when given they win over what the scenario/characters carry. */
+  display?: StageDisplay;
 }): VisualCatalog {
   const { scenario } = input;
   const charById = new Map(input.characters.map((c) => [c.id, c]));
@@ -64,6 +98,7 @@ export function buildVisualCatalog(input: {
       description: l.description,
       backgroundId: l.backgroundId,
       isDefault: l.isDefault,
+      characterDisplay: input.display?.locations[l.id] ?? parseLocationDisplay(l.characterDisplay),
     })),
     backgrounds: input.backgrounds.map((b, i) => ({
       ref: `B${i + 1}`,
@@ -78,11 +113,15 @@ export function buildVisualCatalog(input: {
     characters: scenario.cast
       .map((m) => ({ member: m, character: charById.get(m.characterId) }))
       .filter((x): x is { member: (typeof scenario.cast)[number]; character: NonNullable<typeof x.character> } => !!x.character)
-      .map(({ member, character }, i) => ({
+      .map(({ member, character }, i) => {
+        const display = input.display?.characters[character.id] ?? parseCharacterDisplay(character.display);
+        return {
         ref: `C${i + 1}`,
         id: character.id,
         name: character.name,
         presentAtStart: member.presentAtStart,
+        display,
+        nameColor: display.nameColor ?? autoNameColor(i),
         images: character.images
           .filter((img) => img.category !== "reference_sheet")
           .map((img) => ({
@@ -97,7 +136,9 @@ export function buildVisualCatalog(input: {
             src: assetUrl("character-images", img.storagePath)!,
             thumb: thumbUrl("character-images", img),
           })),
-      })),
+        };
+      }),
+    theme: input.display?.theme ?? input.scenario.dialogueTheme ?? null,
     illustrations: scenario.illustrationLinks
       .map((link) => ({ link, ill: illById.get(link.illustrationId) }))
       .filter((x): x is { link: (typeof scenario.illustrationLinks)[number]; ill: Illustration } => !!x.ill)

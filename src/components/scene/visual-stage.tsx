@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { AssetImage } from "@/components/ui/asset-image";
+import { StageSprite } from "./sprite";
 import { cn } from "@/lib/utils/cn";
-import { POSITION_X, type ResolvedStage } from "@/lib/visuals/resolve";
+import type { ResolvedStage } from "@/lib/visuals/resolve";
 import { SceneBackdrop } from "./scene-backdrop";
 
 /**
@@ -64,7 +65,7 @@ export function VisualStage({
   }
 
   return (
-    <div className={cn("relative aspect-video w-full overflow-hidden rounded-2xl border border-line bg-black", className)} data-testid="visual-stage">
+    <div className={cn("relative aspect-video w-full overflow-hidden rounded-2xl border border-line bg-black [container-type:inline-size]", className)} data-testid="visual-stage">
       <SceneBackdrop preset="twilight" petals={6} />
       {bg.prev && (
         <AssetImage key={`prev-${bg.prev}`} src={bg.prev} alt="" loading="eager" className="absolute inset-0 h-full w-full" fallback={<span />} />
@@ -79,53 +80,34 @@ export function VisualStage({
           fallback={<span />}
         />
       )}
-      <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/50 to-transparent" />
+      <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/40 to-transparent" />
 
       {leaving.map((c) => (
-        <div
+        <StageSprite
           key={`leaving-${c.characterId}`}
-          aria-hidden
-          data-motion
-          className="pointer-events-none absolute bottom-0 flex h-[88%] w-[34%] -translate-x-1/2 items-end justify-center opacity-0 animate-[sprite-out_0.45s_ease]"
-          style={{ left: `${POSITION_X[c.position]}%` }}
-        >
-          {c.image ? (
-            <AssetImage src={c.image.src} alt="" fit="contain" className="h-full w-full object-bottom" fallback={<NamePlate name={c.name} />} />
-          ) : (
-            <NamePlate name={c.name} />
-          )}
-        </div>
+          leaving
+          name={c.name}
+          src={c.image?.src}
+          hasAlpha={c.image?.hasAlpha}
+          placement={c.placement}
+        />
       ))}
 
       {stage.characters.map((c) => (
-        <div
+        <StageSprite
           key={c.characterId}
-          data-motion
-          className={cn(
-            "absolute bottom-0 flex h-[88%] w-[34%] -translate-x-1/2 items-end justify-center transition-[left,filter] duration-500",
-            motion && "animate-[sprite-in_0.45s_ease]",
-            speakingId && speakingId !== c.characterId && "brightness-[0.72]",
-          )}
-          style={{ left: `${POSITION_X[c.position]}%` }}
+          name={c.name}
+          src={c.image?.src}
+          hasAlpha={c.image?.hasAlpha}
+          placement={c.placement}
+          enter={motion}
+          front={speakingId === c.characterId}
+          dimmed={!!speakingId && speakingId !== c.characterId}
           data-testid="stage-character"
           data-character={c.name}
           data-match={c.match}
           data-speaking={speakingId === c.characterId || undefined}
-        >
-          {c.image ? (
-            <AssetImage
-              key={c.image.src}
-              src={c.image.src}
-              alt={c.name}
-              fit="contain"
-              loading="eager"
-              className={cn("h-full w-full object-bottom drop-shadow-[0_8px_24px_rgba(0,0,0,0.45)]", !c.image.hasAlpha && "rounded-t-2xl")}
-              fallback={<NamePlate name={c.name} />}
-            />
-          ) : (
-            <NamePlate name={c.name} />
-          )}
-        </div>
+        />
       ))}
 
       {loc.card && (
@@ -142,7 +124,7 @@ export function VisualStage({
       {showIllustration && (
         <button
           type="button"
-          className="absolute inset-0 z-10 bg-black/90"
+          className="absolute inset-0 z-[6] bg-black/90"
           onClick={() => setDismissed(stage.illustration!.id)}
           aria-label={`Illustration: ${stage.illustration!.name}. Click to continue.`}
         >
@@ -150,15 +132,6 @@ export function VisualStage({
         </button>
       )}
       {children}
-    </div>
-  );
-}
-
-function NamePlate({ name }: { name: string }) {
-  return (
-    <div className="mb-[18%] rounded-2xl border border-white/20 bg-black/50 px-4 py-6 text-center backdrop-blur">
-      <span className="font-display text-3xl text-white/80">{name.slice(0, 1)}</span>
-      <p className="mt-1 text-xs text-white/70">{name}</p>
     </div>
   );
 }

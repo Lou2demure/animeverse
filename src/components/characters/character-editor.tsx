@@ -15,20 +15,24 @@ import { CharacterArt } from "@/components/assets/character-art";
 import { AssetImage } from "@/components/ui/asset-image";
 import { thumbUrl } from "@/lib/visuals/urls";
 import { VisualTraitsEditor } from "./visual-traits-editor";
+import { CharacterDisplayEditor, type PreviewBackground } from "./character-display-editor";
 
-type Tab = (typeof CHARACTER_SECTIONS)[number]["id"] | "references";
+type Tab = (typeof CHARACTER_SECTIONS)[number]["id"] | "references" | "display";
 
 export function CharacterEditor({
   characterId,
   initial,
   images = [],
   otherCharacters = [],
+  backgrounds = [],
   initialTab = "basics",
 }: {
   characterId: string | null;
   initial: CharacterInput;
   images?: CharacterImage[];
   otherCharacters?: { id: string; name: string }[];
+  /** The user's backgrounds, for the display settings preview. */
+  backgrounds?: PreviewBackground[];
   initialTab?: Tab;
 }) {
   const router = useRouter();
@@ -67,7 +71,7 @@ export function CharacterEditor({
       if (!res.ok) {
         setErrors(res.fieldErrors ?? {});
         setMessage({ tone: "error", text: res.fieldErrors ? describeErrors(res.fieldErrors) : res.error });
-        const firstBad = (["basics", "personality", "background", "behavior", "relationship", "references"] as Tab[]).find((t) =>
+        const firstBad = (["basics", "personality", "background", "behavior", "relationship", "references", "display"] as Tab[]).find((t) =>
           res.fieldErrors ? tabErrorsFor(t, res.fieldErrors) : false,
         );
         if (firstBad) setTab(firstBad);
@@ -95,7 +99,7 @@ export function CharacterEditor({
         {/* tabs */}
         <div className="mb-6 flex items-center justify-between gap-4">
           <div role="tablist" aria-label="Character sections" className="flex gap-1 overflow-x-auto rounded-2xl border border-line p-1">
-            {[...CHARACTER_SECTIONS.map((s) => ({ id: s.id as Tab, title: s.title })), { id: "references" as Tab, title: "Artwork" }].map((t) => (
+            {[...CHARACTER_SECTIONS.map((s) => ({ id: s.id as Tab, title: s.title })), { id: "references" as Tab, title: "Artwork" }, { id: "display" as Tab, title: "Display" }].map((t) => (
               <button
                 key={t.id}
                 role="tab"
@@ -177,6 +181,16 @@ export function CharacterEditor({
           </div>
         )}
 
+        {tab === "display" && (
+          <CharacterDisplayEditor
+            name={state.name}
+            value={state.display}
+            onChange={(v) => update("display", v)}
+            images={images}
+            backgrounds={backgrounds}
+          />
+        )}
+
         {/* save bar */}
         <div className="sticky bottom-24 z-20 mt-6 lg:bottom-4">
           <div className="vn-panel flex items-center justify-between gap-3 rounded-2xl bg-surface-strong px-4 py-3">
@@ -242,6 +256,7 @@ export function CharacterEditor({
 function tabErrorsFor(tab: Tab, errs: Record<string, string>) {
   const keys = Object.keys(errs);
   if (tab === "references") return keys.some((k) => k.startsWith("extractedVisualTraits"));
+  if (tab === "display") return keys.some((k) => k.startsWith("display"));
   const s = CHARACTER_SECTIONS.find((x) => x.id === tab)!;
   return s.fields.some((f) => keys.some((k) => k === f.path || k.startsWith(`${f.path}.`)));
 }

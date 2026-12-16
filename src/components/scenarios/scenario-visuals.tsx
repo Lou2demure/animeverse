@@ -20,9 +20,12 @@ import {
   type ScenarioLocation,
 } from "@/lib/data/schemas";
 import { cn } from "@/lib/utils/cn";
-import { buildVisualCatalog, characterVocabulary } from "@/lib/visuals/catalog";
+import { buildVisualCatalog, characterVocabulary, type VisualCatalog } from "@/lib/visuals/catalog";
+import { ThemePicker } from "@/components/scene/sprite-controls";
+import { StageFrame } from "@/components/scene/stage-frame";
+import { SceneDisplayEditor } from "./scene-display-editor";
 import { resolveStage, type MatchQuality } from "@/lib/visuals/resolve";
-import { thumbUrl } from "@/lib/visuals/urls";
+import { assetUrl, thumbUrl } from "@/lib/visuals/urls";
 import type { CastOption } from "./scenario-sections";
 
 export type VisualLibrary = {
@@ -45,12 +48,52 @@ type Props = {
  * moments, and a live preview of how the stage resolves uploaded art.
  */
 export function VisualsSection(props: Props) {
+  const { value, options, library } = props;
+  const catalog = useMemo(
+    () =>
+      buildVisualCatalog({
+        scenario: value,
+        characters: options.map((o) => ({ id: o.id, name: o.name, images: library.characterImages[o.id] ?? [], display: o.display })),
+        backgrounds: library.backgrounds,
+        illustrations: library.illustrations,
+      }),
+    [value, options, library],
+  );
   return (
     <div className="space-y-6">
-      <LocationsPanel {...props} />
+      <LocationsPanel {...props} catalog={catalog} />
+      <DialogueThemePanel {...props} catalog={catalog} />
       <IllustrationsPanel {...props} />
-      <StagePreview {...props} />
+      <StagePreview {...props} catalog={catalog} />
     </div>
+  );
+}
+
+type WithCatalog = Props & { catalog: VisualCatalog };
+
+// ---------------------------------------------------------------------------
+function DialogueThemePanel({ value, set, catalog }: WithCatalog) {
+  const first = catalog.characters[0];
+  const theme = value.dialogueTheme;
+  const bg = catalog.backgrounds.find((b) => b.id === (catalog.locations.find((l) => l.isDefault) ?? catalog.locations[0])?.backgroundId);
+  return (
+    <Shell
+      kicker="Visuals"
+      title="Dialogue box"
+      description="The look of the dialogue box and choices in this story. Characters with their own theme (Character → Display) keep it when they speak."
+    >
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <StageFrame
+          background={bg?.src ?? null}
+          sprites={[]}
+          speaker={first?.name ?? "Narrator"}
+          nameColor={first?.nameColor}
+          theme={theme}
+          line="Every line of the story appears in this box, with the choices underneath."
+        />
+        <ThemePicker value={theme} onChange={(t) => set("dialogueTheme", t)} inheritLabel="App default (Sakura)" />
+      </div>
+    </Shell>
   );
 }
 
@@ -66,7 +109,7 @@ function Shell({ kicker, title, description, children }: { kicker: string; title
 }
 
 // ---------------------------------------------------------------------------
-function LocationsPanel({ value, set, errors, library }: Props) {
+function LocationsPanel({ value, set, errors, library, catalog }: WithCatalog) {
   const update = (i: number, patch: Partial<ScenarioLocation>) =>
     set(
       "locations",
@@ -165,6 +208,27 @@ function LocationsPanel({ value, set, errors, library }: Props) {
                   </Button>
                 </div>
               </div>
+              {catalog.characters.length > 0 && (
+                <details className="group md:col-span-2" data-testid="scene-display-toggle">
+                  <summary className="cursor-pointer list-none text-sm text-accent hover:underline">
+                    <span className="group-open:hidden">▸</span>
+                    <span className="hidden group-open:inline">▾</span> Character positions in this scene
+                    {Object.keys(loc.characterDisplay).length > 0 && (
+                      <span className="ml-2 text-xs text-ink-faint">({Object.keys(loc.characterDisplay).length} customised)</span>
+                    )}
+                  </summary>
+                  <div className="mt-4">
+                    <SceneDisplayEditor
+                      locationName={loc.name}
+                      value={loc.characterDisplay}
+                      onChange={(cd) => update(i, { characterDisplay: cd })}
+                      characters={catalog.characters}
+                      background={bg ? assetUrl("scene-assets", bg.storagePath) : null}
+                      theme={value.dialogueTheme}
+                    />
+                  </div>
+                </details>
+              )}
             </div>
           );
         })}
@@ -178,7 +242,7 @@ function LocationsPanel({ value, set, errors, library }: Props) {
         onClick={() =>
           set("locations", [
             ...value.locations,
-            { id: crypto.randomUUID(), name: "", description: "", backgroundId: null, isDefault: value.locations.length === 0 },
+            { id: crypto.randomUUID(), name: "", description: "", backgroundId: null, isDefault: value.locations.length === 0, characterDisplay: {} },
           ])
         }
       >
@@ -335,17 +399,7 @@ const MATCH_TEXT: Record<MatchQuality, string> = {
   none: "no art yet (name plate)",
 };
 
-function StagePreview({ value, options, library }: Props) {
-  const catalog = useMemo(
-    () =>
-      buildVisualCatalog({
-        scenario: value,
-        characters: options.map((o) => ({ id: o.id, name: o.name, images: library.characterImages[o.id] ?? [] })),
-        backgrounds: library.backgrounds,
-        illustrations: library.illustrations,
-      }),
-    [value, options, library],
-  );
+function StagePreview({ catalog }: WithCatalog) {
   const [locationRef, setLocationRef] = useState("");
   const [onStage, setOnStage] = useState<{ ref: string; expression: string }[]>([]);
   const [illustration, setIllustration] = useState("");

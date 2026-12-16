@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { locationDisplaySchema } from "@/lib/visuals/display";
 
 /**
  * Visual assets. All artwork is uploaded by the user; the platform stores,
@@ -164,6 +165,8 @@ export const scenarioLocationSchema = z.object({
   description: text(1000),
   backgroundId: z.uuid().nullable().default(null),
   isDefault: z.boolean().default(false),
+  /** Scene-specific sprite placement, by character id (overrides the character's defaults here). */
+  characterDisplay: locationDisplaySchema,
 });
 export type ScenarioLocation = z.infer<typeof scenarioLocationSchema>;
 
