@@ -7,6 +7,7 @@ import { MockProvider } from "./providers/mock";
 import { SlidingWindowLimiter } from "./rate-limit";
 import { AIError, type LLMProvider } from "./types";
 
+import "./tasks";
 export { AIError } from "./types";
 export type { AIResult } from "./orchestrator";
 

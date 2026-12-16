@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import { UserRoundPlus } from "lucide-react";
-import { CharacterCard, PhaseNotice } from "@/components/library/cards";
+import { Plus, UserRoundPlus } from "lucide-react";
+import { CharacterLibrary } from "@/components/characters/character-library";
 import { PageHeader } from "@/components/layout/page-header";
+import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/panel";
 import { requireSession } from "@/lib/auth/session";
 
@@ -9,27 +10,28 @@ export const metadata: Metadata = { title: "Characters" };
 
 export default async function CharactersPage() {
   const { repo } = await requireSession();
-  const characters = await repo.listCharacters();
+  const characters = await repo.listCharacters({ limit: 500 });
   return (
     <>
       <PageHeader
         kicker="Character library"
         title="Characters"
         description="Your cast, reusable across every scenario. Each one keeps their own personality, history and reference art."
+        actions={
+          <ButtonLink href="/characters/new" icon={<Plus className="h-4 w-4" />}>
+            New character
+          </ButtonLink>
+        }
       />
-      <div className="mb-6">
-        <PhaseNotice phase={2}>
-          The character creator (personality, background, behaviour and multiple reference images) arrives in Phase 2.
-        </PhaseNotice>
-      </div>
       {characters.length ? (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-          {characters.map((c) => (
-            <CharacterCard key={c.id} character={c} />
-          ))}
-        </div>
+        <CharacterLibrary characters={characters} />
       ) : (
-        <EmptyState icon={<UserRoundPlus className="h-8 w-8" />} title="Your library is empty" body="Characters you create will appear here." />
+        <EmptyState
+          icon={<UserRoundPlus className="h-8 w-8" />}
+          title="Your library is empty"
+          body="Create your first character: give them a look, a personality and a few secrets."
+          action={<ButtonLink href="/characters/new">Create a character</ButtonLink>}
+        />
       )}
     </>
   );

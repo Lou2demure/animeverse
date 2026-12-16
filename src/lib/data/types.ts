@@ -41,6 +41,8 @@ export type CharacterSummary = {
   tagline: string;
   occupation: string | null;
   tags: string[];
+  folder: string | null;
+  imageCount: number;
   primaryImagePath: string | null;
   updatedAt: string;
 };

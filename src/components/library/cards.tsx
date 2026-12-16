@@ -1,11 +1,13 @@
-import { Clock, Users } from "lucide-react";
+import Link from "next/link";
+import { Clock, Images, Users } from "lucide-react";
 import type { CharacterSummary, ScenarioSummary, StorySessionSummary } from "@/lib/data/types";
 import { relativeTime } from "@/lib/utils/cn";
 import { Badge, Panel } from "@/components/ui/panel";
 
 export function CharacterCard({ character }: { character: CharacterSummary }) {
   return (
-    <Panel className="group overflow-hidden transition hover:-translate-y-0.5 hover:shadow-glow">
+    <Link href={`/characters/${character.id}`} className="block" data-testid="character-card">
+    <Panel className="group h-full overflow-hidden transition hover:-translate-y-0.5 hover:shadow-glow">
       <div className="relative aspect-[3/4] bg-gradient-to-b from-violet/30 to-accent/20">
         {character.primaryImagePath ? (
           // eslint-disable-next-line @next/next/no-img-element -- private, auth-gated file route
@@ -24,13 +26,28 @@ export function CharacterCard({ character }: { character: CharacterSummary }) {
           {character.occupation && <p className="text-xs text-white/70">{character.occupation}</p>}
         </div>
       </div>
-      {character.tagline && <p className="line-clamp-2 p-3 text-xs text-ink-muted">{character.tagline}</p>}
+      <div className="space-y-2 p-3">
+        {character.tagline && <p className="line-clamp-2 text-xs text-ink-muted">{character.tagline}</p>}
+        <div className="flex flex-wrap items-center gap-1">
+          {character.folder && <Badge tone="gold">{character.folder}</Badge>}
+          {character.tags.slice(0, 2).map((t) => (
+            <Badge key={t}>{t}</Badge>
+          ))}
+          {character.imageCount > 0 && (
+            <span className="ml-auto flex items-center gap-1 text-[11px] text-ink-faint">
+              <Images className="h-3 w-3" /> {character.imageCount}
+            </span>
+          )}
+        </div>
+      </div>
     </Panel>
+    </Link>
   );
 }
 
-export function ScenarioCard({ scenario }: { scenario: ScenarioSummary }) {
+export function ScenarioCard({ scenario, href }: { scenario: ScenarioSummary; href?: string }) {
   return (
+    <Link href={href ?? `/scenarios/${scenario.id}`} className="block h-full" data-testid="scenario-card">
     <Panel className="flex h-full flex-col p-5 transition hover:-translate-y-0.5 hover:shadow-glow">
       <div className="mb-2 flex flex-wrap gap-1.5">
         {scenario.status === "draft" && <Badge>Draft</Badge>}
@@ -51,6 +68,7 @@ export function ScenarioCard({ scenario }: { scenario: ScenarioSummary }) {
         </span>
       </div>
     </Panel>
+    </Link>
   );
 }
 
