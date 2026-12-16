@@ -12,7 +12,18 @@ import { SceneBackdrop } from "./scene-backdrop";
  * load degrades to the procedural backdrop or a name plate; never a broken
  * image.
  */
-export function VisualStage({ stage, className, children }: { stage: ResolvedStage; className?: string; children?: React.ReactNode }) {
+export function VisualStage({
+  stage,
+  className,
+  children,
+  speakingId,
+}: {
+  stage: ResolvedStage;
+  className?: string;
+  children?: React.ReactNode;
+  /** When set, other characters are dimmed slightly. */
+  speakingId?: string | null;
+}) {
   const [illustrationDismissed, setDismissed] = useState<string | null>(null);
   const showIllustration = stage.illustration && illustrationDismissed !== stage.illustration.id;
 
@@ -34,11 +45,15 @@ export function VisualStage({ stage, className, children }: { stage: ResolvedSta
       {stage.characters.map((c) => (
         <div
           key={c.characterId}
-          className="absolute bottom-0 flex h-[88%] w-[34%] -translate-x-1/2 items-end justify-center transition-[left] duration-500"
+          className={cn(
+            "absolute bottom-0 flex h-[88%] w-[34%] -translate-x-1/2 items-end justify-center transition-[left,filter] duration-500",
+            speakingId && speakingId !== c.characterId && "brightness-[0.72]",
+          )}
           style={{ left: `${POSITION_X[c.position]}%` }}
           data-testid="stage-character"
           data-character={c.name}
           data-match={c.match}
+          data-speaking={speakingId === c.characterId || undefined}
         >
           {c.image ? (
             <AssetImage

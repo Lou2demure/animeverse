@@ -1,0 +1,128 @@
+-- Phase 3: start_story() and apply_story_turn().
+\set ON_ERROR_STOP on
+insert into auth.users (id) values
+  ('00000000-0000-0000-0000-0000000000c1'), ('00000000-0000-0000-0000-0000000000c2');
+
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+
+create temp table ids (k text primary key, v uuid);
+insert into ids values ('c1', public.save_character(null, '{"name":"Hikari"}'));
+insert into ids values ('l1', gen_random_uuid()), ('l2', gen_random_uuid());
+insert into ids select 'sc', public.save_scenario(null, jsonb_build_object(
+  'title', 'Seiran',
+  'cast', jsonb_build_array(jsonb_build_object('characterId', (select v from ids where k='c1'))),
+  'locations', jsonb_build_array(
+    jsonb_build_object('id', (select v from ids where k='l1'), 'name', 'Classroom', 'isDefault', true),
+    jsonb_build_object('id', (select v from ids where k='l2'), 'name', 'Rooftop'))));
+
+insert into ids select 'st', public.start_story(jsonb_build_object(
+  'title', 'Seiran',
+  'locationId', (select v from ids where k='l1'),
+  'snapshot', jsonb_build_object(
+    'scenarioId', (select v from ids where k='sc'),
+    'protagonist', jsonb_build_object('name', 'Aoi'),
+    'locations', jsonb_build_array(
+      jsonb_build_object('id', (select v from ids where k='l1'), 'name', 'Classroom'),
+      jsonb_build_object('id', (select v from ids where k='l2'), 'name', 'Rooftop'))),
+  'characters', jsonb_build_array(jsonb_build_object('characterId', (select v from ids where k='c1'), 'isPresent', true, 'mood', '')),
+  'relationships', jsonb_build_array(jsonb_build_object('characterId', (select v from ids where k='c1'), 'label', 'Rivals',
+    'friendship', -5, 'affection', 0, 'trust', 0, 'romance', 0, 'respect', 15, 'rivalry', 45, 'hostility', 0, 'jealousy', 0))));
+
+do $$ declare s uuid := (select v from ids where k='st'); begin
+  assert (select turn from story_sessions where id = s) = 0, 'starts at turn 0';
+  assert (select count(*) from chapters where session_id = s) = 1, 'chapter 1';
+  assert (select location from scenes where session_id = s) = 'Classroom', 'scene 1 at the default location';
+  assert (select rivalry from relationship_states where session_id = s) = 45, 'initial relationship';
+  assert (select is_present from character_states where session_id = s), 'present at start';
+end $$;
+
+-- Turn 1: opening (no player input)
+select public.apply_story_turn((select v from ids where k='st'), 0, jsonb_build_object(
+  'turn', 1, 'locationId', (select v from ids where k='l1'),
+  'beats', jsonb_build_array(
+    jsonb_build_object('kind', 'narration', 'content', 'Morning light.'),
+    jsonb_build_object('kind', 'dialogue', 'speakerId', (select v from ids where k='c1'), 'speakerName', 'Hikari', 'content', 'You again.', 'expression', 'neutral')),
+  'choices', jsonb_build_array('Smile', 'Ignore her'),
+  'stage', jsonb_build_object('characters', jsonb_build_array(jsonb_build_object('character', (select v from ids where k='c1')))),
+  'relationshipChanges', '[]'::jsonb, 'memories', jsonb_build_array(jsonb_build_object(
+    'characterId', (select v from ids where k='c1'), 'type', 'experience', 'content', 'I met Aoi.', 'importance', 4,
+    'epistemic', 'witnessed', 'aboutProtagonist', true, 'keywords', jsonb_build_array('met'))),
+  'event', jsonb_build_object('title', 'First meeting', 'description', 'They met.', 'importance', 'moderate',
+    'witnessIds', jsonb_build_array((select v from ids where k='c1'))),
+  'flags', jsonb_build_array(jsonb_build_object('key', 'met_hikari', 'value', 'true')),
+  'newConsequences', '[]'::jsonb, 'firedConsequenceIds', '[]'::jsonb, 'presence', '[]'::jsonb, 'moods', '[]'::jsonb));
+
+-- Turn 2: a choice, a big (clamped) relationship change, move to the rooftop, schedule a consequence
+select public.apply_story_turn((select v from ids where k='st'), 1, jsonb_build_object(
+  'turn', 2, 'locationId', (select v from ids where k='l2'),
+  'playerInput', jsonb_build_object('text', 'Ignore her', 'wasFreeText', false, 'offeredChoices', jsonb_build_array('Smile', 'Ignore her')),
+  'playerKeywords', jsonb_build_array('ignore'),
+  'beats', jsonb_build_array(jsonb_build_object('kind', 'dialogue', 'speakerId', (select v from ids where k='c1'), 'speakerName', 'Hikari', 'content', 'Fine.')),
+  'choices', jsonb_build_array('Apologise', 'Leave'),
+  'relationshipChanges', jsonb_build_array(
+    jsonb_build_object('characterId', (select v from ids where k='c1'), 'dimension', 'trust', 'amount', -90, 'reason', 'ignored'),
+    jsonb_build_object('characterId', (select v from ids where k='c1'), 'dimension', 'hostility', 'amount', -10, 'reason', 'floor at 0')),
+  'memories', jsonb_build_array(
+    jsonb_build_object('characterId', (select v from ids where k='c1'), 'type', 'argument', 'content', 'Aoi ignored me.', 'importance', 42, 'epistemic', 'witnessed', 'keywords', '[]'::jsonb),
+    jsonb_build_object('characterId', null, 'type', 'plot_thread', 'content', 'Tension with Hikari.', 'importance', 5, 'keywords', '[]'::jsonb)),
+  'flags', jsonb_build_array(jsonb_build_object('key', 'met_hikari', 'value', 'twice')),
+  'newConsequences', jsonb_build_array(jsonb_build_object('description', 'Hikari tells the council', 'triggerCondition', 'later', 'earliestTurn', 4)),
+  'firedConsequenceIds', '[]'::jsonb, 'presence', '[]'::jsonb,
+  'moods', jsonb_build_array(jsonb_build_object('characterId', (select v from ids where k='c1'), 'mood', 'hurt'))));
+
+do $$ declare s uuid := (select v from ids where k='st'); begin
+  assert (select turn from story_sessions where id = s) = 2, 'turn advanced';
+  assert (select pending_choices from story_sessions where id = s) = '["Apologise", "Leave"]'::jsonb, 'choices saved';
+  assert (select count(*) from scenes where session_id = s) = 2, 'location change opened a new scene';
+  assert (select current_location_id from story_sessions where id = s) = (select v from ids where k='l2'), 'location saved';
+  assert (select trust from relationship_states where session_id = s) = -15, 'step clamped to 15';
+  assert (select hostility from relationship_states where session_id = s) = 0, 'unsigned floor';
+  assert (select count(*) from relationship_events where session_id = s) = 2, 'reasons recorded';
+  assert (select importance from character_memories where session_id = s and memory_type = 'argument') = 10, 'importance clamped';
+  assert (select count(*) from story_memories where session_id = s and kind = 'decision') = 1, 'decision remembered';
+  assert (select keywords from story_memories where session_id = s and kind = 'decision') = '{ignore}', 'decision keywords';
+  assert (select count(*) from story_memories where session_id = s and kind = 'plot_thread') = 1, 'story memory';
+  assert (select count(*) from story_decisions where session_id = s) = 1, 'decision row';
+  assert (select value from story_flags where session_id = s and key = 'met_hikari') = '"twice"'::jsonb, 'flag upserted';
+  assert (select count(*) from event_knowledge ek join story_events e on e.id = ek.event_id where e.session_id = s) = 1, 'witness recorded';
+  assert (select emotional_state ->> 'mood' from character_states where session_id = s) = 'hurt', 'mood saved';
+  assert (select message_count from story_sessions where id = s) = 4, 'message count';
+  assert (select max(seq) from dialogue_messages where session_id = s and kind = 'player') = 3, 'player line ordered before beats';
+  assert (select earliest_scene_index from pending_consequences where session_id = s) = 4, 'consequence scheduled';
+end $$;
+
+-- Stale turn is rejected and nothing changes
+do $$ begin
+  perform public.apply_story_turn((select v from ids where k='st'), 1, '{"turn":2}');
+  assert false, 'stale turn accepted';
+exception when serialization_failure then null; end $$;
+
+-- Turn 3 fires the consequence
+select public.apply_story_turn((select v from ids where k='st'), 2, jsonb_build_object(
+  'turn', 3, 'locationId', (select v from ids where k='l2'),
+  'beats', jsonb_build_array(jsonb_build_object('kind', 'narration', 'content', 'Word got around.')),
+  'choices', jsonb_build_array('a', 'b'),
+  'firedConsequenceIds', jsonb_build_array((select id from pending_consequences where session_id = (select v from ids where k='st')))));
+do $$ declare s uuid := (select v from ids where k='st'); begin
+  assert (select status from pending_consequences where session_id = s) = 'fired', 'consequence fired';
+  assert (select count(*) from scenes where session_id = s) = 2, 'same location, same scene';
+end $$;
+
+-- Another user can't read or write this story
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
+do $$ begin
+  assert (select count(*) from story_sessions) = 0, 'B sees no sessions';
+  assert (select count(*) from dialogue_messages) = 0, 'B sees no messages';
+  begin
+    perform public.apply_story_turn((select v from ids where k='st'), 3, '{"turn":4}');
+    assert false, 'B wrote to A story';
+  exception when no_data_found then null; end;
+end $$;
+
+set role postgres;
+do $$ begin
+  assert (select turn from story_sessions where id = (select v from ids where k='st')) = 3, 'A story untouched';
+end $$;
+
+\echo 'Story tests passed'

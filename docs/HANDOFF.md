@@ -19,9 +19,9 @@ These came directly from the product owner. Every phase must keep them.
 |---|---|
 | 1. Foundation | ✅ Done |
 | 2. Character and scenario creation, user-uploaded visual assets | ✅ Done (2026-12-16) |
-| 3. Playable vertical slice (start story, AI turns with visuals, choices + free text, save/resume, real memory and relationship writes) | ⏭ Next |
-| 4. Narrative intelligence (consequences, flags, branching, chapters) | Not started (schema ready) |
-| 5. Deep memory (retrieval ranking, summarisation, beliefs vs truth) | Not started (schema ready) |
+| 3. Playable vertical slice (start story, AI turns with visuals, choices + free text, save/resume, real memory and relationship writes) | ✅ Done (2026-12-16, branch `phase-3`) |
+| 4. Narrative intelligence (chapters, branching saves, richer consequences, multi-character scenes) | ⏭ Next (consequences and flags already work) |
+| 5. Deep memory (embeddings retrieval, memory consolidation, beliefs vs truth, character knowledge) | Not started (ranking and summaries already work) |
 | 6. Visual asset packs and stage polish (transitions, sprite animation) | Not started |
 | 7. Polish and deployment | Not started |
 
@@ -124,15 +124,35 @@ The old Phase 6 ("visual generation") was removed at Louis's request.
 - `resolveStage()` validates and resolves instructions with the fallbacks above. It never throws.
 - `<VisualStage>` renders a resolved stage (background, up to four sprites in five positions, illustration overlay) without broken images.
 
+### Phase 3: what works now
+
+The first genuinely playable story. Demo mode plays end to end with the built-in demo storyteller; with `ANTHROPIC_API_KEY` set, the same pipeline calls Claude.
+
+- **Start a story** from a ready scenario (scenario page, "Start story"). The scenario, protagonist and cast are frozen into a snapshot, characters get their starting relationship (from the cast's relationship type) and presence, and chapter 1 / scene 1 starts at the default location. The opening turn is generated straight away; if it fails, the play screen shows "Begin the story" to retry.
+- **One turn** (`src/lib/story/engine.ts`, `playTurn`):
+  1. Load the full state from the database (`repo.getStory`): messages, relationships, flags, pending consequences, memories, events.
+  2. Rank memories (`memory.ts`): importance, recency, who is present and keyword overlap with what the player just did; critical memories (importance ≥ 9) always go in.
+  3. Build the turn context (`narrate.ts`): stable parts first (story, protagonist, cast sheets with secrets, visual catalog) for caching, then the volatile state (relationships as words and numbers, memories, events, flags, due consequences as Q1/Q2 refs, recent dialogue, the player action).
+  4. `narrate_turn` returns structured output: beats, visuals, 2–4 choices and a proposed state change.
+  5. `validateTurn` (`delta.ts`) trusts nothing: refs/ids/names map to real cast members, lines written for the protagonist are dropped, unknown speakers become narration, relationship steps clamp to ±15 per dimension per turn, memories are capped (6) and clamped (importance 1–10), flags must match a key pattern, consequences are capped (3) and only due ones can fire, visuals go through `resolveStage`.
+  6. Save atomically: `apply_story_turn` RPC in Postgres (row lock + expected-turn check, so a second tab can't overwrite), or one mutate in the demo store. A stale turn raises `StoryConflictError` and the UI offers Reload.
+- **Decisions matter:** every choice or free-text line is stored as a decision (and a story-level memory); relationship changes are stored with their reason (`relationship_events`); characters store their own memories with an epistemic status; flags persist; scheduled consequences fire on a later turn. The demo storyteller really reads this state: e.g. ignore a character, and on a later turn they say "I haven't forgotten…", and two turns later "Something from earlier catches up with you". This is covered by unit and browser tests.
+- **Play screen** `/play/[id]` (outside the app shell, full screen): `VisualStage` with the user's uploaded art (speaker's expression per line, other characters dimmed), dialogue box with typewriter (text speed and reduce motion settings; click, Space or Enter to advance), choices, free text (500 characters), "Stay quiet and let the scene continue", backlog, and **Story notes**: relationships (values only when "Show relationship overview" is on in Settings, otherwise a word such as Warm or Wary), every memory with the ones recalled last turn highlighted, key events, flags, a count of consequences still to come (without the text), and the story-so-far summary. Secrets, character sheets and consequence text never reach the browser (`toPlayView`).
+- **Save and resume:** saved after every turn; reload or another device resumes exactly. Stories page lists playthroughs (click to continue, Delete with confirmation); Home shows Continue for the latest active story.
+- A running summary is refreshed every 6 turns.
+
+Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, auto-advance and skip, NPC↔NPC relationship changes, story completion.
+
 ### Tests (all passing at handoff)
 
 - `npm run typecheck`, `npm run lint`: clean.
-- `npm test`: 46 Vitest unit tests, including 14 for the visual resolver (exact/closest/neutral/portrait fallbacks, invented ids dropped, layouts, play-once illustrations, malformed input).
-- `npm run test:db`: three suites on a real local Postgres 16 with a Supabase shim:
+- `npm test`: 59 Vitest unit tests, including 14 for the visual resolver and 13 for the story engine (memory ranking, turn validation and clamping, state application, no secrets in the play view, and a full demo playthrough: opening → cold choice → free text that triggers a recalled memory → consequence firing → stale-turn rejection).
+- `npm run test:db`: four suites on a real local Postgres 16 with a Supabase shim:
   - `rls_test.sql`: cross-user isolation for every table and storage policies;
   - `authoring_test.sql`: save/duplicate functions for characters and scenarios;
+  - `story_test.sql`: `start_story` and `apply_story_turn` (scene change on new location, clamped relationship steps with reasons, memory importance clamp, decision memory and keywords, flag upsert, witnesses, consequences scheduled and fired, stale turn rejected, another user can't read or write the story);
   - `visuals_test.sql`: locations, backgrounds, illustration triggers, stable location ids, duplicate remapping, delete behaviour, and that user B cannot attach user A's backgrounds, illustrations or locations.
-- `npm run test:e2e`: 11 Playwright tests (desktop; foundation also on mobile), including the full asset flow (upload art into slots, custom expression, backgrounds, illustrations, attach to a scenario, stage preview fallbacks, reload persistence, usage list, replace, delete with fallback, no broken images) and upload security (wrong type rejected, other users get 404 on your files, forged uploads rejected).
+- `npm run test:e2e`: 13 Playwright tests, including the Phase 3 play loop (upload art → ready scenario → Start story → choice → free text → the character remembers → story notes → reload resumes → consequence fires → Continue from Home → delete), and a draft scenario explaining why it can't start. Earlier tests: (desktop; foundation also on mobile), including the full asset flow (upload art into slots, custom expression, backgrounds, illustrations, attach to a scenario, stage preview fallbacks, reload persistence, usage list, replace, delete with fallback, no broken images) and upload security (wrong type rejected, other users get 404 on your files, forged uploads rejected).
 
 ### Known gaps and risks
 
@@ -140,21 +160,19 @@ The old Phase 6 ("visual generation") was removed at Louis's request.
 - `getCastOptions` loads every character to read default relationships (N queries). Fine for small libraries; replace with one query later.
 - Character images moved to another character keep their original storage path (still inside the owner's folder, so access rules hold).
 - The demo store is single-instance JSON; not for production.
+- The Supabase story path (`start_story`, `apply_story_turn`, `getStory`) is tested in Postgres but not yet against live Supabase/PostgREST.
+- The real Claude storyteller has not been played with an API key in this environment; the prompt and schema are tested through the demo storyteller only. Expect to tune `NARRATE_SYSTEM` after the first real sessions.
+- `getStory` loads up to 300 character memories and 80 messages per turn; fine for now, needs paging or SQL-side ranking for very long stories.
 
-## Phase 3 plan (next): one genuinely playable story
+## Phase 4 plan (next): narrative intelligence
 
-Goal: from a ready scenario, press **Start story** and play: the AI narrates and voices characters, the stage shows the user's art, the player picks choices or types freely, and everything is saved and resumable. Keep it small but real.
-
-1. **Start a session.** `story_sessions` row with frozen scenario/protagonist/cast snapshots, initial `character_states` and `relationship_states` (from cast relationship types), first chapter and scene at the default location. Demo repository equivalents.
-2. **Turn pipeline** (server action or route, one turn at a time):
-   - Load context: scenario snapshot, last N `dialogue_messages`, running summary, top memories for present characters (SQL ranking by importance and recency), relationship values, flags, open consequences, and the visual catalog prompt.
-   - `narrate_turn` (structured): narration and character lines (speaker, text, expression), `visual` (instruction schema above), 2 to 4 choices, and a proposed state delta (relationship changes with reasons, new memories with epistemic status, flags set, consequences scheduled, location change).
-   - Validate the delta (clamp relationship changes, only present characters, only known flags/locations), resolve visuals, then persist everything in one transaction (RPC in Postgres; one mutate in demo mode).
-   - Mock responder for demo mode that still produces deltas, so the memory and relationship plumbing is exercised without an API key.
-3. **Play screen** `/play/[sessionId]`: `VisualStage` + `DialogueBox` with typewriter (uses the text-speed setting), click/space to advance, choice buttons, free-text input, backlog, auto-advance, skip, and illustration moments.
-4. **Real memory and consequences from day one:** write `story_events` and `character_memories` every turn, retrieve them in step 2, and show in a debug panel (behind a toggle) which memories and flags were used, to prove they affect output.
-5. **Save and resume:** autosave after each turn (`save_checkpoints`), Stories page lists sessions with Continue.
-6. Tests: unit (delta validation, memory ranking), DB (turn RPC isolation), e2e (start → 3 turns with a choice and free text → reload → resume with memory intact).
+1. **Multi-character scenes:** let the storyteller bring characters in and out deliberately (presence is already stored); lead-character rotation is only in the demo storyteller.
+2. **Chapters:** a chapter-end signal in `narrate_turn` (with a title and summary), new `chapters` row, a chapter card on the play screen.
+3. **Save slots and branching:** `save_checkpoints` exists in the schema; add "Save to slot" and "Branch from here" (copy the session up to a turn, using `parent_session_id`).
+4. **NPC↔NPC relationships** in play (the table supports directed pairs; the turn delta only changes protagonist relationships today).
+5. **Auto-advance and skip** (settings exist: `autoAdvanceDelayMs`).
+6. **Live Supabase verification** of `start_story` / `apply_story_turn` and `getStory` (embedded `event_knowledge`).
+7. Later (Phase 5): embedding-based memory retrieval, consolidation of old memories, NPCs acting on what they *believe* (`event_knowledge`).
 
 ## Later phases: decisions already made
 

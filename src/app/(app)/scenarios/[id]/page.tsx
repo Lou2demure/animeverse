@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Play } from "lucide-react";
-import { PhaseNotice } from "@/components/library/cards";
+import { ArrowLeft } from "lucide-react";
+import { StartStoryButton } from "@/components/play/start-story-button";
 import { ScenarioActions } from "@/components/scenarios/scenario-actions";
 import { SceneBackdrop } from "@/components/scene/scene-backdrop";
 import { Badge, Panel } from "@/components/ui/panel";
@@ -53,10 +53,17 @@ export default async function ScenarioPage({ params }: PageProps<"/scenarios/[id
 
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="inline-flex h-12 cursor-not-allowed items-center gap-2 rounded-full bg-accent/40 px-7 text-accent-ink opacity-70" aria-disabled>
-            <Play className="h-4 w-4" /> Start story
-          </span>
-          <span className="text-sm text-ink-muted">Playing arrives in Phase 3.</span>
+          {s.status === "ready" && s.protagonist && s.cast.length > 0 ? (
+            <StartStoryButton scenarioId={s.id} />
+          ) : (
+            <span className="text-sm text-ink-muted" data-testid="start-blocked">
+              {s.status !== "ready"
+                ? "Mark this scenario ready (last step of the editor) to start a story."
+                : !s.protagonist
+                  ? "Add a protagonist to start a story."
+                  : "Add at least one character to the cast to start a story."}
+            </span>
+          )}
         </div>
         <ScenarioActions scenarioId={s.id} title={s.title} />
       </div>
@@ -168,7 +175,6 @@ export default async function ScenarioPage({ params }: PageProps<"/scenarios/[id
           </Panel>
         </aside>
       </div>
-      <PhaseNotice phase={3}>Starting this scenario as a playable story is the next phase.</PhaseNotice>
     </div>
   );
 }

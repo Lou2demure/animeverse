@@ -1,6 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NotFoundError, type AssetUsage, type DataRepository } from "./repository";
+import { keywordsOf } from "@/lib/story/memory";
+import { StoryConflictError, type StoryInit, type StorySnapshot, type StoryState, type TurnDelta } from "@/lib/story/types";
 import {
   backgroundSchema,
   behaviorSchema,
@@ -636,6 +638,147 @@ export class SupabaseRepository implements DataRepository {
       messageCount: s.message_count,
       lastPlayedAt: s.last_played_at,
     }));
+  }
+
+  // ---- story play ------------------------------------------------------------
+  async createStory(init: StoryInit) {
+    const { data, error } = await this.db.rpc("start_story", {
+      p: {
+        title: init.title,
+        snapshot: init.snapshot,
+        locationId: init.locationId,
+        relationships: init.relationships,
+        characters: init.characters.map((c) => ({
+          ...c,
+          ...init.snapshot.cast.find((m) => m.characterId === c.characterId),
+        })),
+      },
+    });
+    if (error) fail("Start story", error);
+    return data as string;
+  }
+
+  async getStory(id: string, { messageLimit = 80 } = {}): Promise<StoryState | null> {
+    const { data: s, error } = await this.db
+      .from("story_sessions")
+      .select("id, scenario_id, title, status, turn, current_location_id, running_summary, stage, shown_illustration_ids, pending_choices, scenario_snapshot, created_at, last_played_at")
+      .eq("id", id)
+      .eq("owner_id", this.userId)
+      .maybeSingle();
+    if (error) fail("Load story", error);
+    if (!s) return null;
+    const [msgs, chars, rels, flags, cons, cmem, smem, events] = await Promise.all([
+      this.db.from("dialogue_messages").select("seq, turn, kind, speaker_character_id, speaker_name, content, expression").eq("session_id", id).order("seq", { ascending: false }).limit(messageLimit),
+      this.db.from("character_states").select("character_id, is_present, emotional_state, current_outfit").eq("session_id", id),
+      this.db.from("relationship_states").select("subject_character_id, label, friendship, affection, trust, romance, respect, rivalry, hostility, jealousy").eq("session_id", id).is("target_character_id", null),
+      this.db.from("story_flags").select("key, value").eq("session_id", id),
+      this.db.from("pending_consequences").select("id, description, trigger_condition, earliest_scene_index, status").eq("session_id", id).eq("status", "pending").order("created_at"),
+      this.db.from("character_memories").select("id, character_id, memory_type, content, importance, epistemic_status, about_protagonist, keywords, scene_index").eq("session_id", id).eq("is_active", true).order("importance", { ascending: false }).order("created_at", { ascending: false }).limit(300),
+      this.db.from("story_memories").select("id, kind, content, importance, keywords, turn").eq("session_id", id).eq("is_active", true).order("created_at", { ascending: false }).limit(100),
+      this.db.from("story_events").select("id, title, description, importance, turn, event_knowledge(character_id)").eq("session_id", id).order("created_at", { ascending: false }).limit(20),
+    ]);
+    for (const r of [msgs, chars, rels, flags, cons, cmem, smem, events]) if (r.error) fail("Load story", r.error);
+    const snapshot = s.scenario_snapshot as StorySnapshot;
+    return {
+      session: {
+        id: s.id,
+        scenarioId: s.scenario_id,
+        title: s.title,
+        status: s.status,
+        turn: s.turn,
+        locationId: s.current_location_id,
+        runningSummary: s.running_summary,
+        stage: s.stage,
+        shownIllustrationIds: s.shown_illustration_ids ?? [],
+        pendingChoices: Array.isArray(s.pending_choices) ? s.pending_choices : [],
+        createdAt: s.created_at,
+        lastPlayedAt: s.last_played_at,
+      },
+      snapshot,
+      messages: (msgs.data ?? []).reverse().map((m) => ({
+        seq: Number(m.seq),
+        turn: m.turn,
+        kind: m.kind,
+        speakerId: m.speaker_character_id,
+        speakerName: m.speaker_name,
+        content: m.content,
+        expression: m.expression,
+      })),
+      characters: (chars.data ?? []).map((c) => ({
+        characterId: c.character_id,
+        isPresent: c.is_present,
+        mood: (c.emotional_state as { mood?: string } | null)?.mood ?? "",
+        outfit: c.current_outfit,
+      })),
+      relationships: (rels.data ?? []).map((r) => ({
+        characterId: r.subject_character_id!,
+        label: r.label,
+        friendship: r.friendship,
+        affection: r.affection,
+        trust: r.trust,
+        romance: r.romance,
+        respect: r.respect,
+        rivalry: r.rivalry,
+        hostility: r.hostility,
+        jealousy: r.jealousy,
+      })),
+      flags: Object.fromEntries((flags.data ?? []).map((f) => [f.key, typeof f.value === "string" ? f.value : JSON.stringify(f.value)])),
+      consequences: (cons.data ?? []).map((c) => ({
+        id: c.id,
+        description: c.description,
+        triggerCondition: c.trigger_condition,
+        earliestTurn: c.earliest_scene_index ?? 0,
+        status: c.status,
+      })),
+      memories: [
+        ...(cmem.data ?? []).map((m) => ({
+          id: m.id,
+          characterId: m.character_id,
+          type: m.memory_type,
+          content: m.content,
+          importance: m.importance,
+          epistemic: m.epistemic_status,
+          aboutProtagonist: m.about_protagonist,
+          keywords: m.keywords ?? [],
+          turn: m.scene_index ?? 0,
+        })),
+        ...(smem.data ?? []).map((m) => ({
+          id: m.id,
+          characterId: null,
+          type: m.kind,
+          content: m.content,
+          importance: m.importance,
+          epistemic: "witnessed" as const,
+          aboutProtagonist: m.kind === "decision",
+          keywords: m.keywords ?? [],
+          turn: m.turn ?? 0,
+        })),
+      ],
+      events: (events.data ?? []).map((e) => ({
+        id: e.id,
+        title: e.title,
+        description: e.description,
+        importance: e.importance,
+        turn: e.turn,
+        witnessIds: ((e.event_knowledge as { character_id: string }[] | null) ?? []).map((k) => k.character_id),
+      })),
+    };
+  }
+
+  async applyTurn(id: string, expectedTurn: number, delta: TurnDelta) {
+    const { error } = await this.db.rpc("apply_story_turn", {
+      p_session: id,
+      p_expected_turn: expectedTurn,
+      p: { ...delta, playerKeywords: delta.playerInput ? keywordsOf(delta.playerInput.text) : [] },
+    });
+    if (error?.code === "40001") throw new StoryConflictError();
+    if (error) fail("Story", error);
+  }
+
+  async deleteStory(id: string) {
+    const { data, error } = await this.db.from("story_sessions").delete().eq("id", id).eq("owner_id", this.userId).select("id");
+    if (error) fail("Delete story", error);
+    if (!data?.length) throw new NotFoundError("Story");
   }
 
   async counts() {

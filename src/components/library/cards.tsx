@@ -69,20 +69,25 @@ export function ScenarioCard({ scenario, href }: { scenario: ScenarioSummary; hr
   );
 }
 
-export function StoryCard({ story }: { story: StorySessionSummary }) {
+export function StoryCard({ story, actions }: { story: StorySessionSummary; actions?: React.ReactNode }) {
   return (
-    <Panel className="p-5 transition hover:-translate-y-0.5 hover:shadow-glow">
+    <Panel className="relative p-5 transition hover:-translate-y-0.5 hover:shadow-glow" data-testid="story-card">
       <div className="mb-2 flex gap-1.5">
         <Badge tone={story.status === "active" ? "accent" : story.status === "completed" ? "success" : "default"}>
           {story.status}
         </Badge>
         {story.chapterIndex && <Badge tone="gold">Chapter {story.chapterIndex}</Badge>}
       </div>
-      <p className="font-display text-lg font-semibold text-ink">{story.title}</p>
+      <Link href={`/play/${story.id}`} className="font-display text-lg font-semibold text-ink after:absolute after:inset-0">
+        {story.title}
+      </Link>
       {story.scenarioTitle && <p className="text-sm text-ink-muted">{story.scenarioTitle}</p>}
-      <p className="mt-3 text-xs text-ink-faint">
-        {story.messageCount} lines · played {relativeTime(story.lastPlayedAt)}
-      </p>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <p className="text-xs text-ink-faint">
+          {story.messageCount} lines · played {relativeTime(story.lastPlayedAt)}
+        </p>
+        {actions && <div className="relative z-10 flex items-center gap-1">{actions}</div>}
+      </div>
     </Panel>
   );
 }

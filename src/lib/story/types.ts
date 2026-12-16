@@ -1,0 +1,162 @@
+import type { CastMember, ProtagonistInput, RelationshipType, ScenarioLocation, IllustrationLink, WorldFact, Pacing } from "@/lib/data/schemas";
+import type { VisualInstruction } from "@/lib/visuals/resolve";
+
+/**
+ * Story (play) domain. A session is one playthrough of a scenario. Its state
+ * lives in the database (or the demo store) and is read back every turn:
+ * relationships, memories, events, flags and pending consequences are what
+ * make earlier choices change later scenes.
+ */
+
+export const RELATIONSHIP_DIMENSIONS = ["friendship", "affection", "trust", "romance", "respect", "rivalry", "hostility", "jealousy"] as const;
+export type RelationshipDimension = (typeof RELATIONSHIP_DIMENSIONS)[number];
+/** rivalry, hostility and jealousy are 0..100; the rest are -100..100. */
+export const UNSIGNED_DIMENSIONS: ReadonlySet<RelationshipDimension> = new Set(["rivalry", "hostility", "jealousy"]);
+export type RelationshipValues = Record<RelationshipDimension, number>;
+
+export const MEMORY_TYPES = ["experience", "conversation", "promise", "argument", "revelation", "secret", "opinion", "relationship"] as const;
+export type MemoryType = (typeof MEMORY_TYPES)[number];
+export const EPISTEMIC = ["witnessed", "told", "believes", "suspects", "misinformed"] as const;
+export type Epistemic = (typeof EPISTEMIC)[number];
+export const IMPORTANCE = ["minor", "moderate", "major", "critical"] as const;
+export type Importance = (typeof IMPORTANCE)[number];
+
+/** Frozen copy of the scenario taken when the story starts. */
+export type StorySnapshot = {
+  scenarioId: string;
+  title: string;
+  premise: string;
+  setting: string;
+  worldBuilding: string;
+  openingSituation: string;
+  initialConflict: string;
+  tone: string;
+  pacing: Pacing;
+  genres: string[];
+  worldFacts: WorldFact[];
+  locations: ScenarioLocation[];
+  illustrationLinks: IllustrationLink[];
+  protagonist: ProtagonistInput;
+  cast: (Pick<CastMember, "characterId" | "role" | "relationshipToProtagonist" | "relationshipNotes" | "presentAtStart"> & {
+    name: string;
+    /** Compact character sheet used in prompts. */
+    sheet: string;
+    /** Facts only this character knows; never shown to the player. */
+    secrets: string[];
+  })[];
+  npcRelationships: { fromCharacterId: string; toCharacterId: string; label: string; description: string }[];
+};
+
+export type StoryMessage = {
+  seq: number;
+  turn: number;
+  kind: "narration" | "dialogue" | "player" | "system" | "thought";
+  speakerId: string | null;
+  speakerName: string | null;
+  content: string;
+  expression: string | null;
+};
+
+export type StoryMemory = {
+  id: string;
+  /** null = story-level memory (milestones, decisions, plot threads). */
+  characterId: string | null;
+  type: MemoryType | "milestone" | "decision" | "plot_thread";
+  content: string;
+  importance: number;
+  epistemic: Epistemic;
+  aboutProtagonist: boolean;
+  keywords: string[];
+  turn: number;
+};
+
+export type StoryEvent = { id: string; title: string; description: string; importance: Importance; turn: number; witnessIds: string[] };
+export type Consequence = { id: string; description: string; triggerCondition: string; earliestTurn: number; status: "pending" | "fired" | "expired" };
+export type RelationshipState = RelationshipValues & { characterId: string; label: string };
+export type CharacterPlayState = { characterId: string; isPresent: boolean; mood: string; outfit: string | null };
+
+export type StorySessionInfo = {
+  id: string;
+  scenarioId: string | null;
+  title: string;
+  status: "active" | "completed" | "abandoned";
+  turn: number;
+  locationId: string | null;
+  runningSummary: string;
+  stage: VisualInstruction | null;
+  shownIllustrationIds: string[];
+  pendingChoices: string[];
+  createdAt: string;
+  lastPlayedAt: string;
+};
+
+export type StoryState = {
+  session: StorySessionInfo;
+  snapshot: StorySnapshot;
+  messages: StoryMessage[];
+  characters: CharacterPlayState[];
+  relationships: RelationshipState[];
+  flags: Record<string, string>;
+  consequences: Consequence[];
+  memories: StoryMemory[];
+  events: StoryEvent[];
+};
+
+/** Everything a turn changes, already validated against the current state. */
+export type TurnDelta = {
+  turn: number;
+  playerInput: { text: string; wasFreeText: boolean; offeredChoices: string[] } | null;
+  beats: Omit<StoryMessage, "seq" | "turn">[];
+  choices: string[];
+  stage: VisualInstruction;
+  locationId: string | null;
+  shownIllustrationId: string | null;
+  presence: { characterId: string; isPresent: boolean }[];
+  moods: { characterId: string; mood: string }[];
+  relationshipChanges: { characterId: string; dimension: RelationshipDimension; amount: number; reason: string }[];
+  memories: Omit<StoryMemory, "id" | "turn">[];
+  event: Omit<StoryEvent, "id" | "turn"> | null;
+  flags: { key: string; value: string }[];
+  newConsequences: { description: string; triggerCondition: string; earliestTurn: number }[];
+  firedConsequenceIds: string[];
+  summary: string | null;
+};
+
+export type StoryInit = {
+  title: string;
+  snapshot: StorySnapshot;
+  relationships: RelationshipState[];
+  characters: CharacterPlayState[];
+  locationId: string | null;
+};
+
+export class StoryConflictError extends Error {
+  constructor() {
+    super("This story moved on in another tab. Reload to continue.");
+    this.name = "StoryConflictError";
+  }
+}
+
+/** Starting relationship values for each relationship type. */
+export const RELATIONSHIP_PRESETS: Record<RelationshipType, Partial<RelationshipValues> & { label: string }> = {
+  strangers: { label: "Strangers" },
+  acquaintances: { label: "Acquaintances", friendship: 10, trust: 5 },
+  friends: { label: "Friends", friendship: 45, trust: 30, affection: 15 },
+  childhood_friends: { label: "Childhood friends", friendship: 55, trust: 45, affection: 25 },
+  rivals: { label: "Rivals", rivalry: 45, respect: 15, friendship: -5 },
+  enemies: { label: "Enemies", hostility: 50, trust: -35, friendship: -30 },
+  romantic_partners: { label: "Partners", romance: 60, affection: 55, trust: 40, friendship: 30 },
+  family: { label: "Family", affection: 50, trust: 40, friendship: 30 },
+  colleagues: { label: "Classmates", friendship: 15, respect: 10 },
+  custom: { label: "It's complicated" },
+};
+
+export function initialRelationship(characterId: string, type: RelationshipType): RelationshipState {
+  const preset = RELATIONSHIP_PRESETS[type] ?? RELATIONSHIP_PRESETS.strangers;
+  const values = Object.fromEntries(RELATIONSHIP_DIMENSIONS.map((d) => [d, (preset[d] as number | undefined) ?? 0])) as RelationshipValues;
+  return { characterId, label: preset.label, ...values };
+}
+
+export function clampDimension(d: RelationshipDimension, v: number) {
+  return Math.max(UNSIGNED_DIMENSIONS.has(d) ? 0 : -100, Math.min(100, Math.round(v)));
+}

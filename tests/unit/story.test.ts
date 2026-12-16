@@ -1,0 +1,300 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { DemoRepository } from "@/lib/data/demo-repository";
+import { characterInputSchema, scenarioInputSchema } from "@/lib/data/schemas";
+import { applyDeltaToState, MAX_RELATIONSHIP_STEP, validateTurn } from "@/lib/story/delta";
+import { rankMemories } from "@/lib/story/memory";
+import type { TurnOutput } from "@/lib/story/narrate";
+import { initialRelationship, StoryConflictError, type StoryMemory, type StoryState } from "@/lib/story/types";
+import { toPlayView } from "@/lib/story/view";
+import { buildVisualCatalog, type VisualCatalog } from "@/lib/visuals/catalog";
+
+process.env.AI_PROVIDER = "mock";
+process.env.DEMO_MODE = "true";
+
+const A = "11111111-1111-4111-8111-111111111111";
+const B = "22222222-2222-4222-8222-222222222222";
+const L = "33333333-3333-4333-8333-333333333333";
+
+function mem(p: Partial<StoryMemory>): StoryMemory {
+  return { id: crypto.randomUUID(), characterId: A, type: "experience", content: "x", importance: 3, epistemic: "witnessed", aboutProtagonist: true, keywords: [], turn: 1, ...p };
+}
+
+function baseState(): StoryState {
+  return {
+    session: {
+      id: "s1",
+      scenarioId: null,
+      title: "T",
+      status: "active",
+      turn: 2,
+      locationId: L,
+      runningSummary: "",
+      stage: null,
+      shownIllustrationIds: [],
+      pendingChoices: ["a", "b"],
+      createdAt: "",
+      lastPlayedAt: "",
+    },
+    snapshot: {
+      scenarioId: "x",
+      title: "T",
+      premise: "",
+      setting: "",
+      worldBuilding: "",
+      openingSituation: "",
+      initialConflict: "",
+      tone: "",
+      pacing: "balanced",
+      genres: [],
+      worldFacts: [],
+      locations: [{ id: L, name: "Rooftop", description: "", backgroundId: null, isDefault: true }],
+      illustrationLinks: [],
+      protagonist: { mode: "self", name: "Aoi", pronouns: "", age: null, appearance: "", personality: "", backstory: "" } as never,
+      cast: [
+        { characterId: A, name: "Hikari", role: "main", relationshipToProtagonist: "rivals", relationshipNotes: "", presentAtStart: true, sheet: "", secrets: ["s"] },
+        { characterId: B, name: "Ren", role: "supporting", relationshipToProtagonist: "friends", relationshipNotes: "", presentAtStart: false, sheet: "", secrets: [] },
+      ],
+      npcRelationships: [],
+    },
+    messages: [],
+    characters: [
+      { characterId: A, isPresent: true, mood: "", outfit: null },
+      { characterId: B, isPresent: false, mood: "", outfit: null },
+    ],
+    relationships: [initialRelationship(A, "rivals"), initialRelationship(B, "friends")],
+    flags: {},
+    consequences: [{ id: "q1", description: "Ren hears about it", triggerCondition: "", earliestTurn: 3, status: "pending" }],
+    memories: [],
+    events: [],
+  };
+}
+
+function catalogFor(state: StoryState): VisualCatalog {
+  return buildVisualCatalog({
+    scenario: { locations: state.snapshot.locations, illustrationLinks: [], cast: state.snapshot.cast.map((c) => ({ ...c })) },
+    characters: state.snapshot.cast.map((c) => ({ id: c.characterId, name: c.name, images: [] })),
+    backgrounds: [],
+    illustrations: [],
+  });
+}
+
+function output(p: Partial<Omit<TurnOutput, "state">> & { state?: Partial<TurnOutput["state"]> }): TurnOutput {
+  return {
+    beats: p.beats ?? [{ kind: "narration", speaker: null, text: "Wind.", expression: null }],
+    visual: p.visual ?? { location: null, background: null, characters: [], illustration: null },
+    choices: p.choices ?? [{ text: "One" }, { text: "Two" }],
+    state: {
+      relationshipChanges: [],
+      memories: [],
+      event: null,
+      flags: [],
+      scheduleConsequences: [],
+      firedConsequences: [],
+      entering: [],
+      leaving: [],
+      moods: [],
+      summary: null,
+      ...p.state,
+    },
+  };
+}
+
+describe("rankMemories", () => {
+  it("prefers important, recent, relevant memories and caps per character", () => {
+    const ms = [
+      ...Array.from({ length: 8 }, (_, i) => mem({ content: `minor ${i}`, importance: 2, turn: 1 })),
+      mem({ content: "She promised to meet on the rooftop", importance: 7, keywords: ["rooftop", "promise"], turn: 1 }),
+      mem({ characterId: B, content: "Ren lent an umbrella", importance: 4, turn: 5 }),
+    ];
+    const out = rankMemories(ms, { turn: 6, presentIds: [A], input: "Meet me on the rooftop" }, { total: 6, perCharacter: 3 });
+    expect(out[0].content).toMatch(/rooftop/);
+    expect(out.filter((m) => m.characterId === A)).toHaveLength(3);
+    expect(out.some((m) => m.characterId === B)).toBe(true);
+  });
+
+  it("always includes critical memories, even past the limit", () => {
+    const ms = [...Array.from({ length: 10 }, () => mem({ importance: 8 })), mem({ content: "critical", importance: 10, turn: 0 })];
+    const out = rankMemories(ms, { turn: 30, presentIds: [], input: "" }, { total: 2, perCharacter: 2 });
+    expect(out.map((m) => m.content)).toContain("critical");
+  });
+});
+
+describe("validateTurn", () => {
+  const state = baseState();
+  const catalog = catalogFor(state);
+
+  it("maps refs and names, drops protagonist lines and unknown speakers", () => {
+    const { delta, warnings } = validateTurn(
+      output({
+        beats: [
+          { kind: "dialogue", speaker: "C1", text: "Hello.", expression: "Happy Smile" },
+          { kind: "dialogue", speaker: "Aoi", text: "I write the player.", expression: null },
+          { kind: "dialogue", speaker: "Ghost", text: "Boo.", expression: null },
+          { kind: "dialogue", speaker: "ren", text: "Hey.", expression: null },
+        ],
+      }),
+      { state, catalog, playerInput: null },
+    );
+    expect(delta.turn).toBe(3);
+    expect(delta.beats.map((b) => [b.kind, b.speakerId])).toEqual([
+      ["dialogue", A],
+      ["narration", null],
+      ["dialogue", B],
+    ]);
+    expect(delta.beats[0].expression).toBe("happy_smile");
+    expect(warnings.join(" ")).toMatch(/protagonist/);
+    // Ren spoke, so Ren is now present.
+    expect(delta.presence.find((p) => p.characterId === B)?.isPresent).toBe(true);
+  });
+
+  it("clamps relationship steps and ignores unknown characters", () => {
+    const { delta } = validateTurn(
+      output({
+        state: {
+          relationshipChanges: [
+            { character: "C1", dimension: "trust", amount: 90, reason: "huge" },
+            { character: "C1", dimension: "trust", amount: 10, reason: "more" },
+            { character: "Nobody", dimension: "trust", amount: 5, reason: "?" },
+          ],
+        },
+      }),
+      { state, catalog, playerInput: null },
+    );
+    const total = delta.relationshipChanges.filter((r) => r.characterId === A && r.dimension === "trust").reduce((s, r) => s + r.amount, 0);
+    expect(total).toBeLessThanOrEqual(MAX_RELATIONSHIP_STEP);
+    expect(delta.relationshipChanges.every((r) => r.characterId === A)).toBe(true);
+  });
+
+  it("pads choices to two and only fires consequences that are due", () => {
+    const { delta } = validateTurn(output({ choices: [{ text: "Only one" }], state: { firedConsequences: ["Q1", "Q9"] } }), { state, catalog, playerInput: null });
+    expect(delta.choices.length).toBeGreaterThanOrEqual(2);
+    expect(delta.firedConsequenceIds).toEqual(["q1"]);
+  });
+
+  it("schedules consequences relative to the current turn", () => {
+    const { delta } = validateTurn(output({ state: { scheduleConsequences: [{ description: "Later", triggerCondition: "", afterTurns: 2 }] } }), {
+      state,
+      catalog,
+      playerInput: null,
+    });
+    expect(delta.newConsequences[0].earliestTurn).toBe(5);
+  });
+
+  it("rejects an unknown location and keeps the current one", () => {
+    const { delta } = validateTurn(output({ visual: { location: "L9", background: null, characters: [], illustration: null } }), { state, catalog, playerInput: null });
+    expect(delta.locationId).toBe(L);
+  });
+});
+
+describe("applyDeltaToState", () => {
+  it("records the player's decision as a memory and fires consequences", () => {
+    const state = baseState();
+    const { delta } = validateTurn(
+      output({
+        state: {
+          relationshipChanges: [{ character: "C1", dimension: "affection", amount: 5, reason: "kind" }],
+          firedConsequences: ["Q1"],
+          flags: [{ key: "helped_hikari", value: "true" }],
+        },
+      }),
+      { state, catalog: catalogFor(state), playerInput: { text: "Help Hikari carry the boxes", wasFreeText: false, offeredChoices: ["a", "b"] } },
+    );
+    let n = 0;
+    const next = applyDeltaToState(state, delta, () => `id${n++}`, "2026-01-01T00:00:00Z");
+    expect(next.session.turn).toBe(3);
+    expect(next.messages[0]).toMatchObject({ kind: "player", content: "Help Hikari carry the boxes" });
+    expect(next.memories.find((m) => m.type === "decision")?.content).toMatch(/chose: Help Hikari/);
+    expect(next.relationships.find((r) => r.characterId === A)?.affection).toBe(5);
+    expect(next.consequences[0].status).toBe("fired");
+    expect(next.flags.helped_hikari).toBe("true");
+    // input state untouched
+    expect(state.session.turn).toBe(2);
+  });
+});
+
+describe("toPlayView", () => {
+  it("never sends secrets, sheets or consequence text to the client", () => {
+    const view = toPlayView(baseState());
+    const json = JSON.stringify(view);
+    expect(json).not.toContain("secrets");
+    expect(json).not.toContain("Ren hears about it");
+    expect(view.pendingThreads).toBe(1);
+  });
+});
+
+describe("story engine with the demo storyteller", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "av-story-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const U = "dddddddd-0000-4000-8000-000000000004";
+  const repo = new DemoRepository(U, "Aoi", dir);
+  const ctx = { user: { id: U, email: null, isDemo: true }, repo };
+  let engine: typeof import("@/lib/story/engine");
+  let storyId = "";
+
+  beforeAll(async () => {
+    engine = await import("@/lib/story/engine");
+    const hikari = await repo.saveCharacter(null, characterInputSchema.parse({ name: "Hikari", personality: { secrets: ["Writes letters to herself"] } }));
+    const scenarioId = await repo.saveScenario(
+      null,
+      scenarioInputSchema.parse({
+        title: "Seiran",
+        premise: "A transfer student meets the council president.",
+        openingSituation: "First morning at Seiran.",
+        status: "ready",
+        protagonist: { mode: "self", name: "Aoi" },
+        cast: [{ characterId: hikari, relationshipToProtagonist: "rivals" }],
+      }),
+    );
+    storyId = await engine.startStory(ctx, scenarioId);
+  });
+
+  it("starts with an opening turn saved to the store", async () => {
+    const s = (await repo.getStory(storyId))!;
+    expect(s.session.turn).toBe(1);
+    expect(s.messages.some((m) => m.speakerName === "Hikari")).toBe(true);
+    expect(s.flags.met_hikari).toBe("true");
+    expect(s.messages[0].content).toContain("First morning at Seiran.");
+    expect(s.session.pendingChoices).toHaveLength(3);
+    expect(s.relationships[0].label).toBe("Rivals");
+  });
+
+  it("choices change relationships, are remembered, and come back later", async () => {
+    // Turn 2: a cold choice.
+    let s = (await repo.getStory(storyId))!;
+    const ignore = s.session.pendingChoices.findIndex((c) => c.startsWith("Ignore"));
+    await engine.playTurn(ctx, storyId, { type: "choice", index: ignore, expectedTurn: 1 });
+    s = (await repo.getStory(storyId))!;
+    const rel = s.relationships[0];
+    expect(rel.trust).toBeLessThan(0);
+    expect(s.memories.some((m) => m.type === "argument" && m.characterId)).toBe(true);
+    expect(s.consequences.filter((c) => c.status === "pending")).toHaveLength(1);
+
+    // Turn 3: free text. Hikari brings up the earlier slight.
+    const r = await engine.playTurn(ctx, storyId, { type: "free", text: "Sorry about earlier. Thank you for waiting.", expectedTurn: 2 });
+    expect(r.usedMemoryIds.length).toBeGreaterThan(0);
+    s = (await repo.getStory(storyId))!;
+    const turn3 = s.messages.filter((m) => m.turn === 3);
+    expect(turn3.some((m) => m.content.startsWith("I haven't forgotten"))).toBe(true);
+    expect(s.relationships[0].affection).toBeGreaterThan(rel.affection);
+
+    // Turn 4: the scheduled consequence is due and fires.
+    await engine.playTurn(ctx, storyId, { type: "continue", expectedTurn: 3 });
+    s = (await repo.getStory(storyId))!;
+    expect(s.messages.filter((m) => m.turn === 4).some((m) => /catches up with you/.test(m.content))).toBe(true);
+    expect(s.consequences.filter((c) => c.status === "pending")).toHaveLength(0);
+  });
+
+  it("rejects a stale turn instead of overwriting", async () => {
+    await expect(engine.playTurn(ctx, storyId, { type: "continue", expectedTurn: 1 })).rejects.toBeInstanceOf(StoryConflictError);
+  });
+
+  it("lists the story and deletes it", async () => {
+    const list = await repo.listSessions();
+    expect(list[0]).toMatchObject({ id: storyId, title: "Seiran" });
+    await repo.deleteStory(storyId);
+    expect(await repo.getStory(storyId)).toBeNull();
+  });
+});

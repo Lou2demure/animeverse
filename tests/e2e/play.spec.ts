@@ -1,0 +1,156 @@
+import path from "node:path";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+const fixture = (f: string) => path.join(process.cwd(), "tests", "fixtures", f);
+
+async function chooseFile(page: Page, trigger: Locator, file: string) {
+  const chooser = page.waitForEvent("filechooser");
+  await trigger.click();
+  await (await chooser).setFiles(fixture(file));
+}
+
+/** Clicks through the current turn's lines until the choices appear. */
+async function finishTurn(page: Page) {
+  const panel = page.getByTestId("action-panel");
+  for (let i = 0; i < 30 && !(await panel.isVisible()); i++) {
+    await page.getByTestId("dialogue").click();
+  }
+  await expect(panel).toBeVisible();
+}
+
+async function turnOf(page: Page) {
+  return Number(await page.getByTestId("play-screen").getAttribute("data-turn"));
+}
+
+test.describe("Phase 3: a playable story (demo mode)", () => {
+  test.skip(({ isMobile }) => isMobile, "Desktop flow; mobile layout covered in foundation tests");
+
+  test("start → choices and free text → reload resumes with memories, relationships and consequences", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+
+    await page.goto("/login");
+    await page.getByLabel("What should the characters call you?").fill("Aoi");
+    await page.getByRole("button", { name: "Enter demo" }).click();
+    await expect(page).toHaveURL(/\/home$/);
+
+    // A character with a main portrait and a happy expression
+    await page.goto("/characters/new");
+    await page.getByLabel("Name", { exact: true }).fill("Hikari");
+    await page.getByRole("button", { name: "Create character" }).click();
+    await expect(page).toHaveURL(/tab=references/);
+    await chooseFile(page, page.getByRole("button", { name: "Upload Main portrait" }), "hikari.png");
+    await expect(page.getByTestId("art-tile")).toHaveCount(1);
+    await chooseFile(page, page.getByRole("button", { name: "Upload happy" }), "hikari.png");
+    await expect(page.getByTestId("art-tile")).toHaveCount(2);
+
+    // A minimal ready scenario
+    await page.goto("/scenarios/new");
+    await page.getByLabel("Title").fill("Seiran Mornings");
+    await page.getByLabel("Story premise").fill("A transfer student and the council president keep crossing paths.");
+    await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Next" }).click();
+    await page.getByRole("button", { name: "Next" }).click();
+    await page.getByRole("button", { name: /Play as myself/ }).click();
+    await page.getByRole("button", { name: "Next" }).click();
+    await page.getByRole("button", { name: /Hikari/ }).click();
+    await page.getByRole("button", { name: "Next" }).click();
+    await page.getByRole("button", { name: "Next" }).click();
+    await page.getByLabel("Opening situation").fill("First morning; Hikari is waiting at the gate.");
+    await page.getByLabel(/Mark as ready/).check();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+    await page.getByRole("button", { name: "Done" }).click();
+
+    // ---- Start ----
+    await page.getByRole("button", { name: "Start story" }).click();
+    await expect(page).toHaveURL(/\/play\/[0-9a-f-]{36}$/, { timeout: 15_000 });
+    const playUrl = page.url();
+    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "1");
+    await expect(page.getByTestId("dialogue-text")).toHaveAttribute("data-text", /First morning/);
+    await finishTurn(page);
+    // Hikari is on stage with uploaded art
+    const sprite = page.getByTestId("stage-character");
+    await expect(sprite).toHaveAttribute("data-character", "Hikari");
+    await expect(sprite.locator("img")).toBeVisible();
+
+    // ---- Turn 2: a cold choice ----
+    await page.getByTestId("choice").filter({ hasText: "Ignore Hikari" }).click();
+    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "2", { timeout: 15_000 });
+    await expect(page.getByTestId("play-status")).toContainText("Saved");
+    await finishTurn(page);
+    await expect(page.getByTestId("stage-character")).toHaveAttribute("data-match", /closest|neutral|portrait|any/);
+
+    // ---- Turn 3: free text; she remembers being ignored ----
+    await page.getByPlaceholder("Or write what you say or do…").fill("Sorry about earlier. Thank you for waiting for me.");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "3", { timeout: 15_000 });
+    const lines: string[] = [];
+    const panel = page.getByTestId("action-panel");
+    for (let i = 0; i < 30 && !(await panel.isVisible()); i++) {
+      lines.push((await page.getByTestId("dialogue-text").getAttribute("data-text")) ?? "");
+      await page.getByTestId("dialogue").click();
+    }
+    expect(lines.join("\n")).toContain("I haven't forgotten");
+    // warm reply uses the uploaded "happy" expression
+    await expect(page.getByTestId("stage-character")).toHaveAttribute("data-match", "exact");
+
+    // Notes show memories recalled for that turn
+    await page.getByRole("button", { name: "Story notes" }).click();
+    const notes = page.getByTestId("story-notes");
+    await expect(notes.getByTestId("memory").filter({ hasText: "Ignore Hikari" }).first()).toBeVisible();
+    await expect(notes.locator("[data-used]").first()).toBeVisible();
+    await expect(notes.getByTestId("flags")).toContainText("met hikari");
+    await expect(notes.getByTestId("pending-threads")).toBeVisible();
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+
+    // ---- Reload: everything comes back from storage ----
+    await page.reload();
+    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "3");
+    await page.getByRole("button", { name: "Backlog" }).click();
+    await expect(page.getByTestId("backlog")).toContainText("Sorry about earlier");
+    await expect(page.getByTestId("backlog")).toContainText("Ignore Hikari");
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+
+    // ---- Turn 4: the earlier choice catches up ----
+    await finishTurn(page);
+    await page.getByRole("button", { name: "Stay quiet and let the scene continue" }).click();
+    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "4", { timeout: 15_000 });
+    const texts: string[] = [];
+    for (let i = 0; i < 30 && !(await panel.isVisible()); i++) {
+      texts.push((await page.getByTestId("dialogue-text").getAttribute("data-text")) ?? "");
+      await page.getByTestId("dialogue").click();
+    }
+    expect(texts.join("\n")).toMatch(/catches up with you: Hikari tells others/);
+    expect(await turnOf(page)).toBe(4);
+
+    // ---- Stories page lists it; Continue resumes; delete removes it ----
+    await page.goto("/home");
+    await page.getByRole("link", { name: "Continue", exact: true }).click();
+    await expect(page).toHaveURL(playUrl);
+    await page.goto("/stories");
+    const card = page.getByTestId("story-card").filter({ hasText: "Seiran Mornings" });
+    await expect(card).toBeVisible();
+    await card.getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+    await expect(page.getByTestId("story-card")).toHaveCount(0);
+    await page.goto(playUrl);
+    await expect(page.getByText("This path leads nowhere")).toBeVisible();
+
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
+  test("a draft scenario explains why it can't start", async ({ page }) => {
+    await page.goto("/login");
+    await page.getByLabel("What should the characters call you?").fill("Mio");
+    await page.getByRole("button", { name: "Enter demo" }).click();
+    await expect(page).toHaveURL(/\/home$/);
+    await page.goto("/scenarios/new");
+    await page.getByLabel("Title").fill("Unfinished");
+    await page.getByLabel("Story premise").fill("Something.");
+    await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
+    await page.goto(page.url().replace(/\/edit.*$/, ""));
+    await expect(page.getByTestId("start-blocked")).toContainText("Mark this scenario ready");
+    await expect(page.getByRole("button", { name: "Start story" })).toHaveCount(0);
+  });
+});

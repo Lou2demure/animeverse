@@ -3,6 +3,8 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { env } from "@/lib/config/env";
 import { NotFoundError, type AssetUsage, type DataRepository } from "./repository";
+import { applyDeltaToState } from "@/lib/story/delta";
+import { StoryConflictError, type StoryInit, type StoryState, type TurnDelta } from "@/lib/story/types";
 import {
   characterInputSchema,
   imageMetaSchema,
@@ -37,13 +39,13 @@ import {
  * server instances, and on serverless hosts the data lives in /tmp.
  */
 export type DemoDocument = {
-  version: 3;
+  version: 4;
   profile: Profile;
   characters: Character[];
   scenarios: Scenario[];
   backgrounds: Background[];
   illustrations: Illustration[];
-  sessions: StorySessionSummary[];
+  stories: StoryState[];
 };
 
 export function demoDataDir() {
@@ -82,7 +84,7 @@ export class DemoRepository implements DataRepository {
 
   private fresh(): DemoDocument {
     return {
-      version: 3,
+      version: 4,
       profile: {
         id: this.userId,
         displayName: this.initialName,
@@ -94,7 +96,7 @@ export class DemoRepository implements DataRepository {
       scenarios: [],
       backgrounds: [],
       illustrations: [],
-      sessions: [],
+      stories: [],
     };
   }
 
@@ -106,7 +108,7 @@ export class DemoRepository implements DataRepository {
       if ((err as NodeJS.ErrnoException).code === "ENOENT") return this.fresh();
       throw err;
     }
-    const doc = JSON.parse(raw) as Omit<DemoDocument, "version"> & { version: 1 | 2 | 3 };
+    const doc = JSON.parse(raw) as Omit<DemoDocument, "version"> & { version: 1 | 2 | 3 | 4; sessions?: unknown };
     if (doc.version === 1) {
       // v1 had summaries only and no way to create content yet.
       Object.assign(doc, { version: 2, characters: [], scenarios: [] });
@@ -118,6 +120,11 @@ export class DemoRepository implements DataRepository {
       }
       for (const s of doc.scenarios) Object.assign(s, { locations: s.locations ?? [], illustrationLinks: s.illustrationLinks ?? [] });
       Object.assign(doc, { version: 3, backgrounds: [], illustrations: [] });
+    }
+    if (doc.version === 3) {
+      // v4 stores full playable stories (v3 only had empty session summaries).
+      delete doc.sessions;
+      Object.assign(doc, { version: 4, stories: [] });
     }
     doc.profile.settings = userSettingsSchema.parse(doc.profile.settings ?? {});
     return doc as DemoDocument;
@@ -465,13 +472,86 @@ export class DemoRepository implements DataRepository {
       const before = d.scenarios.length;
       d.scenarios = d.scenarios.filter((s) => s.id !== id);
       if (d.scenarios.length === before) throw new NotFoundError("Scenario");
+      // Stories keep their snapshot (ON DELETE SET NULL).
+      for (const st of d.stories) if (st.session.scenarioId === id) st.session.scenarioId = null;
     });
   }
 
   // ---- stories -------------------------------------------------------------
-  async listSessions({ limit = 50 } = {}) {
+  async listSessions({ limit = 50 } = {}): Promise<StorySessionSummary[]> {
     const doc = await this.read();
-    return [...doc.sessions].sort((a, b) => b.lastPlayedAt.localeCompare(a.lastPlayedAt)).slice(0, limit);
+    return [...doc.stories]
+      .sort((a, b) => b.session.lastPlayedAt.localeCompare(a.session.lastPlayedAt))
+      .slice(0, limit)
+      .map((s) => ({
+        id: s.session.id,
+        title: s.session.title,
+        scenarioTitle: s.snapshot.title,
+        status: s.session.status,
+        chapterIndex: 1,
+        messageCount: s.messages.length,
+        lastPlayedAt: s.session.lastPlayedAt,
+      }));
+  }
+
+  async createStory(init: StoryInit) {
+    return this.mutate((d) => {
+      const id = crypto.randomUUID();
+      d.stories.push({
+        session: {
+          id,
+          scenarioId: init.snapshot.scenarioId,
+          title: init.title,
+          status: "active",
+          turn: 0,
+          locationId: init.locationId,
+          runningSummary: "",
+          stage: null,
+          shownIllustrationIds: [],
+          pendingChoices: [],
+          createdAt: now(),
+          lastPlayedAt: now(),
+        },
+        snapshot: init.snapshot,
+        messages: [],
+        characters: init.characters,
+        relationships: init.relationships,
+        flags: {},
+        consequences: [],
+        memories: [],
+        events: [],
+      });
+      return id;
+    });
+  }
+
+  async getStory(id: string, { messageLimit = 80 } = {}) {
+    const d = await this.read();
+    const s = d.stories.find((x) => x.session.id === id);
+    if (!s) return null;
+    return {
+      ...s,
+      messages: s.messages.slice(-messageLimit),
+      consequences: s.consequences.filter((c) => c.status === "pending"),
+      events: s.events.slice(0, 20),
+    };
+  }
+
+  async applyTurn(id: string, expectedTurn: number, delta: TurnDelta) {
+    await this.mutate((d) => {
+      const i = d.stories.findIndex((x) => x.session.id === id);
+      if (i < 0) throw new NotFoundError("Story");
+      if (d.stories[i].session.turn !== expectedTurn || delta.turn !== expectedTurn + 1) throw new StoryConflictError();
+      d.stories[i] = applyDeltaToState(d.stories[i], delta, () => crypto.randomUUID(), now());
+    });
+  }
+
+  async deleteStory(id: string) {
+    await this.mutate((d) => {
+      const before = d.stories.length;
+      d.stories = d.stories.filter((s) => s.session.id !== id);
+      if (d.stories.length === before) throw new NotFoundError("Story");
+    });
   }
 
   async counts() {
@@ -479,7 +559,7 @@ export class DemoRepository implements DataRepository {
     return {
       characters: doc.characters.length,
       scenarios: doc.scenarios.length,
-      stories: doc.sessions.length,
+      stories: doc.stories.length,
     };
   }
 }

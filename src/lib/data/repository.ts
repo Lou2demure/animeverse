@@ -18,6 +18,7 @@ import type {
   ScenarioSummary,
   StorySessionSummary,
 } from "./types";
+import type { StoryInit, StoryState, TurnDelta } from "@/lib/story/types";
 
 /**
  * User-scoped data access. Each implementation only ever reads/writes the
@@ -75,8 +76,14 @@ export interface DataRepository {
   duplicateScenario(id: string): Promise<string>;
   deleteScenario(id: string): Promise<void>;
 
-  // stories
+  // stories (play)
   listSessions(opts?: { limit?: number }): Promise<StorySessionSummary[]>;
+  createStory(init: StoryInit): Promise<string>;
+  /** Full play state. Messages are the most recent `messageLimit` (default 80). */
+  getStory(id: string, opts?: { messageLimit?: number }): Promise<StoryState | null>;
+  /** Saves one validated turn atomically. Throws StoryConflictError if the story moved on. */
+  applyTurn(id: string, expectedTurn: number, delta: TurnDelta): Promise<void>;
+  deleteStory(id: string): Promise<void>;
   counts(): Promise<LibraryCounts>;
 }
 

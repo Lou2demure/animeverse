@@ -30,6 +30,7 @@ src/
     api/files/[bucket]/[...key]  auth-gated private file serving (immutable caching)
     api/assets/upload         one upload endpoint for character art, backgrounds, illustrations
     (app)/assets              asset manager
+    play/[id]                 game screen (full screen, outside the app shell)
   components/
     ui/        Button, Panel (VN window), Badge, Field/Input/Select/Toggle, EmptyState
     scene/     SceneBackdrop (procedural sky/skyline/petals), DialogueBox
@@ -37,6 +38,7 @@ src/
     library/   Character/Scenario/Story cards
     assets/    CharacterArt (slots + details dialog), LibraryManager (backgrounds, illustrations)
     scene/     VisualStage (resolved stage renderer)
+    play/      PlayScreen (stage, typewriter, choices, free text), Backlog and Story notes, Start/Delete buttons
     scenarios/ builder steps incl. scenario-visuals (locations, illustration triggers, stage preview)
   lib/
     config/env.ts             zod-validated env; demo-mode and provider resolution
@@ -46,6 +48,8 @@ src/
     storage/                  FileStorage (Supabase Storage or local disk in demo mode)
     services/assets.ts        upload pipeline: validate, thumbnail, store, DB row, rollback, replace
     visuals/                  catalog (what a scenario may show), resolver (AI instructions → assets + fallbacks)
+    story/                    play engine: types, memory ranking, narrate_turn task + demo storyteller,
+                              turn validation (delta.ts), engine (start/playTurn), actions, client-safe view
 supabase/
   migrations/                 schema + RLS + storage buckets/policies
   tests/                      Supabase shim for plain Postgres + RLS test script
@@ -118,3 +122,7 @@ Storage buckets `character-images` and `scene-assets` (backgrounds, illustration
 ## Visual selection
 
 The story model never sees file paths or invents images. For each scenario, `buildVisualCatalog()` lists the locations, the user's backgrounds, the cast's character images and the linked illustrations, each with a short ref. `describeCatalogForPrompt()` gives the model that list. The model returns a `visualInstructionSchema` object; `resolveStage()` maps refs, ids or exact names back to real assets, drops anything unknown (with warnings for logging), and applies fallbacks. The scenario builder's stage preview runs the same code, so what the author sees is what play will show.
+
+## Story turns
+
+`playTurn` (server only) loads the saved state, ranks memories, asks `narrate_turn` for a structured turn, validates it into a `TurnDelta` (`validateTurn`: ids only, clamped numbers, real asset refs) and saves it in one transaction (`apply_story_turn` RPC with a row lock and an expected-turn check; demo: one mutate using the same `applyDeltaToState` logic). The model never writes to the database. The browser gets a `PlayView` without character sheets, secrets or consequence text.

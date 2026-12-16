@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BookOpen, Compass, LibraryBig, Play, UserRoundPlus } from "lucide-react";
-import { CharacterCard, PhaseNotice, ScenarioCard, StoryCard } from "@/components/library/cards";
+import { CharacterCard, ScenarioCard, StoryCard } from "@/components/library/cards";
 import { SceneBackdrop } from "@/components/scene/scene-backdrop";
+import { ButtonLink } from "@/components/ui/button";
 import { Badge, EmptyState, Panel, SectionHeader } from "@/components/ui/panel";
 import { requireSession } from "@/lib/auth/session";
 import { relativeTime } from "@/lib/utils/cn";
@@ -41,7 +42,11 @@ export default async function HomePage() {
                   {current.scenarioTitle ?? "Untitled scenario"} · last played {relativeTime(current.lastPlayedAt)}
                 </p>
               </div>
-              <PhaseNotice phase={3}>The game screen that resumes this story is built in Phase 3.</PhaseNotice>
+              <div>
+                <ButtonLink href={`/play/${current.id}`} size="lg">
+                  Continue
+                </ButtonLink>
+              </div>
             </>
           ) : (
             <div className="max-w-xl">

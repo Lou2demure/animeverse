@@ -2,7 +2,7 @@
 
 An AI-powered anime visual novel platform. Players create characters, upload their own artwork, build scenarios, and play stories where the AI is the narrator, the director and every non-player character. The platform never generates images: it organises the art you upload and picks the right expression, background or illustration for each moment.
 
-**Status:** Phases 1 (foundation) and 2 (character and scenario creation, user-uploaded visual assets) are complete. Phase 3, the first playable story, is next. See [docs/HANDOFF.md](docs/HANDOFF.md) for what is built, what is next, and the decisions behind it. The architecture is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+**Status:** Phases 1 (foundation), 2 (character and scenario creation, user-uploaded visual assets) and 3 (the first playable story: AI turns with your art, choices and free text, saved memories, relationships and consequences, save and resume) are complete. Phase 4, narrative depth, is next. See [docs/HANDOFF.md](docs/HANDOFF.md) for what is built, what is next, and the decisions behind it. The architecture is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quick start (demo mode, no credentials)
 

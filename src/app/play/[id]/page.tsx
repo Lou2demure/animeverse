@@ -1,0 +1,22 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { PlayScreen } from "@/components/play/play-screen";
+import { requireSession } from "@/lib/auth/session";
+import { loadStoryCatalog } from "@/lib/story/engine";
+import { toPlayView } from "@/lib/story/view";
+
+export const metadata: Metadata = { title: "Play" };
+
+/**
+ * The game screen. Everything is read from the saved story on every request,
+ * so a reload (or another device) resumes exactly where the player stopped.
+ */
+export default async function PlayPage({ params }: PageProps<"/play/[id]">) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const { repo } = await requireSession();
+  const state = await repo.getStory(id);
+  if (!state) notFound();
+  const [catalog, profile] = await Promise.all([loadStoryCatalog(repo, state), repo.getProfile()]);
+  return <PlayScreen key={state.session.id} view={toPlayView(state)} catalog={catalog} settings={profile.settings} />;
+}
