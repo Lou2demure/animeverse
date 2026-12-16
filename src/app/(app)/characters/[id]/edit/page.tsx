@@ -5,6 +5,9 @@ import { PageHeader } from "@/components/layout/page-header";
 import { requireSession } from "@/lib/auth/session";
 import type { CharacterInput } from "@/lib/data/schemas";
 
+/** Story and image-description AI calls run as server actions on this page; give them room on Vercel. */
+export const maxDuration = 300;
+
 export const metadata: Metadata = { title: "Edit character" };
 
 const TABS = ["basics", "personality", "background", "behavior", "relationship", "references"] as const;

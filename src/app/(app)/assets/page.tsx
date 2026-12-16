@@ -13,6 +13,9 @@ import { requireSession } from "@/lib/auth/session";
 import { cn } from "@/lib/utils/cn";
 import { assetUrl, thumbUrl } from "@/lib/visuals/urls";
 
+/** Story and image-description AI calls run as server actions on this page; give them room on Vercel. */
+export const maxDuration = 300;
+
 export const metadata: Metadata = { title: "Assets" };
 
 const TABS = [

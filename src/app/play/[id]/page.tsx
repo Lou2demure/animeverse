@@ -5,6 +5,9 @@ import { requireSession } from "@/lib/auth/session";
 import { loadStoryCatalog } from "@/lib/story/engine";
 import { toPlayView } from "@/lib/story/view";
 
+/** Story and image-description AI calls run as server actions on this page; give them room on Vercel. */
+export const maxDuration = 300;
+
 export const metadata: Metadata = { title: "Play" };
 
 /**

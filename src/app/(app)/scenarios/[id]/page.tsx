@@ -11,6 +11,9 @@ import { assetUrl, thumbUrl } from "@/lib/visuals/urls";
 import { requireSession } from "@/lib/auth/session";
 import { PACING, RELATIONSHIP_TYPES } from "@/lib/data/schemas";
 
+/** Story and image-description AI calls run as server actions on this page; give them room on Vercel. */
+export const maxDuration = 300;
+
 export const metadata: Metadata = { title: "Scenario" };
 
 export default async function ScenarioPage({ params }: PageProps<"/scenarios/[id]">) {

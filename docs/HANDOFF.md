@@ -23,7 +23,7 @@ These came directly from the product owner. Every phase must keep them.
 | 4. Narrative intelligence (chapters, branching saves, richer consequences, multi-character scenes) | 🟡 Mostly done on `phase-4`: chapters ✅, branching ✅, relationships between characters ✅; branching from an earlier turn and deeper multi-character direction next |
 | 5. Deep memory (embeddings retrieval, memory consolidation, beliefs vs truth, character knowledge) | Not started (ranking and summaries already work) |
 | 6. Visual asset packs and stage polish (transitions, sprite animation) | Asset packs ✅ (2026-12-16, branch `phase-4`); stage polish not started |
-| 7. Polish and deployment | Not started |
+| 7. Polish and deployment | Deployment prep ✅ (docs, deep health check, smoke script); first live deploy waits for credentials |
 
 The old Phase 6 ("visual generation") was removed at Louis's request.
 
@@ -192,6 +192,13 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 - Backgrounds cross-fade (the old scenery stays underneath while the new one fades in), characters fade and rise in when they enter and fade out where they stood when they leave, and moving to another location shows a short title card with its name.
 - Everything respects the "Reduce motion" setting (`motion` prop on `VisualStage`) and the system's reduced-motion preference (`[data-motion]` in `globals.css`).
 - Not yet: sprite idle animation, per-character outfit persistence across scenes, screen shake or flash effects.
+
+### Deployment prep
+
+- `docs/DEPLOYMENT.md`: Supabase setup with migration order, auth URLs, Anthropic and Vercel settings, an env var table, and a smoke test checklist.
+- `/api/health?deep=1` reports whether the live database has every migration (it probes one table per milestone migration) and returns 503 with `missingMigrations` if not.
+- `scripts/smoke.sh <url>`: checks the schema, the live engines (not demo), the landing and login pages, and the auth gate.
+- `maxDuration = 300` on the pages whose server actions call the AI (play, scenario, character edit, assets).
 
 ### Tests (all passing at handoff)
 
