@@ -119,7 +119,8 @@ export class AIOrchestrator {
             attempts: attempt,
             usage: totals,
             latencyMs: Date.now() - started,
-            error: null,
+            // Keep why an earlier attempt was rejected: retries cost money.
+            error: attempt > 1 ? `retried after: ${lastIssue}`.slice(0, 500) : null,
           });
           return {
             data: parsed.data,
@@ -138,7 +139,7 @@ export class AIOrchestrator {
           { role: "assistant", content: JSON.stringify(result.output ?? null).slice(0, 8000) },
           {
             role: "user",
-            content: `Your previous reply did not match the required schema:\n${lastIssue}\nReply again with corrected JSON only.`,
+            content: `Your previous reply did not match the required schema:\n${lastIssue}\nReply again with the corrected result only.`,
           },
         ];
       } catch (err) {

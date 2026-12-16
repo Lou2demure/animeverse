@@ -181,6 +181,8 @@ export async function playTurn(ctx: Ctx, storyId: string, input: TurnInput): Pro
         },
       ],
       schema: turnOutputSchema,
+      // Too large for constrained decoding ("compiled grammar is too large").
+      outputMode: "tool",
     },
     { userId: ctx.user.id, sessionId: storyId },
   );
