@@ -8,6 +8,7 @@ import { ConfirmButton } from "@/components/ui/confirm-button";
 import { DialogueBox } from "@/components/scene/dialogue-box";
 import { VisualStage } from "@/components/scene/visual-stage";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { ErrorBoundary } from "@/components/ui/error-boundary";
 import type { UserSettings } from "@/lib/data/types";
 import { branchStoryAction, playTurnAction } from "@/lib/story/actions";
 import { ENDING_LABEL, type StoryMessage } from "@/lib/story/types";
@@ -223,7 +224,16 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
       </header>
 
       <div className="relative">
-        <VisualStage stage={stage} speakingId={beat?.kind === "dialogue" ? beat.speakerId : null} motion={!settings.reduceMotion} className="max-h-[62dvh]">
+<ErrorBoundary
+          label="stage"
+          resetKey={`${turn}:${index}`}
+          fallback={
+            <div className="grid aspect-video max-h-[62dvh] w-full place-items-center rounded-2xl bg-gradient-to-br from-violet/40 to-accent/30 text-sm text-white/80" data-testid="stage-fallback">
+              The stage couldn&rsquo;t be drawn. The story continues below.
+            </div>
+          }
+        >
+                  <VisualStage stage={stage} speakingId={beat?.kind === "dialogue" ? beat.speakerId : null} motion={!settings.reduceMotion} className="max-h-[62dvh]">
           <button
             type="button"
             aria-label="Next line"
@@ -233,6 +243,7 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
             tabIndex={-1}
           />
         </VisualStage>
+        </ErrorBoundary>
       </div>
 
       <div style={{ fontSize: `${settings.dialogueFontScale}em` }}>
