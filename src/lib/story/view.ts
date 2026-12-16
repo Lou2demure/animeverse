@@ -17,6 +17,7 @@ export type PlayView = {
   events: StoryState["events"];
   flags: StoryState["flags"];
   chapters: StoryState["chapters"];
+  npcRelationships: StoryState["npcRelationships"];
   pendingThreads: number;
 };
 
@@ -33,6 +34,7 @@ export function toPlayView(state: StoryState): PlayView {
     events: state.events,
     flags: state.flags,
     chapters: state.chapters,
+    npcRelationships: state.npcRelationships,
     pendingThreads: state.consequences.filter((c) => c.status === "pending").length,
   };
 }

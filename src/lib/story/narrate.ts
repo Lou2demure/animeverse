@@ -50,6 +50,17 @@ export const turnOutputSchema = z.object({
         reason: z.string(),
       }),
     ),
+    npcRelationshipChanges: z
+      .array(
+        z.object({
+          from: z.string().describe("Ref of the character whose feelings change"),
+          to: z.string().describe("Ref of the other character"),
+          dimension: z.enum(RELATIONSHIP_DIMENSIONS),
+          amount: z.number().int(),
+          reason: z.string(),
+        }),
+      )
+      .describe("Changes in how cast members feel about each other (not the protagonist)"),
     memories: z.array(
       z.object({
         character: z.string().nullable().describe("Ref of who remembers it; null for a story-level milestone"),
@@ -88,6 +99,7 @@ Rules:
 - Characters' behaviour must follow their relationship with the protagonist and their memories. If they remember a promise, a slight or a kindness, let it show.
 - Pending consequences are real. When one's trigger condition is met, make it happen and list its ref in firedConsequences.
 - Choices: 2 to 4 short, distinct actions or lines the protagonist could take. Never reveal hidden numbers, flags or outcomes in choice text.
+- Characters also have feelings about each other (npcRelationshipChanges): jealousy, rivalry, friendship between cast members should shift when the story gives them reason.
 - Relationship changes are small and justified (usually ±1 to ±8). Only change what this turn's events earn. Give a short reason.
 - Memories: record what characters would genuinely remember from this turn (promises, revelations, arguments, kindnesses), from their own perspective, with an honest epistemic status. 0 to 4 per turn.
 - Visuals: use only refs listed in the visual catalog. Pick expressions each character actually has; if unsure, use neutral. Show an illustration only when its condition has just been met.
@@ -156,6 +168,19 @@ export function buildTurnContext(opts: {
     out.push(`- ${ref(r.characterId)} ${nameOf.get(r.characterId)}: ${r.label}; ${dims.join(", ") || "no feelings yet"}`);
   }
 
+  const pairs = new Map<string, string>();
+  for (const r of s.npcRelationships) pairs.set(`${r.fromCharacterId}>${r.toCharacterId}`, r.label);
+  for (const r of state.npcRelationships) if (!pairs.has(`${r.fromId}>${r.toId}`)) pairs.set(`${r.fromId}>${r.toId}`, r.label);
+  if (pairs.size) {
+    out.push("\nRELATIONSHIPS BETWEEN CHARACTERS (directed, hidden from the player):");
+    for (const [k, label] of pairs) {
+      const [from, to] = k.split(">");
+      const r = state.npcRelationships.find((x) => x.fromId === from && x.toId === to);
+      const dims = r ? RELATIONSHIP_DIMENSIONS.filter((d) => r[d] !== 0).map((d) => `${d} ${r[d]}`) : [];
+      out.push(`- ${ref(from)} ${nameOf.get(from)} → ${ref(to)} ${nameOf.get(to)}: ${label || "—"}${dims.length ? `; ${dims.join(", ")}` : ""}`);
+    }
+  }
+
   if (state.session.runningSummary) out.push(`\nSTORY SO FAR: ${state.session.runningSummary}`);
   if (memories.length) {
     out.push("\nRELEVANT MEMORIES (from the database; characters genuinely remember these):");
@@ -219,6 +244,7 @@ registerMockResponder("narrate_turn", (req) => {
   const locRef = /^CURRENT LOCATION: (L\d+)/m.exec(ctx)?.[1] ?? /^- (L\d+): .*\[default\]/m.exec(ctx)?.[1] ?? null;
   // Alternate who takes the lead so every cast member builds up memories.
   const lead = cast.length ? cast[(turn - 1) % cast.length] : null;
+  const present: string[] = (/^PRESENT: (.*)$/m.exec(ctx)?.[1] ?? "").match(/\bC\d+\b/g) ?? [];
   const memories = section("RELEVANT MEMORIES").filter((l) => lead && l.startsWith(`- ${lead.ref} `));
   const dueConsequence = section("PENDING CONSEQUENCES:").find((l) => l.includes("[due]"));
   const illustrations = section("CINEMATIC ILLUSTRATIONS").map((l) => /^- (I\d+):/.exec(l)?.[1]).filter(Boolean) as string[];
@@ -228,6 +254,7 @@ registerMockResponder("narrate_turn", (req) => {
   const beats: TurnOutput["beats"] = [];
   const state: TurnOutput["state"] = {
     relationshipChanges: [],
+    npcRelationshipChanges: [],
     memories: [],
     event: null,
     flags: [],
@@ -301,6 +328,15 @@ registerMockResponder("narrate_turn", (req) => {
         });
       }
       state.flags.push({ key: "last_tone", value: tone });
+      // Someone else present reacts to how the lead was treated.
+      const other = cast.find((c) => c.ref !== lead.ref && present.includes(c.ref));
+      if (other && tone !== "neutral") {
+        state.npcRelationshipChanges.push(
+          tone === "positive"
+            ? { from: other.ref, to: lead.ref, dimension: "jealousy", amount: 4, reason: `Saw how warmly ${protagonist} treated ${lead.name}` }
+            : { from: other.ref, to: lead.ref, dimension: "friendship", amount: 3, reason: `Felt for ${lead.name} after ${protagonist}'s coldness` },
+        );
+      }
     }
   }
   const chapterTurn = Number(/^CHAPTER: \d+ \(started turn \d+; this is turn (\d+) of the chapter\)/m.exec(ctx)?.[1] ?? 1);
@@ -320,7 +356,16 @@ registerMockResponder("narrate_turn", (req) => {
     visual: {
       location: locRef,
       background: null,
-      characters: lead ? [{ character: lead.ref, position: "center", expression: beats.at(-1)?.expression ?? "neutral", pose: null, outfit: null }] : [],
+      // The lead plus up to two others who are present.
+      characters: lead
+        ? [
+            { character: lead.ref, position: null, expression: beats.at(-1)?.expression ?? "neutral", pose: null, outfit: null },
+            ...present
+              .filter((r) => r !== lead.ref)
+              .slice(0, 2)
+              .map((r) => ({ character: r, position: null, expression: "neutral", pose: null, outfit: null })),
+          ]
+        : [],
       illustration,
     },
     choices: lead

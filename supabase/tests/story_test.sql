@@ -8,6 +8,7 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
 
 create temp table ids (k text primary key, v uuid);
 insert into ids values ('c1', public.save_character(null, '{"name":"Hikari"}'));
+insert into ids values ('c2', public.save_character(null, '{"name":"Ren"}'));
 insert into ids values ('l1', gen_random_uuid()), ('l2', gen_random_uuid());
 insert into ids select 'sc', public.save_scenario(null, jsonb_build_object(
   'title', 'Seiran',
@@ -126,34 +127,52 @@ do $$ declare s uuid := (select v from ids where k='st'); begin
   assert (select count(*) from story_memories where session_id = s and kind = 'milestone' and content like 'Chapter 1, "First impressions"%') = 1, 'milestone memory';
 end $$;
 
+-- Turn 5: how cast members feel about each other
+select public.apply_story_turn((select v from ids where k='st'), 4, jsonb_build_object(
+  'turn', 5, 'locationId', (select v from ids where k='l2'),
+  'beats', jsonb_build_array(jsonb_build_object('kind', 'narration', 'content', 'Ren watches.')),
+  'choices', jsonb_build_array('a', 'b'),
+  'npcRelationshipChanges', jsonb_build_array(
+    jsonb_build_object('fromId', (select v from ids where k='c2'), 'toId', (select v from ids where k='c1'), 'dimension', 'jealousy', 'amount', 40, 'reason', 'saw them together'),
+    jsonb_build_object('fromId', (select v from ids where k='c2'), 'toId', (select v from ids where k='c1'), 'dimension', 'friendship', 'amount', -3, 'reason', 'cooling'),
+    jsonb_build_object('fromId', (select v from ids where k='c1'), 'toId', (select v from ids where k='c1'), 'dimension', 'trust', 'amount', 5, 'reason', 'self'))));
+do $$ declare s uuid := (select v from ids where k='st'); begin
+  assert (select count(*) from relationship_states where session_id = s and target_character_id is not null) = 1, 'one directed pair';
+  assert (select jealousy from relationship_states where session_id = s and subject_character_id = (select v from ids where k='c2')) = 15, 'clamped';
+  assert (select friendship from relationship_states where session_id = s and subject_character_id = (select v from ids where k='c2')) = -3, 'second dimension';
+  assert (select trust from relationship_states where session_id = s and target_character_id is null) = -15, 'protagonist relationship untouched';
+  assert (select count(*) from relationship_events where session_id = s and reason = 'saw them together') = 1, 'reason saved';
+end $$;
+
 -- Branch: an exact copy that then evolves independently
 insert into ids select 'br', public.branch_story((select v from ids where k='st'), 'Seiran (branch)');
 do $$ declare a uuid := (select v from ids where k='st'); b uuid := (select v from ids where k='br'); begin
   assert (select parent_session_id from story_sessions where id = b) = a, 'parent recorded';
-  assert (select turn from story_sessions where id = b) = 4, 'same turn';
+  assert (select turn from story_sessions where id = b) = 5, 'same turn';
   assert (select pending_choices from story_sessions where id = b) = (select pending_choices from story_sessions where id = a), 'same choices';
   assert (select count(*) from dialogue_messages where session_id = b) = (select count(*) from dialogue_messages where session_id = a), 'messages copied';
   assert (select count(*) from chapters where session_id = b) = 2, 'chapters copied';
   assert (select c.index from story_sessions ss join chapters c on c.id = ss.current_chapter_id where ss.id = b) = 2, 'current chapter mapped';
   assert (select sc.session_id from story_sessions ss join scenes sc on sc.id = ss.current_scene_id where ss.id = b) = b, 'current scene belongs to branch';
   assert not exists (select 1 from dialogue_messages m join scenes sc on sc.id = m.scene_id where m.session_id = b and sc.session_id <> b), 'messages point at branch scenes';
-  assert (select trust from relationship_states where session_id = b) = -15, 'relationship copied';
-  assert (select count(*) from relationship_events re join relationship_states rs on rs.id = re.relationship_id where re.session_id = b and rs.session_id = b) = 2, 'reasons copied and remapped';
+  assert (select trust from relationship_states where session_id = b and target_character_id is null) = -15, 'relationship copied';
+  assert (select jealousy from relationship_states where session_id = b and target_character_id is not null) = 15, 'pair copied';
+  assert (select count(*) from relationship_events re join relationship_states rs on rs.id = re.relationship_id where re.session_id = b and rs.session_id = b) = 4, 'reasons copied and remapped';
   assert (select count(*) from event_knowledge k join story_events e on e.id = k.event_id where e.session_id = b) = 1, 'witnesses copied';
   assert (select count(*) from character_memories where session_id = b) = (select count(*) from character_memories where session_id = a), 'character memories copied';
   assert (select count(*) from story_memories where session_id = b) = (select count(*) from story_memories where session_id = a), 'story memories copied';
   assert (select count(*) from story_flags where session_id = b) = 1, 'flags copied';
   assert (select status from pending_consequences where session_id = b) = 'fired', 'consequences copied';
 end $$;
-select public.apply_story_turn((select v from ids where k='br'), 4, jsonb_build_object(
-  'turn', 5, 'locationId', (select v from ids where k='l1'),
+select public.apply_story_turn((select v from ids where k='br'), 5, jsonb_build_object(
+  'turn', 6, 'locationId', (select v from ids where k='l1'),
   'beats', jsonb_build_array(jsonb_build_object('kind', 'narration', 'content', 'A different path.')),
   'choices', jsonb_build_array('x', 'y'),
   'relationshipChanges', jsonb_build_array(jsonb_build_object('characterId', (select v from ids where k='c1'), 'dimension', 'trust', 'amount', 10, 'reason', 'branch'))));
 do $$ begin
-  assert (select turn from story_sessions where id = (select v from ids where k='st')) = 4, 'original untouched by branch turn';
-  assert (select trust from relationship_states where session_id = (select v from ids where k='st')) = -15, 'original relationship untouched';
-  assert (select trust from relationship_states where session_id = (select v from ids where k='br')) = -5, 'branch moved on';
+  assert (select turn from story_sessions where id = (select v from ids where k='st')) = 5, 'original untouched by branch turn';
+  assert (select trust from relationship_states where session_id = (select v from ids where k='st') and target_character_id is null) = -15, 'original relationship untouched';
+  assert (select trust from relationship_states where session_id = (select v from ids where k='br') and target_character_id is null) = -5, 'branch moved on';
 end $$;
 
 -- Another user can't read or write this story
@@ -162,7 +181,7 @@ do $$ begin
   assert (select count(*) from story_sessions) = 0, 'B sees no sessions';
   assert (select count(*) from dialogue_messages) = 0, 'B sees no messages';
   begin
-    perform public.apply_story_turn((select v from ids where k='st'), 4, '{"turn":5}');
+    perform public.apply_story_turn((select v from ids where k='st'), 5, '{"turn":6}');
     assert false, 'B wrote to A story';
   exception when no_data_found then null; end;
   begin
@@ -173,7 +192,7 @@ end $$;
 
 set role postgres;
 do $$ begin
-  assert (select turn from story_sessions where id = (select v from ids where k='st')) = 4, 'A story untouched';
+  assert (select turn from story_sessions where id = (select v from ids where k='st')) = 5, 'A story untouched';
 end $$;
 
 \echo 'Story tests passed'

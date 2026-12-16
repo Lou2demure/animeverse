@@ -729,7 +729,7 @@ export class SupabaseRepository implements DataRepository {
       .maybeSingle();
     if (error) fail("Load story", error);
     if (!s) return null;
-    const [msgs, chars, rels, flags, cons, cmem, smem, events, chaps] = await Promise.all([
+    const [msgs, chars, rels, flags, cons, cmem, smem, events, chaps, npc] = await Promise.all([
       this.db.from("dialogue_messages").select("seq, turn, kind, speaker_character_id, speaker_name, content, expression").eq("session_id", id).order("seq", { ascending: false }).limit(messageLimit),
       this.db.from("character_states").select("character_id, is_present, emotional_state, current_outfit").eq("session_id", id),
       this.db.from("relationship_states").select("subject_character_id, label, friendship, affection, trust, romance, respect, rivalry, hostility, jealousy").eq("session_id", id).is("target_character_id", null),
@@ -739,8 +739,14 @@ export class SupabaseRepository implements DataRepository {
       this.db.from("story_memories").select("id, kind, content, importance, keywords, turn").eq("session_id", id).eq("is_active", true).order("created_at", { ascending: false }).limit(100),
       this.db.from("story_events").select("id, title, description, importance, turn, event_knowledge(character_id)").eq("session_id", id).order("created_at", { ascending: false }).limit(20),
       this.db.from("chapters").select("index, title, summary, status, started_turn").eq("session_id", id).order("index"),
+      this.db
+        .from("relationship_states")
+        .select("subject_character_id, target_character_id, label, friendship, affection, trust, romance, respect, rivalry, hostility, jealousy")
+        .eq("session_id", id)
+        .not("subject_character_id", "is", null)
+        .not("target_character_id", "is", null),
     ]);
-    for (const r of [msgs, chars, rels, flags, cons, cmem, smem, events, chaps]) if (r.error) fail("Load story", r.error);
+    for (const r of [msgs, chars, rels, flags, cons, cmem, smem, events, chaps, npc]) if (r.error) fail("Load story", r.error);
     const snapshot = s.scenario_snapshot as StorySnapshot;
     return {
       session: {
@@ -759,6 +765,7 @@ export class SupabaseRepository implements DataRepository {
         parentId: s.parent_session_id,
       },
       snapshot,
+      npcRelationships: (npc.data ?? []).map(({ subject_character_id, target_character_id, ...v }) => ({ ...v, fromId: subject_character_id!, toId: target_character_id! })),
       chapters: (chaps.data ?? []).map((c) => ({ index: c.index, title: c.title, summary: c.summary, status: c.status, startedTurn: c.started_turn })),
       messages: (msgs.data ?? []).reverse().map((m) => ({
         seq: Number(m.seq),

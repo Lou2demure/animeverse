@@ -3,7 +3,7 @@ import type { VisualCatalog } from "@/lib/visuals/catalog";
 import { resolveStage, type VisualInstruction } from "@/lib/visuals/resolve";
 import type { TurnOutput } from "./narrate";
 import { keywordsOf } from "./memory";
-import { clampDimension, currentChapter, MIN_CHAPTER_TURNS, RELATIONSHIP_DIMENSIONS, type RelationshipDimension, type StoryState, type TurnDelta } from "./types";
+import { clampDimension, currentChapter, emptyValues, MIN_CHAPTER_TURNS, RELATIONSHIP_DIMENSIONS, type RelationshipDimension, type StoryState, type TurnDelta } from "./types";
 
 /**
  * Turns the model's proposal into a safe, id-based delta. Every reference is
@@ -129,6 +129,22 @@ export function validateTurn(
     relationshipChanges.push({ characterId: id, dimension: r.dimension as RelationshipDimension, amount: allowed, reason: text(r.reason, 300) || "Unspecified" });
   }
 
+  const npcRelationshipChanges: TurnDelta["npcRelationshipChanges"] = [];
+  for (const r of (out.state.npcRelationshipChanges ?? []).slice(0, 8)) {
+    const from = charId(r.from);
+    const to = charId(r.to);
+    if (!from || !to || from === to || !RELATIONSHIP_DIMENSIONS.includes(r.dimension)) {
+      warnings.push(`Ignored a relationship change between "${r.from}" and "${r.to}".`);
+      continue;
+    }
+    const key = `${from}>${to}:${r.dimension}`;
+    const already = sums.get(key) ?? 0;
+    const allowed = Math.max(-MAX_RELATIONSHIP_STEP - already, Math.min(MAX_RELATIONSHIP_STEP - already, Math.round(r.amount)));
+    if (allowed === 0) continue;
+    sums.set(key, already + allowed);
+    npcRelationshipChanges.push({ fromId: from, toId: to, dimension: r.dimension as RelationshipDimension, amount: allowed, reason: text(r.reason, 300) || "Unspecified" });
+  }
+
   // ---- memories, event, flags, consequences --------------------------------
   const memories: TurnDelta["memories"] = [];
   for (const m of out.state.memories.slice(0, 6)) {
@@ -211,6 +227,7 @@ export function validateTurn(
       presence: [...presence].map(([characterId, isPresent]) => ({ characterId, isPresent })),
       moods,
       relationshipChanges,
+      npcRelationshipChanges,
       memories,
       event,
       flags,
@@ -243,6 +260,16 @@ export function applyDeltaToState(state: StoryState, delta: TurnDelta, ids: () =
   for (const r of delta.relationshipChanges) {
     const rel = s.relationships.find((x) => x.characterId === r.characterId);
     if (rel) rel[r.dimension] = clampDimension(r.dimension, rel[r.dimension] + r.amount);
+  }
+  s.npcRelationships ??= [];
+  for (const r of delta.npcRelationshipChanges ?? []) {
+    let rel = s.npcRelationships.find((x) => x.fromId === r.fromId && x.toId === r.toId);
+    if (!rel) {
+      const label = s.snapshot.npcRelationships.find((x) => x.fromCharacterId === r.fromId && x.toCharacterId === r.toId)?.label ?? "";
+      rel = { fromId: r.fromId, toId: r.toId, label, ...emptyValues() };
+      s.npcRelationships.push(rel);
+    }
+    rel[r.dimension] = clampDimension(r.dimension, rel[r.dimension] + r.amount);
   }
   for (const m of delta.memories) s.memories.push({ ...m, id: ids(), turn: delta.turn });
   if (delta.playerInput) {

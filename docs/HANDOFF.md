@@ -20,7 +20,7 @@ These came directly from the product owner. Every phase must keep them.
 | 1. Foundation | ✅ Done |
 | 2. Character and scenario creation, user-uploaded visual assets | ✅ Done (2026-12-16) |
 | 3. Playable vertical slice (start story, AI turns with visuals, choices + free text, save/resume, real memory and relationship writes) | ✅ Done (2026-12-16, branch `phase-3`) |
-| 4. Narrative intelligence (chapters, branching saves, richer consequences, multi-character scenes) | 🟡 In progress on `phase-4`: chapters ✅, branching ✅; multi-character scenes and NPC↔NPC relationships next |
+| 4. Narrative intelligence (chapters, branching saves, richer consequences, multi-character scenes) | 🟡 Mostly done on `phase-4`: chapters ✅, branching ✅, relationships between characters ✅; branching from an earlier turn and deeper multi-character direction next |
 | 5. Deep memory (embeddings retrieval, memory consolidation, beliefs vs truth, character knowledge) | Not started (ranking and summaries already work) |
 | 6. Visual asset packs and stage polish (transitions, sprite animation) | Asset packs ✅ (2026-12-16, branch `phase-4`); stage polish not started |
 | 7. Polish and deployment | Not started |
@@ -165,10 +165,17 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 - **Branch** on the play screen (with a confirmation) copies the story exactly as it is now, including dialogue, chapters, scenes, decisions, consequences, flags, character and relationship state with reasons, events and witnesses, and all memories, into a new story titled "… (branch, turn N)", then opens it. The copy links back with "Open the original"; both continue independently. This also works as a manual save before a big decision.
 - SQL: `branch_story(p_session, p_title)` (migration `20261216000008_story_branches.sql`) remaps chapter, scene, relationship and event ids; demo: `structuredClone` with fresh ids.
 
+### Phase 4 so far: relationships between characters
+
+- `narrate_turn` can return `npcRelationshipChanges` (from → to, dimension, amount, reason). The context lists each directed pair with the scenario's label and current values.
+- Validated like the protagonist's (both must be cast members, not the same one, ±15 per turn), stored as `relationship_states` rows with both subject and target set (created on first change with the scenario's label), each change in `relationship_events` with its reason. SQL: migration `20261216000009_npc_relationships.sql` (replaces the `apply_story_turn` wrapper; chapters unchanged).
+- Story notes shows "Between characters" (a word, or values when the overview setting is on). Branches copy these too.
+- The demo storyteller shows everyone present on stage (up to three) and has another present character react (jealousy or sympathy) to how you treat the lead.
+
 ### Tests (all passing at handoff)
 
 - `npm run typecheck`, `npm run lint`: clean.
-- `npm test`: 63 Vitest unit tests (packs, chapters and branching included), including 14 for the visual resolver and 13 for the story engine (memory ranking, turn validation and clamping, state application, no secrets in the play view, and a full demo playthrough: opening → cold choice → free text that triggers a recalled memory → consequence firing → stale-turn rejection).
+- `npm test`: 66 Vitest unit tests (packs, chapters, branching and character-to-character relationships included), including 14 for the visual resolver and 13 for the story engine (memory ranking, turn validation and clamping, state application, no secrets in the play view, and a full demo playthrough: opening → cold choice → free text that triggers a recalled memory → consequence firing → stale-turn rejection).
 - `npm run test:db`: five suites (`packs_test.sql` added; `story_test.sql` also covers chapters and branching) on a real local Postgres 16 with a Supabase shim:
   - `rls_test.sql`: cross-user isolation for every table and storage policies;
   - `authoring_test.sql`: save/duplicate functions for characters and scenarios;
@@ -191,7 +198,7 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 1. **Multi-character scenes:** let the storyteller bring characters in and out deliberately (presence is already stored); lead-character rotation is only in the demo storyteller.
 2. ~~Chapters~~: done (see "Phase 4 so far").
 3. ~~Branching~~: done ("Branch" copies the story at its current point). Still open: branching from an *earlier* turn (needs per-turn snapshots, see `save_checkpoints`).
-4. **NPC↔NPC relationships** in play (the table supports directed pairs; the turn delta only changes protagonist relationships today).
+4. ~~NPC↔NPC relationships~~: done.
 5. **Live Supabase verification** of `start_story` / `apply_story_turn` and `getStory` (embedded `event_knowledge`).
 6. Later (Phase 5): embedding-based memory retrieval, consolidation of old memories, NPCs acting on what they *believe* (`event_knowledge`).
 

@@ -70,6 +70,7 @@ function baseState(): StoryState {
     memories: [],
     events: [],
     chapters: [{ index: 1, title: "", summary: "", status: "active", startedTurn: 1 }],
+    npcRelationships: [],
   };
 }
 
@@ -89,6 +90,7 @@ function output(p: Partial<Omit<TurnOutput, "state">> & { state?: Partial<TurnOu
     choices: p.choices ?? [{ text: "One" }, { text: "Two" }],
     state: {
       relationshipChanges: [],
+      npcRelationshipChanges: [],
       memories: [],
       event: null,
       flags: [],
@@ -188,6 +190,29 @@ describe("validateTurn", () => {
   it("rejects an unknown location and keeps the current one", () => {
     const { delta } = validateTurn(output({ visual: { location: "L9", background: null, characters: [], illustration: null } }), { state, catalog, playerInput: null });
     expect(delta.locationId).toBe(L);
+  });
+});
+
+describe("relationships between characters", () => {
+  it("validates pairs, clamps, and applies with the scenario label", () => {
+    const state = baseState();
+    state.snapshot.npcRelationships = [{ fromCharacterId: B, toCharacterId: A, label: "old friends", description: "" }];
+    const { delta, warnings } = validateTurn(
+      output({
+        state: {
+          npcRelationshipChanges: [
+            { from: "C2", to: "Hikari", dimension: "jealousy", amount: 40, reason: "saw them" },
+            { from: "C1", to: "C1", dimension: "trust", amount: 5, reason: "self" },
+            { from: "Ghost", to: "C1", dimension: "trust", amount: 5, reason: "?" },
+          ],
+        },
+      }),
+      { state, catalog: catalogFor(state), playerInput: null },
+    );
+    expect(delta.npcRelationshipChanges).toEqual([{ fromId: B, toId: A, dimension: "jealousy", amount: MAX_RELATIONSHIP_STEP, reason: "saw them" }]);
+    expect(warnings.filter((w) => w.includes("between"))).toHaveLength(2);
+    const next = applyDeltaToState(state, delta, () => "x", "2026-01-01T00:00:00Z");
+    expect(next.npcRelationships[0]).toMatchObject({ fromId: B, toId: A, label: "old friends", jealousy: 15, trust: 0 });
   });
 });
 
@@ -329,6 +354,27 @@ describe("story engine with the demo storyteller", () => {
     expect((await repo.getStory(branchId))!.session.turn).toBe(original.session.turn + 1);
     expect((await repo.getStory(storyId))!.session.turn).toBe(original.session.turn);
     await repo.deleteStory(branchId);
+  });
+
+  it("with two characters: both on stage, and they react to each other", async () => {
+    const a = await repo.saveCharacter(null, characterInputSchema.parse({ name: "Mio" }));
+    const b = await repo.saveCharacter(null, characterInputSchema.parse({ name: "Ren" }));
+    const sc = await repo.saveScenario(
+      null,
+      scenarioInputSchema.parse({
+        title: "Duo",
+        premise: "Two friends.",
+        status: "ready",
+        protagonist: { mode: "self", name: "Aoi" },
+        cast: [{ characterId: a }, { characterId: b }],
+      }),
+    );
+    const id = await engine.startStory(ctx, sc);
+    await engine.playTurn(ctx, id, { type: "free", text: "Thank you both for helping me.", expectedTurn: 1 });
+    const s = (await repo.getStory(id))!;
+    expect(s.session.stage?.characters).toHaveLength(2);
+    expect(s.npcRelationships).toEqual([expect.objectContaining({ fromId: a, toId: b, jealousy: 4 })]);
+    await repo.deleteStory(id);
   });
 
   it("lists the story and deletes it", async () => {

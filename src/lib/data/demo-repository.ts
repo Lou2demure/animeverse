@@ -138,7 +138,10 @@ export class DemoRepository implements DataRepository {
       Object.assign(doc, { version: 5, packs: [] });
     }
     // Stories saved before chapters existed are in chapter 1.
-    for (const st of (doc as DemoDocument).stories ?? []) st.chapters ??= [{ index: 1, title: "", summary: "", status: "active", startedTurn: 1 }];
+    for (const st of (doc as DemoDocument).stories ?? []) {
+      st.chapters ??= [{ index: 1, title: "", summary: "", status: "active", startedTurn: 1 }];
+      st.npcRelationships ??= [];
+    }
     doc.profile.settings = userSettingsSchema.parse(doc.profile.settings ?? {});
     return doc as DemoDocument;
   }
@@ -574,6 +577,7 @@ export class DemoRepository implements DataRepository {
         memories: [],
         events: [],
         chapters: [{ index: 1, title: "", summary: "", status: "active", startedTurn: 1 }],
+        npcRelationships: [],
       });
       return id;
     });

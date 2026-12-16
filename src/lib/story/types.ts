@@ -73,6 +73,8 @@ export type StoryMemory = {
 export type StoryEvent = { id: string; title: string; description: string; importance: Importance; turn: number; witnessIds: string[] };
 export type Consequence = { id: string; description: string; triggerCondition: string; earliestTurn: number; status: "pending" | "fired" | "expired" };
 export type RelationshipState = RelationshipValues & { characterId: string; label: string };
+/** How one cast member feels about another (directed). Only pairs that have changed are stored. */
+export type NpcRelationshipState = RelationshipValues & { fromId: string; toId: string; label: string };
 export type StoryChapter = { index: number; title: string; summary: string; status: "active" | "completed"; startedTurn: number };
 export type CharacterPlayState = { characterId: string; isPresent: boolean; mood: string; outfit: string | null };
 
@@ -105,6 +107,7 @@ export type StoryState = {
   events: StoryEvent[];
   /** Oldest first; the last one is the current chapter. */
   chapters: StoryChapter[];
+  npcRelationships: NpcRelationshipState[];
 };
 
 /** Everything a turn changes, already validated against the current state. */
@@ -119,6 +122,7 @@ export type TurnDelta = {
   presence: { characterId: string; isPresent: boolean }[];
   moods: { characterId: string; mood: string }[];
   relationshipChanges: { characterId: string; dimension: RelationshipDimension; amount: number; reason: string }[];
+  npcRelationshipChanges: { fromId: string; toId: string; dimension: RelationshipDimension; amount: number; reason: string }[];
   memories: Omit<StoryMemory, "id" | "turn">[];
   event: Omit<StoryEvent, "id" | "turn"> | null;
   flags: { key: string; value: string }[];
@@ -169,6 +173,10 @@ export function initialRelationship(characterId: string, type: RelationshipType)
   const preset = RELATIONSHIP_PRESETS[type] ?? RELATIONSHIP_PRESETS.strangers;
   const values = Object.fromEntries(RELATIONSHIP_DIMENSIONS.map((d) => [d, (preset[d] as number | undefined) ?? 0])) as RelationshipValues;
   return { characterId, label: preset.label, ...values };
+}
+
+export function emptyValues(): RelationshipValues {
+  return Object.fromEntries(RELATIONSHIP_DIMENSIONS.map((d) => [d, 0])) as RelationshipValues;
 }
 
 export function clampDimension(d: RelationshipDimension, v: number) {

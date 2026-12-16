@@ -2,7 +2,7 @@
 
 import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/panel";
-import { RELATIONSHIP_DIMENSIONS, UNSIGNED_DIMENSIONS, type RelationshipState } from "@/lib/story/types";
+import { RELATIONSHIP_DIMENSIONS, UNSIGNED_DIMENSIONS, type RelationshipValues } from "@/lib/story/types";
 import type { PlayView } from "@/lib/story/view";
 import { cn } from "@/lib/utils/cn";
 
@@ -31,7 +31,7 @@ export function BacklogModal({ open, onClose, view }: { open: boolean; onClose: 
 }
 
 /** A qualitative read of a relationship, for players who hide the numbers. */
-function feeling(r: RelationshipState): string {
+function feeling(r: RelationshipValues): string {
   if (r.hostility >= 50) return "Hostile";
   if (r.romance >= 50) return "Smitten";
   const warmth = r.friendship + r.affection + r.trust - r.hostility - r.jealousy / 2;
@@ -102,6 +102,30 @@ export function StoryNotesModal({
               );
             })}
           </ul>
+          {view.npcRelationships.length > 0 && (
+            <>
+              <h4 className="mb-2 mt-4 text-sm font-semibold text-ink">Between characters</h4>
+              <ul className="grid gap-2 sm:grid-cols-2" data-testid="npc-relationships">
+                {view.npcRelationships.map((r) => (
+                  <li key={`${r.fromId}>${r.toId}`} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-sm">
+                    <span className="min-w-0 truncate text-ink">
+                      {nameOf.get(r.fromId) ?? "Someone"} → {nameOf.get(r.toId) ?? "someone"}
+                      {r.label && <span className="text-ink-faint"> · {r.label}</span>}
+                    </span>
+                    {showValues ? (
+                      <span className="shrink-0 text-xs tabular-nums text-ink-muted">
+                        {RELATIONSHIP_DIMENSIONS.filter((d) => r[d] !== 0)
+                          .map((d) => `${d} ${r[d]}`)
+                          .join(", ")}
+                      </span>
+                    ) : (
+                      <Badge>{feeling(r)}</Badge>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           {!showValues && <p className="mt-2 text-xs text-ink-faint">Exact values are hidden. Turn on &ldquo;Show relationship overview&rdquo; in Settings to see them.</p>}
         </section>
 
