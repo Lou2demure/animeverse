@@ -58,3 +58,21 @@ export async function deleteStoryAction(storyId: string): Promise<ActionResult> 
   revalidatePath("/home");
   return { ok: true };
 }
+
+/** Branches the story at its current point and opens the copy. */
+export async function branchStoryAction(storyId: string): Promise<ActionResult> {
+  const session = await requireSession();
+  if (!id.safeParse(storyId).success) return { ok: false, error: "Invalid story." };
+  let newId: string;
+  try {
+    const story = await session.repo.getStory(storyId, { messageLimit: 1 });
+    if (!story) return { ok: false, error: "Story not found. It may have been deleted." };
+    const base = story.session.title.replace(/ \(branch, turn \d+\)$/, "");
+    newId = await session.repo.branchStory(storyId, `${base} (branch, turn ${story.session.turn})`);
+  } catch (err) {
+    return toActionError(err, "branchStory");
+  }
+  revalidatePath("/stories");
+  revalidatePath("/home");
+  redirect(`/play/${newId}`);
+}

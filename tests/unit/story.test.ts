@@ -318,6 +318,19 @@ describe("story engine with the demo storyteller", () => {
     await expect(engine.playTurn(ctx, storyId, { type: "continue", expectedTurn: 1 })).rejects.toBeInstanceOf(StoryConflictError);
   });
 
+  it("branches: the copy moves on, the original stays", async () => {
+    const original = (await repo.getStory(storyId))!;
+    const branchId = await repo.branchStory(storyId, "Seiran (branch)");
+    const branch = (await repo.getStory(branchId))!;
+    expect(branch.session).toMatchObject({ turn: original.session.turn, parentId: storyId, title: "Seiran (branch)" });
+    expect(branch.memories.map((m) => m.content)).toEqual(original.memories.map((m) => m.content));
+    expect(branch.memories[0].id).not.toBe(original.memories[0].id);
+    await engine.playTurn(ctx, branchId, { type: "choice", index: 0, expectedTurn: branch.session.turn });
+    expect((await repo.getStory(branchId))!.session.turn).toBe(original.session.turn + 1);
+    expect((await repo.getStory(storyId))!.session.turn).toBe(original.session.turn);
+    await repo.deleteStory(branchId);
+  });
+
   it("lists the story and deletes it", async () => {
     const list = await repo.listSessions();
     expect(list[0]).toMatchObject({ id: storyId, title: "Seiran" });

@@ -20,7 +20,7 @@ These came directly from the product owner. Every phase must keep them.
 | 1. Foundation | ✅ Done |
 | 2. Character and scenario creation, user-uploaded visual assets | ✅ Done (2026-12-16) |
 | 3. Playable vertical slice (start story, AI turns with visuals, choices + free text, save/resume, real memory and relationship writes) | ✅ Done (2026-12-16, branch `phase-3`) |
-| 4. Narrative intelligence (chapters, branching saves, richer consequences, multi-character scenes) | ⏭ Next (consequences and flags already work) |
+| 4. Narrative intelligence (chapters, branching saves, richer consequences, multi-character scenes) | 🟡 In progress on `phase-4`: chapters ✅, branching ✅; multi-character scenes and NPC↔NPC relationships next |
 | 5. Deep memory (embeddings retrieval, memory consolidation, beliefs vs truth, character knowledge) | Not started (ranking and summaries already work) |
 | 6. Visual asset packs and stage polish (transitions, sprite animation) | Asset packs ✅ (2026-12-16, branch `phase-4`); stage polish not started |
 | 7. Polish and deployment | Not started |
@@ -160,16 +160,21 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 - Play screen: "Chapter N · Turn T" in the header, a "Chapter N complete" card after the closing turn, chapter summaries in Story notes; the Stories list shows the current chapter.
 - The demo storyteller closes a chapter after 5 turns in it.
 
+### Phase 4 so far: branching
+
+- **Branch** on the play screen (with a confirmation) copies the story exactly as it is now, including dialogue, chapters, scenes, decisions, consequences, flags, character and relationship state with reasons, events and witnesses, and all memories, into a new story titled "… (branch, turn N)", then opens it. The copy links back with "Open the original"; both continue independently. This also works as a manual save before a big decision.
+- SQL: `branch_story(p_session, p_title)` (migration `20261216000008_story_branches.sql`) remaps chapter, scene, relationship and event ids; demo: `structuredClone` with fresh ids.
+
 ### Tests (all passing at handoff)
 
 - `npm run typecheck`, `npm run lint`: clean.
-- `npm test`: 59 Vitest unit tests, including 14 for the visual resolver and 13 for the story engine (memory ranking, turn validation and clamping, state application, no secrets in the play view, and a full demo playthrough: opening → cold choice → free text that triggers a recalled memory → consequence firing → stale-turn rejection).
-- `npm run test:db`: four suites on a real local Postgres 16 with a Supabase shim:
+- `npm test`: 63 Vitest unit tests (packs, chapters and branching included), including 14 for the visual resolver and 13 for the story engine (memory ranking, turn validation and clamping, state application, no secrets in the play view, and a full demo playthrough: opening → cold choice → free text that triggers a recalled memory → consequence firing → stale-turn rejection).
+- `npm run test:db`: five suites (`packs_test.sql` added; `story_test.sql` also covers chapters and branching) on a real local Postgres 16 with a Supabase shim:
   - `rls_test.sql`: cross-user isolation for every table and storage policies;
   - `authoring_test.sql`: save/duplicate functions for characters and scenarios;
   - `story_test.sql`: `start_story` and `apply_story_turn` (scene change on new location, clamped relationship steps with reasons, memory importance clamp, decision memory and keywords, flag upsert, witnesses, consequences scheduled and fired, stale turn rejected, another user can't read or write the story);
   - `visuals_test.sql`: locations, backgrounds, illustration triggers, stable location ids, duplicate remapping, delete behaviour, and that user B cannot attach user A's backgrounds, illustrations or locations.
-- `npm run test:e2e`: 13 Playwright tests, including the Phase 3 play loop (upload art → ready scenario → Start story → choice → free text → the character remembers → story notes → reload resumes → consequence fires → Continue from Home → delete), and a draft scenario explaining why it can't start. Earlier tests: (desktop; foundation also on mobile), including the full asset flow (upload art into slots, custom expression, backgrounds, illustrations, attach to a scenario, stage preview fallbacks, reload persistence, usage list, replace, delete with fallback, no broken images) and upload security (wrong type rejected, other users get 404 on your files, forged uploads rejected).
+- `npm run test:e2e`: 14 Playwright tests, including the play loop (upload art → ready scenario → Start story → choice → free text → the character remembers → story notes → reload resumes → skip/auto → consequence fires → chapter closes → branch, play the branch, back to the original → delete both) and asset packs (build, add to a scenario, add again is a no-op, edit, delete), and a draft scenario explaining why it can't start. Earlier tests: (desktop; foundation also on mobile), including the full asset flow (upload art into slots, custom expression, backgrounds, illustrations, attach to a scenario, stage preview fallbacks, reload persistence, usage list, replace, delete with fallback, no broken images) and upload security (wrong type rejected, other users get 404 on your files, forged uploads rejected).
 
 ### Known gaps and risks
 
@@ -185,7 +190,7 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 
 1. **Multi-character scenes:** let the storyteller bring characters in and out deliberately (presence is already stored); lead-character rotation is only in the demo storyteller.
 2. ~~Chapters~~: done (see "Phase 4 so far").
-3. **Save slots and branching:** `save_checkpoints` exists in the schema; add "Save to slot" and "Branch from here" (copy the session up to a turn, using `parent_session_id`).
+3. ~~Branching~~: done ("Branch" copies the story at its current point). Still open: branching from an *earlier* turn (needs per-turn snapshots, see `save_checkpoints`).
 4. **NPC↔NPC relationships** in play (the table supports directed pairs; the turn delta only changes protagonist relationships today).
 5. **Live Supabase verification** of `start_story` / `apply_story_turn` and `getStory` (embedded `event_knowledge`).
 6. Later (Phase 5): embedding-based memory retrieval, consolidation of old memories, NPCs acting on what they *believe* (`event_knowledge`).

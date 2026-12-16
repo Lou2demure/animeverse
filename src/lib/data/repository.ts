@@ -93,6 +93,8 @@ export interface DataRepository {
   /** Saves one validated turn atomically. Throws StoryConflictError if the story moved on. */
   applyTurn(id: string, expectedTurn: number, delta: TurnDelta): Promise<void>;
   deleteStory(id: string): Promise<void>;
+  /** Copies the story exactly as it is now into a new story (a branch). Returns the new id. */
+  branchStory(id: string, title: string): Promise<string>;
   counts(): Promise<LibraryCounts>;
 }
 

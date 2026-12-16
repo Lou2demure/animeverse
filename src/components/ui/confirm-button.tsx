@@ -18,6 +18,8 @@ export function ConfirmButton({
   icon,
   className,
   disabled,
+  confirmVariant = "danger",
+  ariaLabel,
 }: {
   children: React.ReactNode;
   title: string;
@@ -29,12 +31,14 @@ export function ConfirmButton({
   icon?: React.ReactNode;
   className?: string;
   disabled?: boolean;
+  confirmVariant?: "danger" | "primary";
+  ariaLabel?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   return (
     <>
-      <Button variant={variant} size={size} icon={icon} className={className} disabled={disabled || busy} onClick={() => ref.current?.showModal()}>
+      <Button variant={variant} size={size} icon={icon} className={className} disabled={disabled || busy} onClick={() => ref.current?.showModal()} aria-label={ariaLabel}>
         {children}
       </Button>
       <dialog
@@ -50,7 +54,7 @@ export function ConfirmButton({
               Cancel
             </Button>
             <Button
-              variant="danger"
+              variant={confirmVariant}
               size="sm"
               disabled={busy}
               onClick={async () => {

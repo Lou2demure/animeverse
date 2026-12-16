@@ -144,16 +144,30 @@ test.describe("Phase 3: a playable story (demo mode)", () => {
     await expect(page.getByTestId("chapters")).toContainText("first impressions");
     await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
 
-    // ---- Stories page lists it; Continue resumes; delete removes it ----
+    // ---- Branch: try another path; the original stays at turn 5 ----
+    await page.getByRole("button", { name: "Branch" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Branch" }).click();
+    await expect(page).not.toHaveURL(playUrl, { timeout: 15_000 });
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("(branch, turn 5)");
+    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "5");
+    await page.getByRole("button", { name: "Skip to choices" }).click();
+    await page.getByTestId("choice").first().click();
+    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "6", { timeout: 15_000 });
+    await page.getByRole("link", { name: "Open the original" }).click();
+    await expect(page).toHaveURL(playUrl);
+    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "5");
+
+    // ---- Stories page lists both; Continue resumes; delete removes them ----
     await page.goto("/home");
     await page.getByRole("link", { name: "Continue", exact: true }).click();
-    await expect(page).toHaveURL(playUrl);
+    await expect(page).toHaveURL(/\/play\//);
     await page.goto("/stories");
-    const card = page.getByTestId("story-card").filter({ hasText: "Seiran Mornings" });
-    await expect(card).toBeVisible();
-    await card.getByRole("button", { name: "Delete" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
-    await expect(page.getByTestId("story-card")).toHaveCount(0);
+    await expect(page.getByTestId("story-card")).toHaveCount(2);
+    for (const remaining of [1, 0]) {
+      await page.getByTestId("story-card").first().getByRole("button", { name: "Delete" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+      await expect(page.getByTestId("story-card")).toHaveCount(remaining);
+    }
     await page.goto(playUrl);
     await expect(page.getByText("This path leads nowhere")).toBeVisible();
 

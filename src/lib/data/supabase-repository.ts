@@ -723,7 +723,7 @@ export class SupabaseRepository implements DataRepository {
   async getStory(id: string, { messageLimit = 80 } = {}): Promise<StoryState | null> {
     const { data: s, error } = await this.db
       .from("story_sessions")
-      .select("id, scenario_id, title, status, turn, current_location_id, running_summary, stage, shown_illustration_ids, pending_choices, scenario_snapshot, created_at, last_played_at")
+      .select("id, scenario_id, title, status, turn, current_location_id, running_summary, stage, shown_illustration_ids, pending_choices, scenario_snapshot, created_at, last_played_at, parent_session_id")
       .eq("id", id)
       .eq("owner_id", this.userId)
       .maybeSingle();
@@ -756,6 +756,7 @@ export class SupabaseRepository implements DataRepository {
         pendingChoices: Array.isArray(s.pending_choices) ? s.pending_choices : [],
         createdAt: s.created_at,
         lastPlayedAt: s.last_played_at,
+        parentId: s.parent_session_id,
       },
       snapshot,
       chapters: (chaps.data ?? []).map((c) => ({ index: c.index, title: c.title, summary: c.summary, status: c.status, startedTurn: c.started_turn })),
@@ -841,6 +842,12 @@ export class SupabaseRepository implements DataRepository {
     });
     if (error?.code === "40001") throw new StoryConflictError();
     if (error) fail("Story", error);
+  }
+
+  async branchStory(id: string, title: string) {
+    const { data, error } = await this.db.rpc("branch_story", { p_session: id, p_title: title });
+    if (error) fail("Story", error);
+    return data as string;
   }
 
   async deleteStory(id: string) {

@@ -89,6 +89,8 @@ export type StorySessionInfo = {
   pendingChoices: string[];
   createdAt: string;
   lastPlayedAt: string;
+  /** The story this one was branched from, if any. */
+  parentId?: string | null;
 };
 
 export type StoryState = {

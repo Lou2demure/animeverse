@@ -600,6 +600,22 @@ export class DemoRepository implements DataRepository {
     });
   }
 
+  async branchStory(id: string, title: string) {
+    return this.mutate((d) => {
+      const src = d.stories.find((x) => x.session.id === id);
+      if (!src) throw new NotFoundError("Story");
+      const copy = structuredClone(src);
+      const newId = crypto.randomUUID();
+      const t = now();
+      copy.session = { ...copy.session, id: newId, title: title.trim().slice(0, 200) || src.session.title, createdAt: t, lastPlayedAt: t, parentId: id };
+      for (const m of copy.memories) m.id = crypto.randomUUID();
+      for (const e of copy.events) e.id = crypto.randomUUID();
+      for (const c of copy.consequences) c.id = crypto.randomUUID();
+      d.stories.push(copy);
+      return newId;
+    });
+  }
+
   async deleteStory(id: string) {
     await this.mutate((d) => {
       const before = d.stories.length;

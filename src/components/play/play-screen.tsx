@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BookOpen, Check, FastForward, History, Loader2, Play, RotateCcw, Send } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, FastForward, GitBranch, History, Loader2, Play, RotateCcw, Send } from "lucide-react";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 import { DialogueBox } from "@/components/scene/dialogue-box";
 import { VisualStage } from "@/components/scene/visual-stage";
 import { Button } from "@/components/ui/button";
 import type { UserSettings } from "@/lib/data/types";
-import { playTurnAction } from "@/lib/story/actions";
+import { branchStoryAction, playTurnAction } from "@/lib/story/actions";
 import type { StoryMessage } from "@/lib/story/types";
 import type { PlayView } from "@/lib/story/view";
 import { cn } from "@/lib/utils/cn";
@@ -145,6 +146,11 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
           <p className="text-xs text-ink-faint" data-testid="play-status">
             {chapter && `Chapter ${chapter.index} · `}Turn {turn}
             {location && ` · ${location.name}`}
+            {view.session.parentId && (
+              <Link href={`/play/${view.session.parentId}`} className="ml-2 text-accent hover:underline">
+                Open the original
+              </Link>
+            )}
             {savedTurn === turn && (
               <span className="ml-2 inline-flex items-center gap-1 text-success">
                 <Check className="h-3 w-3" /> Saved
@@ -165,6 +171,22 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
         <Button variant="secondary" size="sm" icon={<FastForward className="h-4 w-4" />} onClick={skip} disabled={atEnd} aria-label="Skip to choices">
           <span className="hidden sm:inline">Skip</span>
         </Button>
+        <ConfirmButton
+          variant="secondary"
+          icon={<GitBranch className="h-4 w-4" />}
+          title="Branch this story?"
+          body="This saves a copy of the story exactly as it is now, with every memory, relationship and choice, and continues in the copy. The original stays at this point, so you can come back and choose differently."
+          confirmLabel="Branch"
+          confirmVariant="primary"
+          ariaLabel="Branch"
+          disabled={pending || turn === 0}
+          onConfirm={async () => {
+            const res = await branchStoryAction(view.session.id);
+            if (res && !res.ok) setError({ message: res.error, retry: null, conflict: false });
+          }}
+        >
+          <span className="hidden sm:inline">Branch</span>
+        </ConfirmButton>
         <Button variant="secondary" size="sm" icon={<History className="h-4 w-4" />} onClick={() => setPanel("backlog")} aria-label="Backlog">
           <span className="hidden sm:inline">Backlog</span>
         </Button>
