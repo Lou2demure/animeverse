@@ -1,4 +1,11 @@
 import { z } from "zod";
+import {
+  illustrationLinkSchema,
+  scenarioLocationSchema,
+  type CharacterImage,
+} from "./asset-schemas";
+
+export * from "./asset-schemas";
 
 /**
  * Domain schemas for authoring (Phase 2). The same schemas validate form
@@ -113,38 +120,9 @@ export const characterInputSchema = z.object({
 });
 export type CharacterInput = z.infer<typeof characterInputSchema>;
 export type Personality = z.infer<typeof personalitySchema>;
-export type Background = z.infer<typeof backgroundSchema>;
+export type CharacterBackground = z.infer<typeof backgroundSchema>;
 export type Behavior = z.infer<typeof behaviorSchema>;
 export type VisualTraits = z.infer<typeof visualTraitsSchema>;
-
-export const IMAGE_CATEGORIES = [
-  { value: "main", label: "Main appearance" },
-  { value: "outfit", label: "Alternative outfit" },
-  { value: "expression", label: "Expression" },
-  { value: "pose", label: "Pose" },
-  { value: "reference_sheet", label: "Reference sheet" },
-  { value: "other", label: "Other reference" },
-] as const;
-export type ImageCategory = (typeof IMAGE_CATEGORIES)[number]["value"];
-export const imageCategorySchema = z.enum(
-  IMAGE_CATEGORIES.map((c) => c.value) as [ImageCategory, ...ImageCategory[]],
-);
-
-export const imageMetaSchema = z.object({
-  category: imageCategorySchema.default("main"),
-  label: text(80),
-  description: text(1000),
-  extractedDescription: optText(2000),
-});
-export type ImageMeta = z.infer<typeof imageMetaSchema>;
-
-export type CharacterImage = ImageMeta & {
-  id: string;
-  storagePath: string;
-  isPrimary: boolean;
-  sortOrder: number;
-  createdAt: string;
-};
 
 export type Character = CharacterInput & {
   id: string;
@@ -152,10 +130,6 @@ export type Character = CharacterInput & {
   createdAt: string;
   updatedAt: string;
 };
-
-export const MAX_IMAGES_PER_CHARACTER = 12;
-export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-export const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
 
 // ---------------------------------------------------------------------------
 // Protagonists
@@ -253,6 +227,8 @@ export const scenarioInputSchema = z
     cast: z.array(castMemberSchema).max(12).default([]),
     npcRelationships: z.array(npcRelationshipSchema).max(60).default([]),
     worldFacts: z.array(worldFactSchema).max(50).default([]),
+    locations: z.array(scenarioLocationSchema).max(30).default([]),
+    illustrationLinks: z.array(illustrationLinkSchema).max(40).default([]),
   })
   .superRefine((s, ctx) => {
     const ids = s.cast.map((c) => c.characterId);
@@ -262,6 +238,23 @@ export const scenarioInputSchema = z
     for (const r of s.npcRelationships) {
       if (!ids.includes(r.fromCharacterId) || !ids.includes(r.toCharacterId)) {
         ctx.addIssue({ code: "custom", message: "Relationships can only link characters in the cast", path: ["npcRelationships"] });
+        break;
+      }
+    }
+    const locIds = s.locations.map((l) => l.id);
+    if (new Set(locIds).size !== locIds.length) {
+      ctx.addIssue({ code: "custom", message: "Two locations share an id", path: ["locations"] });
+    }
+    if (s.locations.filter((l) => l.isDefault).length > 1) {
+      ctx.addIssue({ code: "custom", message: "Only one location can be the default", path: ["locations"] });
+    }
+    for (const link of s.illustrationLinks) {
+      if (link.locationId && !locIds.includes(link.locationId)) {
+        ctx.addIssue({ code: "custom", message: "An illustration points at a location that no longer exists", path: ["illustrationLinks"] });
+        break;
+      }
+      if (link.characterIds.some((id) => !ids.includes(id))) {
+        ctx.addIssue({ code: "custom", message: "Illustration triggers can only name characters in the cast", path: ["illustrationLinks"] });
         break;
       }
     }

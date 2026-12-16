@@ -20,7 +20,6 @@ const schema = z.object({
   AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(30),
 
   /** "mock" for now; real adapters register here in Phase 6. */
-  IMAGE_PROVIDER: z.string().min(1).default("mock"),
 
   /** Force demo mode even when Supabase is configured. */
   DEMO_MODE: z.enum(["true", "false"]).optional(),
@@ -86,6 +85,5 @@ export function runtimeModeSummary() {
     auth: isDemoMode(e) ? "demo" : "supabase",
     aiProvider: resolvedAIProvider(e),
     aiModel: resolvedAIProvider(e) === "mock" ? "mock-narrator" : e.AI_MODEL,
-    imageProvider: e.IMAGE_PROVIDER,
   } as const;
 }

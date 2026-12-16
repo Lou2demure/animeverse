@@ -1,5 +1,7 @@
 "use client";
 
+import { AssetImage } from "@/components/ui/asset-image";
+import { assetUrl } from "@/lib/visuals/urls";
 import { Plus, Trash2, UserRound, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
@@ -433,8 +435,7 @@ export function CastSection({ value, set, errors, options }: SectionProps & { op
 function Avatar({ option, size = "sm" }: { option: CastOption; size?: "sm" | "lg" }) {
   const cls = size === "lg" ? "h-12 w-12 text-lg" : "h-7 w-7 text-xs";
   return option.primaryImagePath ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={`/api/files/character-images/${option.primaryImagePath}`} alt="" className={cn("shrink-0 rounded-full object-cover", cls)} />
+    <AssetImage src={assetUrl("character-images", option.primaryImagePath)} alt="" className={cn("shrink-0 rounded-full", cls)} />
   ) : (
     <span className={cn("grid shrink-0 place-items-center rounded-full bg-gradient-to-br from-violet to-accent font-display text-white", cls)}>{option.name.slice(0, 1)}</span>
   );

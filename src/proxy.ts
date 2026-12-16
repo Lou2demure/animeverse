@@ -15,7 +15,7 @@ const PROTECTED_PREFIXES = [
   "/api/ai",
   "/api/files",
   "/api/me",
-  "/api/characters",
+  "/api/assets",
   "/api/scenarios",
 ];
 

@@ -1,4 +1,15 @@
-import type { Character, CharacterImage, CharacterInput, ImageMeta, Scenario, ScenarioInput } from "./schemas";
+import type {
+  Character,
+  CharacterImage,
+  CharacterInput,
+  ImageMeta,
+  LibraryAsset,
+  LibraryKind,
+  LibraryMeta,
+  Scenario,
+  ScenarioInput,
+  StoredImageFile,
+} from "./schemas";
 import type {
   CharacterSummary,
   LibraryCounts,
@@ -33,11 +44,28 @@ export interface DataRepository {
   duplicateCharacter(id: string): Promise<string>;
   deleteCharacter(id: string): Promise<void>;
 
-  // character reference images (metadata only)
-  addCharacterImage(characterId: string, storagePath: string, meta: ImageMeta): Promise<CharacterImage>;
+  // character images (metadata only; bytes live in storage)
+  /** Every character's images, keyed by character id (asset manager). */
+  listAllCharacterImages(): Promise<Record<string, CharacterImage[]>>;
+  addCharacterImage(characterId: string, file: StoredImageFile, meta: ImageMeta): Promise<CharacterImage>;
   updateCharacterImage(characterId: string, imageId: string, meta: Partial<ImageMeta>): Promise<void>;
+  /** Points the image at a new file. Returns the previous file so it can be removed. */
+  replaceCharacterImageFile(characterId: string, imageId: string, file: StoredImageFile): Promise<StoredImageFile>;
+  moveCharacterImage(characterId: string, imageId: string, toCharacterId: string): Promise<void>;
   setPrimaryImage(characterId: string, imageId: string): Promise<void>;
   deleteCharacterImage(characterId: string, imageId: string): Promise<void>;
+
+  // background and illustration libraries
+  listLibraryAssets<K extends LibraryKind>(kind: K): Promise<LibraryAsset<K>[]>;
+  getLibraryAsset<K extends LibraryKind>(kind: K, id: string): Promise<LibraryAsset<K> | null>;
+  addLibraryAsset<K extends LibraryKind>(kind: K, file: StoredImageFile, meta: LibraryMeta<K>): Promise<LibraryAsset<K>>;
+  updateLibraryAsset<K extends LibraryKind>(kind: K, id: string, meta: Partial<LibraryMeta<K>>): Promise<void>;
+  replaceLibraryAssetFile(kind: LibraryKind, id: string, file: StoredImageFile): Promise<StoredImageFile>;
+  /** Also clears location backgrounds / removes illustration triggers that used it. */
+  deleteLibraryAsset(kind: LibraryKind, id: string): Promise<void>;
+  /** Where each background and illustration is used, across the user's scenarios. */
+  listAssetUsage(): Promise<AssetUsage>;
+  setLocationBackground(scenarioId: string, locationId: string, backgroundId: string | null): Promise<void>;
 
   // scenarios
   listScenarios(opts?: { limit?: number }): Promise<ScenarioSummary[]>;
@@ -58,3 +86,8 @@ export class NotFoundError extends Error {
     this.name = "NotFoundError";
   }
 }
+
+export type AssetUsage = {
+  locations: { scenarioId: string; scenarioTitle: string; locationId: string; locationName: string; backgroundId: string | null }[];
+  illustrations: { scenarioId: string; scenarioTitle: string; illustrationId: string; trigger: string }[];
+};

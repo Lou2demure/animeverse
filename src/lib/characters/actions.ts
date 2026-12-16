@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
 import { characterInputSchema, imageMetaSchema, type VisualTraits } from "@/lib/data/schemas";
 import * as svc from "@/lib/services/characters";
+import { moveCharacterImage } from "@/lib/services/assets";
 import { fieldErrors, toActionError, type ActionResult } from "@/lib/utils/action-result";
 
 const id = z.uuid();
@@ -13,6 +14,7 @@ const id = z.uuid();
 function revalidateCharacter(characterId?: string) {
   revalidatePath("/characters");
   revalidatePath("/home");
+  revalidatePath("/assets");
   if (characterId) revalidatePath(`/characters/${characterId}`);
 }
 
@@ -69,6 +71,19 @@ export async function updateImageMetaAction(characterId: string, imageId: string
     return { ok: true };
   } catch (err) {
     return toActionError(err, "updateImageMeta");
+  }
+}
+
+export async function moveImageAction(characterId: string, imageId: string, toCharacterId: string): Promise<ActionResult> {
+  const session = await requireSession();
+  if (![characterId, imageId, toCharacterId].every((v) => id.safeParse(v).success)) return { ok: false, error: "Invalid image." };
+  try {
+    await moveCharacterImage(session, characterId, imageId, toCharacterId);
+    revalidateCharacter(characterId);
+    revalidateCharacter(toCharacterId);
+    return { ok: true };
+  } catch (err) {
+    return toActionError(err, "moveImage");
   }
 }
 

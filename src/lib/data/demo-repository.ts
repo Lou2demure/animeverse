@@ -2,17 +2,24 @@ import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { env } from "@/lib/config/env";
-import { NotFoundError, type DataRepository } from "./repository";
+import { NotFoundError, type AssetUsage, type DataRepository } from "./repository";
 import {
   characterInputSchema,
   imageMetaSchema,
+  libraryMetaSchema,
   scenarioInputSchema,
+  type Background,
   type Character,
   type CharacterImage,
   type CharacterInput,
+  type Illustration,
   type ImageMeta,
+  type LibraryAsset,
+  type LibraryKind,
+  type LibraryMeta,
   type Scenario,
   type ScenarioInput,
+  type StoredImageFile,
 } from "./schemas";
 import {
   defaultSettings,
@@ -30,10 +37,12 @@ import {
  * server instances, and on serverless hosts the data lives in /tmp.
  */
 export type DemoDocument = {
-  version: 2;
+  version: 3;
   profile: Profile;
   characters: Character[];
   scenarios: Scenario[];
+  backgrounds: Background[];
+  illustrations: Illustration[];
   sessions: StorySessionSummary[];
 };
 
@@ -73,7 +82,7 @@ export class DemoRepository implements DataRepository {
 
   private fresh(): DemoDocument {
     return {
-      version: 2,
+      version: 3,
       profile: {
         id: this.userId,
         displayName: this.initialName,
@@ -83,6 +92,8 @@ export class DemoRepository implements DataRepository {
       },
       characters: [],
       scenarios: [],
+      backgrounds: [],
+      illustrations: [],
       sessions: [],
     };
   }
@@ -95,10 +106,18 @@ export class DemoRepository implements DataRepository {
       if ((err as NodeJS.ErrnoException).code === "ENOENT") return this.fresh();
       throw err;
     }
-    const doc = JSON.parse(raw) as DemoDocument | (Omit<DemoDocument, "version"> & { version: 1 });
+    const doc = JSON.parse(raw) as Omit<DemoDocument, "version"> & { version: 1 | 2 | 3 };
     if (doc.version === 1) {
       // v1 had summaries only and no way to create content yet.
       Object.assign(doc, { version: 2, characters: [], scenarios: [] });
+    }
+    if (doc.version === 2) {
+      // v3 adds the asset libraries, richer image metadata and scenario visuals.
+      for (const c of doc.characters) {
+        c.images = c.images.map((i) => ({ ...emptyFile(i.storagePath), ...imageMetaSchema.parse(i), ...i }));
+      }
+      for (const s of doc.scenarios) Object.assign(s, { locations: s.locations ?? [], illustrationLinks: s.illustrationLinks ?? [] });
+      Object.assign(doc, { version: 3, backgrounds: [], illustrations: [] });
     }
     doc.profile.settings = userSettingsSchema.parse(doc.profile.settings ?? {});
     return doc as DemoDocument;
@@ -145,7 +164,7 @@ export class DemoRepository implements DataRepository {
         tags: c.tags,
         folder: c.folder,
         imageCount: c.images.length,
-        primaryImagePath: c.images.find((i) => i.isPrimary)?.storagePath ?? null,
+        primaryImagePath: thumbOf(c.images.find((i) => i.isPrimary)),
         updatedAt: c.updatedAt,
       }));
   }
@@ -193,8 +212,10 @@ export class DemoRepository implements DataRepository {
       d.characters = d.characters.filter((c) => c.id !== id);
       if (d.characters.length === before) throw new NotFoundError("Character");
       // Same as ON DELETE CASCADE on scenario_characters / relationships.
+      for (const ill of d.illustrations) ill.characterIds = ill.characterIds.filter((c) => c !== id);
       for (const s of d.scenarios) {
         s.cast = s.cast.filter((m) => m.characterId !== id);
+        for (const l of s.illustrationLinks) l.characterIds = l.characterIds.filter((c) => c !== id);
         s.npcRelationships = s.npcRelationships.filter((r) => r.fromCharacterId !== id && r.toCharacterId !== id);
       }
     });
@@ -206,14 +227,19 @@ export class DemoRepository implements DataRepository {
     return c;
   }
 
-  async addCharacterImage(characterId: string, storagePath: string, meta: ImageMeta) {
+  async listAllCharacterImages() {
+    const d = await this.read();
+    return Object.fromEntries(d.characters.map((c) => [c.id, c.images]));
+  }
+
+  async addCharacterImage(characterId: string, file: StoredImageFile, meta: ImageMeta) {
     const m = imageMetaSchema.parse(meta);
     return this.mutate((d) => {
       const c = this.charOrThrow(d, characterId);
       const img: CharacterImage = {
         ...m,
+        ...file,
         id: crypto.randomUUID(),
-        storagePath,
         isPrimary: c.images.length === 0,
         sortOrder: c.images.length,
         createdAt: now(),
@@ -230,6 +256,31 @@ export class DemoRepository implements DataRepository {
       const img = this.charOrThrow(d, characterId).images.find((i) => i.id === imageId);
       if (!img) throw new NotFoundError("Image");
       Object.assign(img, Object.fromEntries(Object.entries(m).filter(([, v]) => v !== undefined)));
+    });
+  }
+
+  async replaceCharacterImageFile(characterId: string, imageId: string, file: StoredImageFile) {
+    return this.mutate((d) => {
+      const c = this.charOrThrow(d, characterId);
+      const img = c.images.find((i) => i.id === imageId);
+      if (!img) throw new NotFoundError("Image");
+      const previous = pickFile(img);
+      Object.assign(img, file);
+      c.updatedAt = now();
+      return previous;
+    });
+  }
+
+  async moveCharacterImage(characterId: string, imageId: string, toCharacterId: string) {
+    await this.mutate((d) => {
+      const from = this.charOrThrow(d, characterId);
+      const to = this.charOrThrow(d, toCharacterId);
+      const img = from.images.find((i) => i.id === imageId);
+      if (!img) throw new NotFoundError("Image");
+      from.images = from.images.filter((i) => i.id !== imageId);
+      if (img.isPrimary && from.images[0]) from.images[0].isPrimary = true;
+      to.images.push({ ...img, isPrimary: to.images.length === 0, sortOrder: to.images.length });
+      from.updatedAt = to.updatedAt = now();
     });
   }
 
@@ -253,6 +304,95 @@ export class DemoRepository implements DataRepository {
     });
   }
 
+  // ---- background & illustration libraries ---------------------------------
+  private lib(d: DemoDocument, kind: LibraryKind): (Background | Illustration)[] {
+    return kind === "background" ? d.backgrounds : d.illustrations;
+  }
+
+  async listLibraryAssets<K extends LibraryKind>(kind: K) {
+    const d = await this.read();
+    return [...this.lib(d, kind)].sort(byUpdatedDesc) as LibraryAsset<K>[];
+  }
+
+  async getLibraryAsset<K extends LibraryKind>(kind: K, id: string) {
+    const d = await this.read();
+    return (this.lib(d, kind).find((a) => a.id === id) ?? null) as LibraryAsset<K> | null;
+  }
+
+  async addLibraryAsset<K extends LibraryKind>(kind: K, file: StoredImageFile, meta: LibraryMeta<K>) {
+    const m = libraryMetaSchema[kind].parse(meta);
+    return this.mutate((d) => {
+      if (kind === "illustration") this.assertCharacters(d, (m as LibraryMeta<"illustration">).characterIds);
+      const asset = { ...m, ...file, id: crypto.randomUUID(), createdAt: now(), updatedAt: now() };
+      (this.lib(d, kind) as unknown[]).push(asset);
+      return asset as unknown as LibraryAsset<K>;
+    });
+  }
+
+  async updateLibraryAsset<K extends LibraryKind>(kind: K, id: string, meta: Partial<LibraryMeta<K>>) {
+    const m = (libraryMetaSchema[kind] as typeof libraryMetaSchema.background).partial().parse(meta) as Record<string, unknown>;
+    await this.mutate((d) => {
+      const asset = this.lib(d, kind).find((a) => a.id === id);
+      if (!asset) throw new NotFoundError(kind === "background" ? "Background" : "Illustration");
+      if (kind === "illustration" && Array.isArray(m.characterIds)) this.assertCharacters(d, m.characterIds as string[]);
+      Object.assign(asset, Object.fromEntries(Object.entries(m).filter(([, v]) => v !== undefined)), { updatedAt: now() });
+    });
+  }
+
+  async replaceLibraryAssetFile(kind: LibraryKind, id: string, file: StoredImageFile) {
+    return this.mutate((d) => {
+      const asset = this.lib(d, kind).find((a) => a.id === id);
+      if (!asset) throw new NotFoundError(kind === "background" ? "Background" : "Illustration");
+      const previous = pickFile(asset);
+      Object.assign(asset, file, { updatedAt: now() });
+      return previous;
+    });
+  }
+
+  async deleteLibraryAsset(kind: LibraryKind, id: string) {
+    await this.mutate((d) => {
+      const list = this.lib(d, kind);
+      if (!list.some((a) => a.id === id)) throw new NotFoundError(kind === "background" ? "Background" : "Illustration");
+      if (kind === "background") {
+        d.backgrounds = d.backgrounds.filter((a) => a.id !== id);
+        // ON DELETE SET NULL
+        for (const s of d.scenarios) for (const l of s.locations) if (l.backgroundId === id) l.backgroundId = null;
+      } else {
+        d.illustrations = d.illustrations.filter((a) => a.id !== id);
+        // ON DELETE CASCADE
+        for (const s of d.scenarios) s.illustrationLinks = s.illustrationLinks.filter((l) => l.illustrationId !== id);
+      }
+    });
+  }
+
+  async listAssetUsage(): Promise<AssetUsage> {
+    const d = await this.read();
+    return {
+      locations: d.scenarios.flatMap((s) =>
+        s.locations.map((l) => ({ scenarioId: s.id, scenarioTitle: s.title, locationId: l.id, locationName: l.name, backgroundId: l.backgroundId })),
+      ),
+      illustrations: d.scenarios.flatMap((s) =>
+        s.illustrationLinks.map((l) => ({ scenarioId: s.id, scenarioTitle: s.title, illustrationId: l.illustrationId, trigger: l.trigger })),
+      ),
+    };
+  }
+
+  async setLocationBackground(scenarioId: string, locationId: string, backgroundId: string | null) {
+    await this.mutate((d) => {
+      const s = d.scenarios.find((x) => x.id === scenarioId);
+      const loc = s?.locations.find((l) => l.id === locationId);
+      if (!s || !loc) throw new NotFoundError("Location");
+      if (backgroundId && !d.backgrounds.some((b) => b.id === backgroundId)) throw new NotFoundError("Background");
+      loc.backgroundId = backgroundId;
+      s.updatedAt = now();
+    });
+  }
+
+  private assertCharacters(d: DemoDocument, ids: string[]) {
+    const known = new Set(d.characters.map((c) => c.id));
+    if (ids.some((id) => !known.has(id))) throw new NotFoundError("Character");
+  }
+
   // ---- scenarios -----------------------------------------------------------
   async listScenarios({ limit = 50 } = {}): Promise<ScenarioSummary[]> {
     const doc = await this.read();
@@ -274,6 +414,11 @@ export class DemoRepository implements DataRepository {
     return this.mutate((d) => {
       const known = new Set(d.characters.map((c) => c.id));
       if (data.cast.some((m) => !known.has(m.characterId))) throw new NotFoundError("Cast character");
+      // Same guarantees as the composite foreign keys in Postgres.
+      const bgs = new Set(d.backgrounds.map((b) => b.id));
+      if (data.locations.some((l) => l.backgroundId && !bgs.has(l.backgroundId))) throw new NotFoundError("Background");
+      const ills = new Set(d.illustrations.map((i) => i.id));
+      if (data.illustrationLinks.some((l) => !ills.has(l.illustrationId))) throw new NotFoundError("Illustration");
       if (!id) {
         const s: Scenario = {
           ...data,
@@ -306,6 +451,10 @@ export class DemoRepository implements DataRepository {
         createdAt: now(),
         updatedAt: now(),
       };
+      // Location ids are global (primary keys in Postgres), so copies get new ones.
+      const remap = new Map(copy.locations.map((l) => [l.id, crypto.randomUUID()]));
+      copy.locations = copy.locations.map((l) => ({ ...l, id: remap.get(l.id)! }));
+      copy.illustrationLinks = copy.illustrationLinks.map((l) => ({ ...l, locationId: l.locationId ? (remap.get(l.locationId) ?? null) : null }));
       d.scenarios.push(copy);
       return copy.id;
     });
@@ -333,6 +482,26 @@ export class DemoRepository implements DataRepository {
       stories: doc.sessions.length,
     };
   }
+}
+
+function thumbOf(img: StoredImageFile | undefined) {
+  return img ? (img.thumbnailPath ?? img.storagePath) : null;
+}
+
+function emptyFile(storagePath: string): StoredImageFile {
+  return { storagePath, thumbnailPath: null, width: null, height: null, contentType: null, byteSize: null, hasAlpha: false };
+}
+
+function pickFile(f: StoredImageFile): StoredImageFile {
+  return {
+    storagePath: f.storagePath,
+    thumbnailPath: f.thumbnailPath,
+    width: f.width,
+    height: f.height,
+    contentType: f.contentType,
+    byteSize: f.byteSize,
+    hasAlpha: f.hasAlpha,
+  };
 }
 
 function toScenarioSummary(s: Scenario): ScenarioSummary {

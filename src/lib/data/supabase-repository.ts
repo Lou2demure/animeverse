@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { NotFoundError, type DataRepository } from "./repository";
+import { NotFoundError, type AssetUsage, type DataRepository } from "./repository";
 import {
   backgroundSchema,
   behaviorSchema,
@@ -10,12 +10,19 @@ import {
   personalitySchema,
   scenarioInputSchema,
   visualTraitsSchema,
+  type Background,
   type Character,
   type CharacterImage,
+  type Illustration,
   type CharacterInput,
   type ImageMeta,
+  type LibraryAsset,
+  type LibraryKind,
+  type LibraryMeta,
+  libraryMetaSchema,
   type Scenario,
   type ScenarioInput,
+  type StoredImageFile,
 } from "./schemas";
 import {
   parseSettings,
@@ -56,13 +63,58 @@ function lenient<T>(schema: { safeParse(v: unknown): { success: boolean; data?: 
   return r.success ? (r.data as T) : schema.parse({});
 }
 
-type ImageRow = {
-  id: string;
+const FILE_COLS = "storage_path, thumbnail_path, width, height, content_type, byte_size, has_alpha";
+const IMAGE_COLS = `id, category, label, description, extracted_description, expression, pose, outfit, tags, is_primary, sort_order, created_at, ${FILE_COLS}`;
+const LIBRARY_COLS = {
+  background: `id, name, description, category, time_of_day, tags, created_at, updated_at, ${FILE_COLS}`,
+  illustration: `id, name, description, tags, character_ids, created_at, updated_at, ${FILE_COLS}`,
+} as const;
+const LIBRARY_TABLE = { background: "backgrounds", illustration: "illustrations" } as const;
+
+type FileRow = {
   storage_path: string;
+  thumbnail_path: string | null;
+  width: number | null;
+  height: number | null;
+  content_type: string | null;
+  byte_size: number | null;
+  has_alpha: boolean | null;
+};
+
+function toFile(r: FileRow): StoredImageFile {
+  return {
+    storagePath: r.storage_path,
+    thumbnailPath: r.thumbnail_path,
+    width: r.width,
+    height: r.height,
+    contentType: r.content_type,
+    byteSize: r.byte_size,
+    hasAlpha: !!r.has_alpha,
+  };
+}
+
+function fileRow(f: StoredImageFile): FileRow {
+  return {
+    storage_path: f.storagePath,
+    thumbnail_path: f.thumbnailPath,
+    width: f.width,
+    height: f.height,
+    content_type: f.contentType,
+    byte_size: f.byteSize,
+    has_alpha: f.hasAlpha,
+  };
+}
+
+type ImageRow = FileRow & {
+  id: string;
   category: CharacterImage["category"];
   label: string;
   description: string;
   extracted_description: string | null;
+  expression: string | null;
+  pose: string | null;
+  outfit: string | null;
+  tags: string[] | null;
   is_primary: boolean;
   sort_order: number;
   created_at: string;
@@ -71,28 +123,42 @@ type ImageRow = {
 function toImage(r: ImageRow): CharacterImage {
   return {
     id: r.id,
-    storagePath: r.storage_path,
+    ...toFile(r),
     category: r.category,
     label: r.label,
     description: r.description,
     extractedDescription: r.extracted_description,
+    expression: r.expression,
+    pose: r.pose,
+    outfit: r.outfit,
+    tags: r.tags ?? [],
     isPrimary: r.is_primary,
     sortOrder: r.sort_order,
     createdAt: r.created_at,
   };
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function toLibraryAsset(kind: LibraryKind, r: any): Background | Illustration {
+  const base = { id: r.id, ...toFile(r), name: r.name, description: r.description, tags: r.tags ?? [], createdAt: r.created_at, updatedAt: r.updated_at };
+  return kind === "background"
+    ? { ...base, category: r.category, timeOfDay: r.time_of_day }
+    : { ...base, characterIds: r.character_ids ?? [] };
+}
+
 const CHARACTER_SELECT =
   "id, name, age, gender, species, occupation, appearance, identifying_details, tagline, folder, tags, created_at, updated_at, " +
   "character_profiles(personality, background, behavior, default_relationship, extracted_visual_traits), " +
-  "character_images(id, storage_path, category, label, description, extracted_description, is_primary, sort_order, created_at)";
+  `character_images(${IMAGE_COLS})`;
 
 const SCENARIO_SELECT =
   "id, title, description, setting, world_building, premise, opening_situation, initial_conflict, tone, pacing, genres, custom_genres, builder_mode, status, protagonist_id, created_at, updated_at, " +
   "protagonists(mode, name, age, pronouns, appearance, personality, backstory, skills, abilities, details), " +
   "scenario_characters(character_id, role, relationship_to_protagonist, relationship_notes, present_at_start, sort_order), " +
   "scenario_character_relationships(from_character_id, to_character_id, label, description), " +
-  "world_facts(category, title, content, is_active)";
+  "world_facts(category, title, content, is_active), " +
+  "scenario_locations(id, name, description, background_id, is_default, sort_order), " +
+  "scenario_illustrations(illustration_id, trigger, condition, character_ids, chapter, location_id, play_once, sort_order)";
 
 /** All queries run with the user's JWT, so RLS scopes them to that user. */
 export class SupabaseRepository implements DataRepository {
@@ -133,7 +199,7 @@ export class SupabaseRepository implements DataRepository {
   async listCharacters({ limit = 50 } = {}): Promise<CharacterSummary[]> {
     const { data, error } = await this.db
       .from("characters")
-      .select("id, name, tagline, occupation, tags, folder, updated_at, character_images(storage_path, is_primary)")
+      .select("id, name, tagline, occupation, tags, folder, updated_at, character_images(storage_path, thumbnail_path, is_primary)")
       .eq("owner_id", this.userId)
       .eq("is_archived", false)
       .order("updated_at", { ascending: false })
@@ -147,10 +213,10 @@ export class SupabaseRepository implements DataRepository {
       tags: c.tags ?? [],
       folder: c.folder,
       imageCount: (c.character_images as unknown[] | null)?.length ?? 0,
-      primaryImagePath:
-        (c.character_images as { storage_path: string; is_primary: boolean }[] | null)?.find(
-          (i) => i.is_primary,
-        )?.storage_path ?? null,
+      primaryImagePath: (() => {
+        const p = (c.character_images as { storage_path: string; thumbnail_path: string | null; is_primary: boolean }[] | null)?.find((i) => i.is_primary);
+        return p ? (p.thumbnail_path ?? p.storage_path) : null;
+      })(),
       updatedAt: c.updated_at,
     }));
   }
@@ -206,7 +272,22 @@ export class SupabaseRepository implements DataRepository {
     if (!data?.length) throw new NotFoundError("Character");
   }
 
-  async addCharacterImage(characterId: string, storagePath: string, meta: ImageMeta) {
+  async listAllCharacterImages() {
+    const { data, error } = await this.db
+      .from("character_images")
+      .select(`character_id, ${IMAGE_COLS}`)
+      .eq("owner_id", this.userId)
+      .order("sort_order")
+      .limit(5000);
+    if (error) fail("List character images", error);
+    const out: Record<string, CharacterImage[]> = {};
+    for (const row of (data ?? []) as unknown as (ImageRow & { character_id: string })[]) {
+      (out[row.character_id] ??= []).push(toImage(row));
+    }
+    return out;
+  }
+
+  async addCharacterImage(characterId: string, file: StoredImageFile, meta: ImageMeta) {
     const m = imageMetaSchema.parse(meta);
     const { count } = await this.db
       .from("character_images")
@@ -217,15 +298,12 @@ export class SupabaseRepository implements DataRepository {
       .insert({
         character_id: characterId,
         owner_id: this.userId,
-        storage_path: storagePath,
-        category: m.category,
-        label: m.label,
-        description: m.description,
-        extracted_description: m.extractedDescription,
+        ...fileRow(file),
+        ...imagePatch(m),
         is_primary: (count ?? 0) === 0,
         sort_order: count ?? 0,
       })
-      .select("id, storage_path, category, label, description, extracted_description, is_primary, sort_order, created_at")
+      .select(IMAGE_COLS)
       .single<ImageRow>();
     if (error?.code === "23503") throw new NotFoundError("Character");
     if (error || !data) fail("Add image", error);
@@ -235,19 +313,50 @@ export class SupabaseRepository implements DataRepository {
 
   async updateCharacterImage(characterId: string, imageId: string, meta: Partial<ImageMeta>) {
     const m = imageMetaSchema.partial().parse(meta);
-    const patch: Record<string, unknown> = {};
-    if (m.category !== undefined) patch.category = m.category;
-    if (m.label !== undefined) patch.label = m.label;
-    if (m.description !== undefined) patch.description = m.description;
-    if (m.extractedDescription !== undefined) patch.extracted_description = m.extractedDescription;
     const { data, error } = await this.db
       .from("character_images")
-      .update(patch)
+      .update(imagePatch(m))
       .eq("id", imageId)
       .eq("character_id", characterId)
       .select("id");
     if (error) fail("Update image", error);
     if (!data?.length) throw new NotFoundError("Image");
+  }
+
+  async replaceCharacterImageFile(characterId: string, imageId: string, file: StoredImageFile) {
+    const { data: prev } = await this.db
+      .from("character_images")
+      .select(FILE_COLS)
+      .eq("id", imageId)
+      .eq("character_id", characterId)
+      .maybeSingle<FileRow>();
+    if (!prev) throw new NotFoundError("Image");
+    const { error } = await this.db.from("character_images").update(fileRow(file)).eq("id", imageId);
+    if (error) fail("Replace image", error);
+    await this.touchCharacter(characterId);
+    return toFile(prev);
+  }
+
+  async moveCharacterImage(characterId: string, imageId: string, toCharacterId: string) {
+    const { data: img } = await this.db
+      .from("character_images")
+      .select("id, is_primary")
+      .eq("id", imageId)
+      .eq("character_id", characterId)
+      .maybeSingle();
+    if (!img) throw new NotFoundError("Image");
+    const { count } = await this.db
+      .from("character_images")
+      .select("id", { count: "exact", head: true })
+      .eq("character_id", toCharacterId);
+    const { error } = await this.db
+      .from("character_images")
+      .update({ character_id: toCharacterId, is_primary: (count ?? 0) === 0, sort_order: count ?? 0 })
+      .eq("id", imageId);
+    if (error?.code === "23503") throw new NotFoundError("Character");
+    if (error) fail("Move image", error);
+    if (img.is_primary) await this.promoteFirstImage(characterId);
+    await Promise.all([this.touchCharacter(characterId), this.touchCharacter(toCharacterId)]);
   }
 
   async setPrimaryImage(characterId: string, imageId: string) {
@@ -269,17 +378,108 @@ export class SupabaseRepository implements DataRepository {
       .select("is_primary");
     if (error) fail("Delete image", error);
     if (!data?.length) throw new NotFoundError("Image");
-    if (data[0].is_primary) {
-      const { data: next } = await this.db
-        .from("character_images")
-        .select("id")
-        .eq("character_id", characterId)
-        .order("sort_order")
-        .limit(1)
-        .maybeSingle();
-      if (next) await this.db.from("character_images").update({ is_primary: true }).eq("id", next.id);
-    }
+    if (data[0].is_primary) await this.promoteFirstImage(characterId);
     await this.touchCharacter(characterId);
+  }
+
+  private async promoteFirstImage(characterId: string) {
+    const { data: next } = await this.db
+      .from("character_images")
+      .select("id")
+      .eq("character_id", characterId)
+      .order("sort_order")
+      .limit(1)
+      .maybeSingle();
+    if (next) await this.db.from("character_images").update({ is_primary: true }).eq("id", next.id);
+  }
+
+  // ---- background & illustration libraries ---------------------------------
+  async listLibraryAssets<K extends LibraryKind>(kind: K) {
+    const { data, error } = await this.db
+      .from(LIBRARY_TABLE[kind])
+      .select(LIBRARY_COLS[kind])
+      .eq("owner_id", this.userId)
+      .order("updated_at", { ascending: false })
+      .limit(500);
+    if (error) fail("List assets", error);
+    return (data ?? []).map((r) => toLibraryAsset(kind, r)) as LibraryAsset<K>[];
+  }
+
+  async getLibraryAsset<K extends LibraryKind>(kind: K, id: string) {
+    const { data, error } = await this.db.from(LIBRARY_TABLE[kind]).select(LIBRARY_COLS[kind]).eq("id", id).eq("owner_id", this.userId).maybeSingle();
+    if (error) fail("Load asset", error);
+    return data ? (toLibraryAsset(kind, data) as LibraryAsset<K>) : null;
+  }
+
+  async addLibraryAsset<K extends LibraryKind>(kind: K, file: StoredImageFile, meta: LibraryMeta<K>) {
+    const m = libraryMetaSchema[kind].parse(meta) as Record<string, unknown>;
+    const { data, error } = await this.db
+      .from(LIBRARY_TABLE[kind])
+      .insert({ owner_id: this.userId, ...fileRow(file), ...libraryPatch(m) })
+      .select(LIBRARY_COLS[kind])
+      .single();
+    if (error || !data) fail("Add asset", error);
+    return toLibraryAsset(kind, data) as LibraryAsset<K>;
+  }
+
+  async updateLibraryAsset<K extends LibraryKind>(kind: K, id: string, meta: Partial<LibraryMeta<K>>) {
+    const m = (libraryMetaSchema[kind] as typeof libraryMetaSchema.background).partial().parse(meta) as Record<string, unknown>;
+    const { data, error } = await this.db.from(LIBRARY_TABLE[kind]).update(libraryPatch(m)).eq("id", id).eq("owner_id", this.userId).select("id");
+    if (error) fail("Update asset", error);
+    if (!data?.length) throw new NotFoundError(kind === "background" ? "Background" : "Illustration");
+  }
+
+  async replaceLibraryAssetFile(kind: LibraryKind, id: string, file: StoredImageFile) {
+    const { data: prev } = await this.db.from(LIBRARY_TABLE[kind]).select(FILE_COLS).eq("id", id).eq("owner_id", this.userId).maybeSingle<FileRow>();
+    if (!prev) throw new NotFoundError(kind === "background" ? "Background" : "Illustration");
+    const { error } = await this.db.from(LIBRARY_TABLE[kind]).update(fileRow(file)).eq("id", id);
+    if (error) fail("Replace asset", error);
+    return toFile(prev);
+  }
+
+  async deleteLibraryAsset(kind: LibraryKind, id: string) {
+    // FKs clear location backgrounds (SET NULL) and remove triggers (CASCADE).
+    const { data, error } = await this.db.from(LIBRARY_TABLE[kind]).delete().eq("id", id).eq("owner_id", this.userId).select("id");
+    if (error) fail("Delete asset", error);
+    if (!data?.length) throw new NotFoundError(kind === "background" ? "Background" : "Illustration");
+  }
+
+  async listAssetUsage(): Promise<AssetUsage> {
+    const [locs, ills] = await Promise.all([
+      this.db.from("scenario_locations").select("id, name, background_id, scenario_id, scenarios(title)").eq("owner_id", this.userId),
+      this.db.from("scenario_illustrations").select("illustration_id, trigger, scenario_id, scenarios(title)").eq("owner_id", this.userId),
+    ]);
+    if (locs.error) fail("Load asset usage", locs.error);
+    if (ills.error) fail("Load asset usage", ills.error);
+    const title = (s: unknown) => (s as { title: string } | null)?.title ?? "";
+    return {
+      locations: (locs.data ?? []).map((l) => ({
+        scenarioId: l.scenario_id,
+        scenarioTitle: title(l.scenarios),
+        locationId: l.id,
+        locationName: l.name,
+        backgroundId: l.background_id,
+      })),
+      illustrations: (ills.data ?? []).map((i) => ({
+        scenarioId: i.scenario_id,
+        scenarioTitle: title(i.scenarios),
+        illustrationId: i.illustration_id,
+        trigger: i.trigger,
+      })),
+    };
+  }
+
+  async setLocationBackground(scenarioId: string, locationId: string, backgroundId: string | null) {
+    const { data, error } = await this.db
+      .from("scenario_locations")
+      .update({ background_id: backgroundId })
+      .eq("id", locationId)
+      .eq("scenario_id", scenarioId)
+      .select("id");
+    if (error?.code === "23503") throw new NotFoundError("Background");
+    if (error) fail("Assign background", error);
+    if (!data?.length) throw new NotFoundError("Location");
+    await this.db.from("scenarios").update({ updated_at: new Date().toISOString() }).eq("id", scenarioId);
   }
 
   private async touchCharacter(id: string) {
@@ -342,6 +542,20 @@ export class SupabaseRepository implements DataRepository {
       worldFacts: ((r.world_facts ?? []) as Record<string, unknown>[])
         .filter((f) => f.is_active)
         .map((f) => ({ category: f.category, title: f.title, content: f.content })),
+      locations: ((r.scenario_locations ?? []) as Record<string, unknown>[])
+        .sort((a, b) => (a.sort_order as number) - (b.sort_order as number))
+        .map((l) => ({ id: l.id, name: l.name, description: l.description, backgroundId: l.background_id, isDefault: l.is_default })),
+      illustrationLinks: ((r.scenario_illustrations ?? []) as Record<string, unknown>[])
+        .sort((a, b) => (a.sort_order as number) - (b.sort_order as number))
+        .map((i) => ({
+          illustrationId: i.illustration_id,
+          trigger: i.trigger,
+          condition: i.condition,
+          characterIds: i.character_ids ?? [],
+          chapter: i.chapter,
+          locationId: i.location_id,
+          playOnce: i.play_once,
+        })),
     });
     if (!input.success) fail("Load scenario", { message: input.error.message });
     return {
@@ -357,7 +571,7 @@ export class SupabaseRepository implements DataRepository {
   async saveScenario(id: string | null, input: ScenarioInput) {
     const p = scenarioInputSchema.parse(input);
     const { data, error } = await this.db.rpc("save_scenario", { p_id: id, p });
-    if (error?.code === "23503") throw new NotFoundError("Cast character");
+    if (error?.code === "23503") throw new NotFoundError("Character, background or illustration");
     if (error) fail("Scenario", error);
     return data as string;
   }
@@ -446,4 +660,22 @@ export class SupabaseRepository implements DataRepository {
       .select("id", { count: "exact", head: true })
       .eq("owner_id", this.userId);
   }
+}
+
+function imagePatch(m: Partial<ImageMeta>) {
+  const patch: Record<string, unknown> = {};
+  if (m.category !== undefined) patch.category = m.category;
+  if (m.label !== undefined) patch.label = m.label;
+  if (m.description !== undefined) patch.description = m.description;
+  if (m.extractedDescription !== undefined) patch.extracted_description = m.extractedDescription;
+  if (m.expression !== undefined) patch.expression = m.expression;
+  if (m.pose !== undefined) patch.pose = m.pose;
+  if (m.outfit !== undefined) patch.outfit = m.outfit;
+  if (m.tags !== undefined) patch.tags = m.tags;
+  return patch;
+}
+
+function libraryPatch(m: Record<string, unknown>) {
+  const map: Record<string, string> = { name: "name", description: "description", category: "category", timeOfDay: "time_of_day", tags: "tags", characterIds: "character_ids" };
+  return Object.fromEntries(Object.entries(m).filter(([k, v]) => v !== undefined && map[k]).map(([k, v]) => [map[k], v]));
 }

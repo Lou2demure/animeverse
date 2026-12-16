@@ -4,12 +4,21 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { DemoRepository } from "@/lib/data/demo-repository";
 import { NotFoundError } from "@/lib/data/repository";
-import { characterInputSchema, scenarioInputSchema } from "@/lib/data/schemas";
+import { characterInputSchema, imageMetaSchema, scenarioInputSchema, type StoredImageFile } from "@/lib/data/schemas";
 import { sniffImage } from "@/lib/utils/image-sniff";
 
 const dir = mkdtempSync(path.join(os.tmpdir(), "av-auth-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const U = "cccccccc-0000-0000-0000-000000000003";
+const file = (storagePath: string): StoredImageFile => ({
+  storagePath,
+  thumbnailPath: null,
+  width: 64,
+  height: 64,
+  contentType: "image/png",
+  byteSize: 100,
+  hasAlpha: true,
+});
 
 describe("schemas", () => {
   it("fills nested defaults and dedupes lists", () => {
@@ -52,8 +61,8 @@ describe("DemoRepository authoring", () => {
     const id = await repo.saveCharacter(null, characterInputSchema.parse({ name: "Hikari", folder: "Academy" }));
     await repo.saveCharacter(id, characterInputSchema.parse({ name: "Hikari T.", folder: "Academy" }));
     expect((await repo.getCharacter(id))?.name).toBe("Hikari T.");
-    const img1 = await repo.addCharacterImage(id, `${U}/${id}/a.png`, { category: "main", label: "a", description: "", extractedDescription: null });
-    const img2 = await repo.addCharacterImage(id, `${U}/${id}/b.png`, { category: "outfit", label: "b", description: "", extractedDescription: null });
+    const img1 = await repo.addCharacterImage(id, file(`${U}/${id}/a.png`), imageMetaSchema.parse({ category: "main", label: "a" }));
+    const img2 = await repo.addCharacterImage(id, file(`${U}/${id}/b.png`), imageMetaSchema.parse({ category: "outfit", label: "b", outfit: "School Uniform" }));
     expect(img1.isPrimary).toBe(true);
     expect(img2.isPrimary).toBe(false);
     await repo.setPrimaryImage(id, img2.id);

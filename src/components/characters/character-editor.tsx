@@ -11,7 +11,9 @@ import { saveCharacterAction } from "@/lib/characters/actions";
 import { RELATIONSHIP_TYPES, type CharacterImage, type CharacterInput, type VisualTraits } from "@/lib/data/schemas";
 import { cn } from "@/lib/utils/cn";
 import { CHARACTER_SECTIONS, getPath, setPath } from "./character-fields";
-import { ReferenceImages } from "./reference-images";
+import { CharacterArt } from "@/components/assets/character-art";
+import { AssetImage } from "@/components/ui/asset-image";
+import { thumbUrl } from "@/lib/visuals/urls";
 import { VisualTraitsEditor } from "./visual-traits-editor";
 
 type Tab = (typeof CHARACTER_SECTIONS)[number]["id"] | "references";
@@ -20,11 +22,13 @@ export function CharacterEditor({
   characterId,
   initial,
   images = [],
+  otherCharacters = [],
   initialTab = "basics",
 }: {
   characterId: string | null;
   initial: CharacterInput;
   images?: CharacterImage[];
+  otherCharacters?: { id: string; name: string }[];
   initialTab?: Tab;
 }) {
   const router = useRouter();
@@ -79,7 +83,7 @@ export function CharacterEditor({
         {/* tabs */}
         <div className="mb-6 flex items-center justify-between gap-4">
           <div role="tablist" aria-label="Character sections" className="flex gap-1 overflow-x-auto rounded-2xl border border-line p-1">
-            {[...CHARACTER_SECTIONS.map((s) => ({ id: s.id as Tab, title: s.title })), { id: "references" as Tab, title: "References" }].map((t) => (
+            {[...CHARACTER_SECTIONS.map((s) => ({ id: s.id as Tab, title: s.title })), { id: "references" as Tab, title: "Artwork" }].map((t) => (
               <button
                 key={t.id}
                 role="tab"
@@ -126,16 +130,21 @@ export function CharacterEditor({
         {tab === "references" && (
           <div className="space-y-6">
             {characterId ? (
-              <ReferenceImages
-                characterId={characterId}
-                characterName={state.name}
-                images={images}
-                onApplyTraits={(t: VisualTraits) => update("extractedVisualTraits", t)}
-              />
+              <Panel className="p-6 sm:p-8">
+                <p className="mb-1 text-[11px] uppercase tracking-[0.25em] text-accent">Artwork</p>
+                <h2 className="mb-4 font-display text-2xl font-semibold">Character art</h2>
+                <CharacterArt
+                  characterId={characterId}
+                  characterName={state.name}
+                  images={images}
+                  otherCharacters={otherCharacters}
+                  onApplyTraits={(t: VisualTraits) => update("extractedVisualTraits", t)}
+                />
+              </Panel>
             ) : (
               <Panel className="p-8 text-center">
                 <ImagePlus className="mx-auto mb-3 h-8 w-8 text-accent" />
-                <p className="font-display text-lg">Save your character to add reference images</p>
+                <p className="font-display text-lg">Save your character to add artwork</p>
                 <p className="mt-1 text-sm text-ink-muted">Images are stored privately with the character.</p>
                 <Button className="mt-5" onClick={() => save("references")} disabled={pending || !state.name.trim()}>
                   Save and add images
@@ -180,8 +189,7 @@ export function CharacterEditor({
           <Panel className="overflow-hidden">
             <div className="relative aspect-[3/4] bg-gradient-to-b from-violet/30 to-accent/20">
               {primary ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={`/api/files/character-images/${primary.storagePath}`} alt="" className="h-full w-full object-cover" />
+                <AssetImage src={thumbUrl("character-images", primary)} alt="" className="h-full w-full" />
               ) : (
                 <span className="absolute inset-0 grid place-items-center font-display text-6xl text-white/60">{state.name.slice(0, 1) || "?"}</span>
               )}

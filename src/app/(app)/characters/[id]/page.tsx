@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, Lock } from "lucide-react";
 import { CharacterActions } from "@/components/characters/character-actions";
 import { Badge, Panel } from "@/components/ui/panel";
+import { AssetImage } from "@/components/ui/asset-image";
+import { assetUrl, thumbUrl } from "@/lib/visuals/urls";
 import { requireSession } from "@/lib/auth/session";
 import { IMAGE_CATEGORIES, RELATIONSHIP_TYPES, type Character } from "@/lib/data/schemas";
 
@@ -28,8 +30,7 @@ export default async function CharacterProfilePage({ params }: PageProps<"/chara
           <Panel ornate className="overflow-hidden">
             <div className="relative aspect-[3/4] bg-gradient-to-b from-violet/30 to-accent/20">
               {primary ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={`/api/files/character-images/${primary.storagePath}`} alt={c.name} className="h-full w-full object-cover" />
+                <AssetImage src={assetUrl("character-images", primary.storagePath)} alt={c.name} className="h-full w-full" loading="eager" />
               ) : (
                 <span className="absolute inset-0 grid place-items-center font-display text-7xl text-white/60">{c.name.slice(0, 1)}</span>
               )}
@@ -39,8 +40,7 @@ export default async function CharacterProfilePage({ params }: PageProps<"/chara
             <div className="grid grid-cols-4 gap-2">
               {c.images.map((img) => (
                 <div key={img.id} className="aspect-square overflow-hidden rounded-xl border border-line bg-black/30" title={img.label}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={`/api/files/character-images/${img.storagePath}`} alt={img.label} className="h-full w-full object-cover" />
+                  <AssetImage src={thumbUrl("character-images", img)} alt={img.label} className="h-full w-full" />
                 </div>
               ))}
             </div>

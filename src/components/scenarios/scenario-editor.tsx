@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { saveScenarioAction } from "@/lib/scenarios/actions";
 import type { ScenarioInput } from "@/lib/data/schemas";
 import { cn } from "@/lib/utils/cn";
+import { VisualsSection, type VisualLibrary } from "./scenario-visuals";
 import { CastSection, OpeningSection, PremiseSection, ProtagonistSection, WorldSection, type CastOption } from "./scenario-sections";
 
 const STEPS = [
@@ -15,6 +16,7 @@ const STEPS = [
   { id: "world", label: "World", keys: ["setting", "worldBuilding", "worldFacts"] },
   { id: "protagonist", label: "Protagonist", keys: ["protagonist"] },
   { id: "cast", label: "Cast", keys: ["cast", "npcRelationships"] },
+  { id: "visuals", label: "Visuals", keys: ["locations", "illustrationLinks"] },
   { id: "opening", label: "Opening", keys: ["openingSituation", "initialConflict", "status"] },
 ] as const;
 type StepId = (typeof STEPS)[number]["id"];
@@ -27,6 +29,7 @@ export function ScenarioEditor({
   scenarioId: initialId,
   initial,
   castOptions,
+  library,
   displayName,
   initialStep = "premise",
   justSaved = false,
@@ -34,6 +37,7 @@ export function ScenarioEditor({
   scenarioId: string | null;
   initial: ScenarioInput;
   castOptions: CastOption[];
+  library: VisualLibrary;
   displayName: string;
   initialStep?: string;
   justSaved?: boolean;
@@ -110,6 +114,7 @@ export function ScenarioEditor({
     world: <WorldSection value={state} set={set} errors={errors} />,
     protagonist: <ProtagonistSection value={state} set={set} errors={errors} displayName={displayName} />,
     cast: <CastSection value={state} set={set} errors={errors} options={castOptions} />,
+    visuals: <VisualsSection value={state} set={set} errors={errors} options={castOptions} library={library} />,
     opening: <OpeningSection value={state} set={set} errors={errors} options={castOptions} />,
   };
 

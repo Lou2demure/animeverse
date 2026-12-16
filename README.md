@@ -1,8 +1,8 @@
 # Animeverse
 
-An AI-powered anime visual novel platform. Players create characters, build scenarios, and play stories where the AI is the narrator, the director and every non-player character.
+An AI-powered anime visual novel platform. Players create characters, upload their own artwork, build scenarios, and play stories where the AI is the narrator, the director and every non-player character. The platform never generates images: it organises the art you upload and picks the right expression, background or illustration for each moment.
 
-**Status:** Phase 1 (foundation) is complete. See [docs/HANDOFF.md](docs/HANDOFF.md) for what is built, what is next, and the decisions behind it. The architecture is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+**Status:** Phases 1 (foundation) and 2 (character and scenario creation, user-uploaded visual assets) are complete. Phase 3, the first playable story, is next. See [docs/HANDOFF.md](docs/HANDOFF.md) for what is built, what is next, and the decisions behind it. The architecture is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quick start (demo mode, no credentials)
 
@@ -16,7 +16,8 @@ With no Supabase or Anthropic credentials, the app runs in **demo mode**:
 
 - sign-in is a signed demo cookie,
 - data is stored as JSON files in `./.demo-data`,
-- AI replies come from a mock storyteller, and artwork from a mock image provider.
+- uploaded images are stored on local disk next to the demo data,
+- AI replies come from a mock storyteller.
 
 Demo content is labelled in the UI.
 
@@ -52,5 +53,4 @@ A demo-mode deployment works, but it stores data in `/tmp`, which does not survi
 |---|---|---|
 | Supabase | Auth, Postgres, Storage | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (plus `SUPABASE_SERVICE_ROLE_KEY` later for background jobs) |
 | Anthropic | Story AI (narration, dialogue, choices, memory) | `ANTHROPIC_API_KEY`, optional `AI_MODEL` |
-| Image provider (Phase 6) | Sprites, backgrounds, cinematic art | Depends on the provider chosen, e.g. a fal.ai, Replicate or OpenAI key |
 | Vercel | Hosting | None in code; connect the repo |

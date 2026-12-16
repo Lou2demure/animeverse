@@ -1,7 +1,13 @@
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const fixture = (f: string) => path.join(process.cwd(), "tests", "fixtures", f);
+
+async function chooseFile(page: Page, trigger: Locator, file: string) {
+  const chooser = page.waitForEvent("filechooser");
+  await trigger.click();
+  await (await chooser).setFiles(fixture(file));
+}
 
 async function enterDemo(page: Page, name = "Aoi") {
   await page.goto("/login");
@@ -13,7 +19,7 @@ async function enterDemo(page: Page, name = "Aoi") {
 test.describe("Phase 2 authoring (demo mode)", () => {
   test.skip(({ isMobile }) => isMobile, "Covered on desktop; mobile layout is checked in foundation tests");
 
-  test("create character → upload reference → build scenario → duplicate and delete", async ({ page }) => {
+  test("create character → upload art → build scenario → duplicate and delete", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await enterDemo(page);
@@ -38,26 +44,36 @@ test.describe("Phase 2 authoring (demo mode)", () => {
 
     // lands on references tab of the new character
     await expect(page).toHaveURL(/\/characters\/[0-9a-f-]{36}\/edit\?tab=references/);
-    await expect(page.getByRole("heading", { name: "Reference images" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Character art" })).toBeVisible();
 
     // invalid file is rejected with a clear message
-    await page.getByLabel("Upload reference images").setInputFiles(fixture("not-an-image.png"));
+    await chooseFile(page, page.getByRole("button", { name: "Choose files" }), "not-an-image.png");
     await expect(page.getByText(/Only PNG, JPEG, WebP and GIF images are supported/)).toBeVisible();
 
-    // real image uploads and becomes primary
-    await page.getByLabel("Upload reference images").setInputFiles(fixture("hikari.png"));
+    // one image is enough: main portrait becomes primary
+    await chooseFile(page, page.getByRole("button", { name: "Upload Main portrait" }), "hikari.png");
     await expect(page.getByText("hikari.png uploaded")).toBeVisible();
-    const card = page.getByTestId("reference-image").first();
-    await expect(card.getByText("Primary")).toBeVisible();
-    await card.getByLabel("Image category").selectOption("outfit");
-    await card.getByLabel("Image description").fill("Winter uniform with scarf");
-    await card.getByLabel("Image label").click(); // blur → saves description
-    await expect(card.getByText("Saved")).toBeVisible();
+    await expect(page.getByTestId("art-tile")).toHaveCount(1);
+    await expect(page.getByTestId("art-tile").first().getByLabel("Primary")).toBeVisible();
+
+    // an expression slot
+    await chooseFile(page, page.getByRole("button", { name: "Upload happy" }), "hikari.png");
+    await expect(page.getByTestId("art-tile")).toHaveCount(2);
+    await expect(page.getByTestId("art-tile").filter({ hasText: "happy" })).toBeVisible();
+
+    // edit details in the preview dialog
+    await page.getByTestId("art-tile").first().click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Description").fill("Winter uniform with scarf");
+    await dialog.getByLabel("Outfit").fill("Winter Uniform");
+    await dialog.getByRole("button", { name: "Save details" }).click();
+    await expect(dialog.getByText("Saved")).toBeVisible();
 
     // demo analysis fills a suggestion, never the appearance text
-    await card.getByRole("button", { name: "Analyse" }).click();
-    await expect(card.getByText(/Demo analysis/).first()).toBeVisible();
-    await card.getByRole("button", { name: "Use as visual consistency notes" }).click();
+    await dialog.getByRole("button", { name: "Describe with AI" }).click();
+    await expect(dialog.getByText(/Demo analysis/).first()).toBeVisible();
+    await dialog.getByRole("button", { name: "Use as visual consistency notes" }).click();
+    await dialog.getByRole("button", { name: "Close" }).click();
     await expect(page.getByLabel("Summary")).toHaveValue(/Demo analysis/);
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
@@ -108,6 +124,8 @@ test.describe("Phase 2 authoring (demo mode)", () => {
     await page.getByLabel("Relationship label").fill("a childhood friend");
 
     await page.getByRole("button", { name: "Next" }).click();
+    await expect(page.getByRole("heading", { name: "Locations" })).toBeVisible(); // visuals are optional
+    await page.getByRole("button", { name: "Next" }).click();
     await page.getByLabel("Opening situation").fill("First morning; we're paired in front of the class.");
     await page.getByLabel(/Mark as ready/).check();
     await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -151,8 +169,8 @@ test.describe("Phase 2 authoring (demo mode)", () => {
     await page.getByRole("button", { name: "Duplicate" }).click();
     await expect(page).toHaveURL(/\/characters\/[0-9a-f-]{36}\/edit$/);
     await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Hikari Tsukishiro (copy)");
-    await page.getByRole("tab", { name: "References" }).click();
-    await expect(page.getByTestId("reference-image")).toHaveCount(1);
+    await page.getByRole("tab", { name: "Artwork" }).click();
+    await expect(page.getByTestId("art-tile")).toHaveCount(2);
 
     expect(errors, errors.join("\n")).toEqual([]);
   });

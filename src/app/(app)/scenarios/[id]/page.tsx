@@ -6,6 +6,8 @@ import { PhaseNotice } from "@/components/library/cards";
 import { ScenarioActions } from "@/components/scenarios/scenario-actions";
 import { SceneBackdrop } from "@/components/scene/scene-backdrop";
 import { Badge, Panel } from "@/components/ui/panel";
+import { AssetImage } from "@/components/ui/asset-image";
+import { assetUrl, thumbUrl } from "@/lib/visuals/urls";
 import { requireSession } from "@/lib/auth/session";
 import { PACING, RELATIONSHIP_TYPES } from "@/lib/data/schemas";
 
@@ -18,6 +20,10 @@ export default async function ScenarioPage({ params }: PageProps<"/scenarios/[id
   if (!s) notFound();
   const cast = await Promise.all(s.cast.map(async (m) => ({ m, c: await repo.getCharacter(m.characterId) })));
   const nameOf = new Map(cast.map(({ m, c }) => [m.characterId, c?.name ?? "?"]));
+  const backgrounds = s.locations.length ? await repo.listLibraryAssets("background") : [];
+  const bgOf = new Map(backgrounds.map((b) => [b.id, b]));
+  const defaultLoc = s.locations.find((l) => l.isDefault) ?? s.locations[0];
+  const heroBg = defaultLoc?.backgroundId ? bgOf.get(defaultLoc.backgroundId) : undefined;
 
   return (
     <div className="space-y-8">
@@ -27,6 +33,7 @@ export default async function ScenarioPage({ params }: PageProps<"/scenarios/[id
 
       <section className="relative overflow-hidden rounded-3xl border border-line text-white shadow-panel">
         <SceneBackdrop preset="dawn" petals={6} seed={s.title.length} />
+        {heroBg && <AssetImage src={assetUrl("scene-assets", heroBg.storagePath)} alt="" loading="eager" className="absolute inset-0 h-full w-full" fallback={<span />} />}
         <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent" />
         <div className="relative z-10 flex min-h-[260px] flex-col justify-end gap-3 p-6 sm:p-10">
           <div className="flex flex-wrap gap-1.5">
@@ -98,8 +105,7 @@ export default async function ScenarioPage({ params }: PageProps<"/scenarios/[id
               {cast.map(({ m, c }) => (
                 <li key={m.characterId} className="flex items-center gap-3">
                   {c?.images.find((i) => i.isPrimary) ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={`/api/files/character-images/${c.images.find((i) => i.isPrimary)!.storagePath}`} alt="" className="h-10 w-10 rounded-full object-cover" />
+                    <AssetImage src={thumbUrl("character-images", c.images.find((i) => i.isPrimary)!)} alt="" className="h-10 w-10 rounded-full" />
                   ) : (
                     <span className="grid h-10 w-10 place-items-center rounded-full bg-gradient-to-br from-violet to-accent font-display text-white">{c?.name.slice(0, 1)}</span>
                   )}
@@ -125,6 +131,36 @@ export default async function ScenarioPage({ params }: PageProps<"/scenarios/[id
               </ul>
             )}
           </Panel>
+
+          {s.locations.length > 0 && (
+            <Panel className="p-6">
+              <h2 className="mb-3 font-display text-xl font-semibold">Locations</h2>
+              <ul className="space-y-3">
+                {s.locations.map((l) => {
+                  const bg = l.backgroundId ? bgOf.get(l.backgroundId) : undefined;
+                  return (
+                    <li key={l.id} className="flex items-center gap-3">
+                      <AssetImage
+                        src={bg ? thumbUrl("scene-assets", bg) : null}
+                        alt=""
+                        className="h-10 w-16 shrink-0 rounded-lg"
+                        fallback={<span className="h-10 w-16 shrink-0 rounded-lg bg-gradient-to-br from-violet/40 to-accent/30" />}
+                      />
+                      <span className="text-sm">
+                        {l.name}
+                        {l.isDefault && <span className="text-ink-faint"> · default</span>}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+              {s.illustrationLinks.length > 0 && (
+                <p className="mt-4 border-t border-line pt-3 text-xs text-ink-muted">
+                  {s.illustrationLinks.length} cinematic illustration{s.illustrationLinks.length === 1 ? "" : "s"} linked to story moments
+                </p>
+              )}
+            </Panel>
+          )}
 
           <Panel className="p-6 text-sm">
             <p className="text-ink-muted">Tone: <span className="text-ink">{s.tone || "—"}</span></p>

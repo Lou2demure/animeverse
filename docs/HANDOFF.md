@@ -2,17 +2,30 @@
 
 Read this first when you pick up the project, then [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Product rules from Louis (do not compromise on these)
+
+These came directly from the product owner. Every phase must keep them.
+
+1. **No AI image generation, anywhere.** All character art, expressions, poses, outfits, backgrounds and cinematic illustrations are uploaded by the user. The platform stores, organises and *selects* them. Do not add image-generation APIs, providers or keys.
+2. **The AI picks visuals only from what exists.** The story engine returns structured visual instructions (background/location, characters present, positions, expressions, poses, outfits, optional illustration). Every reference is validated against the scenario's catalog (`src/lib/visuals/resolve.ts`). Unknown ids are dropped. Missing art falls back (closest match → neutral → main portrait → name plate; background → name match → default location → built-in sky). Never show a broken image.
+3. **Memory must be real, not simulated.** Characters remember through rows in the database (`story_events`, `event_knowledge`, `character_memories`, `story_memories`) that are retrieved and fed back each turn. Do not rely on the model's context window as "memory".
+4. **Decisions must actually matter.** Relationship values, story flags, character memories and pending consequences must change what happens later, not just the next paragraph. Persist them and read them back when planning future turns.
+5. **Get one genuinely playable story working first.** Character uploads → scenario → AI conversation with choices and free text → saving and resuming. Build advanced systems on top of that slice, not before it.
+6. **Reusable visual asset packs** are wanted: save a bundle (e.g. a character's expressions, some backgrounds, some illustrations) and reuse it across stories. Planned right after the playable slice (see Phase 6). Backgrounds and illustrations are already a reusable per-user library, and characters are already reusable across scenarios.
+
 ## Phase status
 
 | Phase | Status |
 |---|---|
-| 1. Foundation | ✅ Done (2026-12-16) |
-| 2. Character and scenario creation | ⏭ Next |
-| 3. Core gameplay | Not started |
-| 4. Narrative intelligence | Not started (schema ready) |
-| 5. Persistent memory | Not started (schema ready) |
-| 6. Visual generation | Not started (provider interface + mock ready) |
+| 1. Foundation | ✅ Done |
+| 2. Character and scenario creation, user-uploaded visual assets | ✅ Done (2026-12-16) |
+| 3. Playable vertical slice (start story, AI turns with visuals, choices + free text, save/resume, real memory and relationship writes) | ⏭ Next |
+| 4. Narrative intelligence (consequences, flags, branching, chapters) | Not started (schema ready) |
+| 5. Deep memory (retrieval ranking, summarisation, beliefs vs truth) | Not started (schema ready) |
+| 6. Visual asset packs and stage polish (transitions, sprite animation) | Not started |
 | 7. Polish and deployment | Not started |
+
+The old Phase 6 ("visual generation") was removed at Louis's request.
 
 ### Phase 1: what works now
 
@@ -24,7 +37,7 @@ Read this first when you pick up the project, then [ARCHITECTURE.md](ARCHITECTUR
 
 **Database**
 
-- Full schema for all phases: 24 tables, enums, indexes and triggers.
+- Schema for all phases (tables, enums, indexes, triggers). Phase 2 added the asset tables below.
 - Row-level security with composite owner foreign keys.
 - Private storage buckets with per-user folder policies.
 - Profile auto-created on sign-up.
@@ -60,65 +73,94 @@ Read this first when you pick up the project, then [ARCHITECTURE.md](ARCHITECTUR
 - Anthropic adapter (structured outputs, effort, prompt caching, refusal fallbacks).
 - Mock provider with per-task responders.
 
-**Image layer**
-
-- `ImageProvider` interface, registry and a deterministic mock SVG provider.
-
 **Storage**
 
 - `FileStorage` for Supabase Storage or local disk, plus an auth-gated file route.
 
-### Labelled as "coming in Phase N" (not mockups pretending to work)
+### Phase 2: what works now
 
-- Character creator and scenario builder (Phase 2).
-- Starting or resuming a story (Phase 3).
-- Save slots (Phase 5).
+**Character creator** (`/characters/new`, `/characters/[id]/edit`)
+
+- Tabs: Basics, Personality, Background, Behaviour, Relationship, Artwork. Guided mode shows the essentials; "Show more detailed fields" or Advanced shows everything.
+- Unsaved-changes guard, live card preview, field-level validation errors.
+- Profile page, duplicate (copies images), delete (with confirmation; removes the character from scenario casts).
+- Library with search and folder/tag filters.
+
+**Character art** (Artwork tab, and Assets → Character art)
+
+- Slots: main portrait, six standard expressions (neutral, happy, sad, angry, surprised, embarrassed), custom expressions, poses, alternative outfits, other/reference sheets. Every slot is optional; one image is enough.
+- Each image has a name, category, expression/pose/outfit keys, tags and a description. Preview dialog with edit, make primary, **replace file**, **move to another character**, delete, and optional "Describe with AI" (image *understanding*, which only writes a suggestion the user can apply).
+- Up to 60 images per character.
+
+**Asset manager** (`/assets`)
+
+- Tabs: Character art, Backgrounds, Illustrations, with counts and total storage used.
+- Backgrounds: upload (multi-file, drag and drop), search, category filter, rename, category, time of day, tags, description, replace, delete, "Used at" list, and **assign to a scenario location**.
+- Illustrations: same, plus which characters appear in it and where it is linked.
+- Deleting a used background clears it from locations (they fall back); deleting an illustration removes its triggers. The confirmation says so.
+
+**Uploads** (`POST /api/assets/upload`, `src/lib/services/assets.ts`)
+
+- One endpoint for character images, backgrounds and illustrations (new or replace).
+- Size limit (10 MB), magic-byte type check (PNG, JPEG, WebP, GIF), 40-megapixel decompression-bomb guard, per-character and per-library caps.
+- The browser downsizes big images first (to stay under Vercel's ~4.5 MB body limit).
+- A WebP thumbnail (480 px, alpha kept for transparent sprites) is made with `sharp` for every upload. Width, height, byte size and transparency are stored.
+- Files and DB rows stay consistent: a failed DB write removes the new files; replace swaps the row first, then deletes the old files.
+- Files are served by `/api/files/...` with an owner check and `Cache-Control: private, max-age=31536000, immutable` (every upload gets a new random key).
+
+**Scenario builder** (`/scenarios/new`, `/scenarios/[id]/edit`)
+
+- Steps: Premise, World, Protagonist, Cast, **Visuals**, Opening (or Advanced: all on one page). Drafts autosave.
+- Protagonist: "play as myself" or a fictional character.
+- Cast with roles, relationship to the protagonist and NPC-to-NPC relationships; world facts.
+- **Visuals step:** locations (name, description, background, default), cinematic illustration triggers (story event, scene, chapter milestone, character interaction, decision, custom; condition text, chapter, location, characters involved, play once), and a **live stage preview** that runs the same resolver the story engine will use and shows which image was picked and why.
+- Scenario page shows locations (with thumbnails), the default location's background as the hero, cast, facts. Duplicate and delete work.
+
+**Visual selection engine** (`src/lib/visuals/`)
+
+- `buildVisualCatalog()` lists what a scenario can show, with short refs (L1, C1, I1) for the AI.
+- `describeCatalogForPrompt()` renders that catalog as prompt text (deterministic, cache-friendly).
+- `visualInstructionSchema` is the zod schema the story model must return.
+- `resolveStage()` validates and resolves instructions with the fallbacks above. It never throws.
+- `<VisualStage>` renders a resolved stage (background, up to four sprites in five positions, illustration overlay) without broken images.
 
 ### Tests (all passing at handoff)
 
-- `npm run check`: tsc, ESLint and 26 Vitest unit tests (demo cookie, orchestrator, rate limiter, demo repository, env modes, mock images, storage keys).
-- `npm run test:db`: migrations plus RLS isolation tests on local Postgres 16:
-  - cross-user reads, writes and deletes are blocked;
-  - the composite foreign keys reject cross-user links;
-  - public-scenario reads work;
-  - storage folder policies hold;
-  - deleting a user cascades to their content.
-- `npm run test:e2e`: Playwright on desktop and mobile viewports. It covers landing, the protected-route redirect, demo sign-in, navigation to every area, saving settings and the theme, the AI ping through the mock provider, sign-out, 401s on APIs, and forged-cookie rejection.
+- `npm run typecheck`, `npm run lint`: clean.
+- `npm test`: 46 Vitest unit tests, including 14 for the visual resolver (exact/closest/neutral/portrait fallbacks, invented ids dropped, layouts, play-once illustrations, malformed input).
+- `npm run test:db`: three suites on a real local Postgres 16 with a Supabase shim:
+  - `rls_test.sql`: cross-user isolation for every table and storage policies;
+  - `authoring_test.sql`: save/duplicate functions for characters and scenarios;
+  - `visuals_test.sql`: locations, backgrounds, illustration triggers, stable location ids, duplicate remapping, delete behaviour, and that user B cannot attach user A's backgrounds, illustrations or locations.
+- `npm run test:e2e`: 11 Playwright tests (desktop; foundation also on mobile), including the full asset flow (upload art into slots, custom expression, backgrounds, illustrations, attach to a scenario, stage preview fallbacks, reload persistence, usage list, replace, delete with fallback, no broken images) and upload security (wrong type rejected, other users get 404 on your files, forged uploads rejected).
 
-## Phase 2 plan (next)
+### Known gaps and risks
 
-Goal: start the vertical slice (create a character, upload references, create a scenario).
+- **The Supabase path has not been run against a live Supabase project.** Migrations and functions are tested on plain Postgres with a shim, and the repository code is typed, but the first live run may surface PostgREST embed or storage details. Test it as soon as credentials exist.
+- `getCastOptions` loads every character to read default relationships (N queries). Fine for small libraries; replace with one query later.
+- Character images moved to another character keep their original storage path (still inside the owner's folder, so access rules hold).
+- The demo store is single-instance JSON; not for production.
 
-1. **Extend `DataRepository`** with character CRUD (including `character_profiles`), image metadata CRUD, and scenario CRUD with duplicate and archive. Also add protagonist CRUD and scenario cast management. Implement it in both `SupabaseRepository` and `DemoRepository` (extend the `DemoDocument` shape; bump `version` and migrate on read).
-2. **Zod schemas** for character personality, background and behaviour (the jsonb shapes) in `src/lib/data/schemas/`. Validate in server actions.
-3. **Character creator** at `/characters/new` and `/characters/[id]`:
-   - Use tabbed sections: Basics, Personality, Background, Behaviour, Relationship default, References.
-   - Offer guided (fewer fields) and advanced modes.
-4. **Reference image uploads.** Use a server action or route that stores files at `character-images/<uid>/<characterId>/<uuid>.<ext>` via `getFileStorage()`. It should:
-   - validate MIME type and size (10 MB max), and cap images per character (e.g. 12);
-   - let the user set category, label, description and primary image;
-   - offer optional `analyze_reference_image` (an AI task; add a mock responder). It writes `extracted_description` / `extracted_visual_traits` only. **Never** overwrite the user's own appearance text. The user can edit the extracted text.
-5. **Scenario builder** at `/scenarios/new` and `/scenarios/[id]`:
-   - Use guided steps: premise, world, genres (multi-select plus custom), tone and pacing, cast and relationships, protagonist (self or fictional), opening situation.
-   - Offer an advanced single-page mode, and autosave drafts.
-6. **Library pages:** replace the Phase notices with real create, edit, duplicate and delete actions. Ask for confirmation before deleting.
-7. Add tests: unit tests for schemas and repository methods, and e2e for create character → upload image → create scenario.
+## Phase 3 plan (next): one genuinely playable story
 
-## Phases 3 to 6: key design decisions already made
+Goal: from a ready scenario, press **Start story** and play: the AI narrates and voices characters, the stage shows the user's art, the player picks choices or types freely, and everything is saved and resumable. Keep it small but real.
 
-- **Turn pipeline (Phase 3/4)**, roughly:
-  - `interpret_player_input` (intent; never decides for the protagonist)
-  - → retrieve memory (SQL: active memories for the present characters by importance, recency and keyword overlap, plus open plot threads and pending consequences)
-  - → `narrate_turn`. This is one structured call that returns narration, character lines (speaker, expression, text), the scene change, a proposed state delta and 2 to 4 choices.
-  - → validate the delta (clamp relationship changes, e.g. ±15 per turn, and only for present characters)
-  - → persist in one transaction (an RPC function in Postgres).
-  - Run memory extraction and summarisation asynchronously after the reply, and every N turns.
+1. **Start a session.** `story_sessions` row with frozen scenario/protagonist/cast snapshots, initial `character_states` and `relationship_states` (from cast relationship types), first chapter and scene at the default location. Demo repository equivalents.
+2. **Turn pipeline** (server action or route, one turn at a time):
+   - Load context: scenario snapshot, last N `dialogue_messages`, running summary, top memories for present characters (SQL ranking by importance and recency), relationship values, flags, open consequences, and the visual catalog prompt.
+   - `narrate_turn` (structured): narration and character lines (speaker, text, expression), `visual` (instruction schema above), 2 to 4 choices, and a proposed state delta (relationship changes with reasons, new memories with epistemic status, flags set, consequences scheduled, location change).
+   - Validate the delta (clamp relationship changes, only present characters, only known flags/locations), resolve visuals, then persist everything in one transaction (RPC in Postgres; one mutate in demo mode).
+   - Mock responder for demo mode that still produces deltas, so the memory and relationship plumbing is exercised without an API key.
+3. **Play screen** `/play/[sessionId]`: `VisualStage` + `DialogueBox` with typewriter (uses the text-speed setting), click/space to advance, choice buttons, free-text input, backlog, auto-advance, skip, and illustration moments.
+4. **Real memory and consequences from day one:** write `story_events` and `character_memories` every turn, retrieve them in step 2, and show in a debug panel (behind a toggle) which memories and flags were used, to prove they affect output.
+5. **Save and resume:** autosave after each turn (`save_checkpoints`), Stories page lists sessions with Continue.
+6. Tests: unit (delta validation, memory ranking), DB (turn RPC isolation), e2e (start → 3 turns with a choice and free text → reload → resume with memory intact).
+
+## Later phases: decisions already made
+
 - **Choices must not leak hidden values.** Never put relationship numbers or consequences in the choice wording.
-- **Images (Phase 6):**
-  - Reuse assets by key (character + expression + outfit; location_key for backgrounds).
-  - Generate cinematics only when `plan_visuals` flags a major moment.
-  - Generate asynchronously: create a `visual_assets` row with status `pending`, and let the client poll or subscribe.
-  - Fall back to `SceneBackdrop`.
+- **Asset packs (Phase 6):** `asset_packs` + `asset_pack_items` (character, background or illustration references, owner-scoped with composite FKs). "Add pack to scenario" adds its characters to the cast and its backgrounds as locations. Export/import between users only after community features exist.
+- **Stage polish:** cross-fades between backgrounds, sprite enter/exit, a per-character default outfit that persists across scenes (store the current outfit in `character_states`).
 - **Rate limiting at scale:** use `recent_ai_request_count()` or a shared store.
 
 ## Gotchas
@@ -128,3 +170,5 @@ Goal: start the vertical slice (create a character, upload references, create a 
 - `@types/node` is pinned to v22 for Vitest 5 peer compatibility.
 - Playwright's browser download host may be blocked in some sandboxes. Use `PW_CHANNEL=chrome` with a system Chrome.
 - The demo store is single-instance and not for production. On Vercel it writes to `/tmp`.
+- `sharp` must stay a direct dependency (thumbnails). It is in Next's server-external list, so it is not bundled.
+- Thumbnails and originals are separate files: anything that deletes or copies an image must handle both (`removeStoredImage`, `copyCharacterImages`).

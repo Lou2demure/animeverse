@@ -1,3 +1,5 @@
+import { AssetImage } from "@/components/ui/asset-image";
+import { assetUrl } from "@/lib/visuals/urls";
 import Link from "next/link";
 import { Clock, Images, Users } from "lucide-react";
 import type { CharacterSummary, ScenarioSummary, StorySessionSummary } from "@/lib/data/types";
@@ -10,12 +12,7 @@ export function CharacterCard({ character }: { character: CharacterSummary }) {
     <Panel className="group h-full overflow-hidden transition hover:-translate-y-0.5 hover:shadow-glow">
       <div className="relative aspect-[3/4] bg-gradient-to-b from-violet/30 to-accent/20">
         {character.primaryImagePath ? (
-          // eslint-disable-next-line @next/next/no-img-element -- private, auth-gated file route
-          <img
-            src={`/api/files/character-images/${character.primaryImagePath}`}
-            alt={character.name}
-            className="h-full w-full object-cover"
-          />
+          <AssetImage src={assetUrl("character-images", character.primaryImagePath)} alt={character.name} className="h-full w-full" />
         ) : (
           <span className="absolute inset-0 grid place-items-center font-display text-5xl text-white/70">
             {character.name.slice(0, 1)}

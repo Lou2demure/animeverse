@@ -43,6 +43,7 @@ export type CharacterSummary = {
   tags: string[];
   folder: string | null;
   imageCount: number;
+  /** Thumbnail (or original) of the primary image, in character-images. */
   primaryImagePath: string | null;
   updatedAt: string;
 };

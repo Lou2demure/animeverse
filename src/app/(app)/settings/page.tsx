@@ -48,7 +48,7 @@ export default async function SettingsPage() {
                 )}
               </Row>
               <Row label="Artwork">
-                {mode.imageProvider === "mock" ? <Badge tone="gold">Demo art</Badge> : <Badge tone="success">{mode.imageProvider}</Badge>}
+                <Badge tone="violet">Your uploads</Badge>
               </Row>
             </dl>
             <AIConnectionTest />

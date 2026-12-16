@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NotFoundError } from "@/lib/data/repository";
-import { UserFacingError } from "@/lib/services/characters";
+import { UserFacingError } from "./errors";
 import { AIError } from "@/lib/ai/types";
 
 export type ActionResult<T = undefined> =

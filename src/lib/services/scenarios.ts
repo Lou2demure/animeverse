@@ -1,10 +1,12 @@
 import "server-only";
 import type { CastOption } from "@/components/scenarios/scenario-sections";
+import type { VisualLibrary } from "@/components/scenarios/scenario-visuals";
 import type { DataRepository } from "@/lib/data/repository";
 
 /** Characters available for a scenario cast, with their default relationship. */
 export async function getCastOptions(repo: DataRepository): Promise<CastOption[]> {
   const summaries = await repo.listCharacters({ limit: 200 });
+  // TODO(perf): one query for default relationships instead of N getCharacter calls.
   const full = await Promise.all(summaries.map((s) => repo.getCharacter(s.id)));
   return summaries
     .map((s, i) => ({
@@ -15,4 +17,14 @@ export async function getCastOptions(repo: DataRepository): Promise<CastOption[]
       defaultRelationshipType: full[i]?.defaultRelationship.type ?? "strangers",
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The user's uploaded art, for the scenario builder's Visuals step. */
+export async function getVisualLibrary(repo: DataRepository): Promise<VisualLibrary> {
+  const [backgrounds, illustrations, characterImages] = await Promise.all([
+    repo.listLibraryAssets("background"),
+    repo.listLibraryAssets("illustration"),
+    repo.listAllCharacterImages(),
+  ]);
+  return { backgrounds, illustrations, characterImages };
 }

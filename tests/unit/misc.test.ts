@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { decodePrefs, encodePrefs } from "@/lib/config/ui-prefs";
 import { isDemoMode, resetEnvCache, resolvedAIProvider, env } from "@/lib/config/env";
-import { MockImageProvider } from "@/lib/images/providers/mock";
 import { assertOwnedKey } from "@/lib/storage";
 
 describe("ui prefs cookie", () => {
@@ -44,23 +43,6 @@ describe("environment modes", () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = "";
     resetEnvCache();
     expect(isDemoMode()).toBe(true);
-  });
-});
-
-describe("mock image provider", () => {
-  it("is deterministic and marked as demo art", async () => {
-    const p = new MockImageProvider();
-    const a = await p.generate({ kind: "background", prompt: "rooftop at dusk", width: 640, height: 360 });
-    const b = await p.generate({ kind: "background", prompt: "rooftop at dusk", width: 640, height: 360 });
-    const svg = new TextDecoder().decode(a.bytes);
-    expect(a.mimeType).toBe("image/svg+xml");
-    expect(svg).toContain("demo art");
-    expect(Buffer.from(a.bytes).equals(Buffer.from(b.bytes))).toBe(true);
-  });
-
-  it("escapes prompt text", async () => {
-    const out = await new MockImageProvider().generate({ kind: "cinematic", prompt: '<script>"x"</script>', width: 10, height: 10 });
-    expect(new TextDecoder().decode(out.bytes)).not.toContain("<script>");
   });
 });
 
