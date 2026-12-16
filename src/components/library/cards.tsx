@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Clock, Images, Users } from "lucide-react";
 import type { CharacterSummary, ScenarioSummary, StorySessionSummary } from "@/lib/data/types";
 import { relativeTime } from "@/lib/utils/cn";
+import { ENDING_LABEL, ENDING_TONE } from "@/lib/story/types";
 import { Badge, Panel } from "@/components/ui/panel";
 
 export function CharacterCard({ character }: { character: CharacterSummary }) {
@@ -74,14 +75,21 @@ export function StoryCard({ story, actions }: { story: StorySessionSummary; acti
     <Panel className="relative p-5 transition hover:-translate-y-0.5 hover:shadow-glow" data-testid="story-card">
       <div className="mb-2 flex gap-1.5">
         <Badge tone={story.status === "active" ? "accent" : story.status === "completed" ? "success" : "default"}>
-          {story.status}
+          {story.status === "completed" ? "ended" : story.status}
         </Badge>
-        {story.chapterIndex && <Badge tone="gold">Chapter {story.chapterIndex}</Badge>}
+        {story.ending ? (
+          <Badge tone={ENDING_TONE[story.ending.kind]} data-testid="ending-badge">
+            {ENDING_LABEL[story.ending.kind]}
+          </Badge>
+        ) : (
+          story.chapterIndex && <Badge tone="gold">Chapter {story.chapterIndex}</Badge>
+        )}
       </div>
       <Link href={`/play/${story.id}`} className="font-display text-lg font-semibold text-ink after:absolute after:inset-0">
         {story.title}
       </Link>
       {story.scenarioTitle && <p className="text-sm text-ink-muted">{story.scenarioTitle}</p>}
+      {story.ending && <p className="mt-1 text-sm italic text-ink-muted">&ldquo;{story.ending.title}&rdquo;</p>}
       <div className="mt-3 flex items-center justify-between gap-2">
         <p className="text-xs text-ink-faint">
           {story.messageCount} lines · played {relativeTime(story.lastPlayedAt)}

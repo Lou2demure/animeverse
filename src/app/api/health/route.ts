@@ -8,11 +8,12 @@ export const dynamic = "force-dynamic";
  * One table (or function) introduced by each migration, newest last. A
  * missing one means the live database is behind the code.
  */
-const SCHEMA_PROBES: { migration: string; table: string }[] = [
+const SCHEMA_PROBES: { migration: string; table: string; columns?: string }[] = [
   { migration: "20261216000001_foundation", table: "story_sessions" },
   { migration: "20261216000004_user_uploaded_visuals", table: "scenario_locations" },
   { migration: "20261216000006_asset_packs", table: "asset_packs" },
   { migration: "20261216000010_branch_from_turn", table: "story_turn_states" },
+  { migration: "20261216000012_story_endings", table: "story_sessions", columns: "ending" },
 ];
 
 /**
@@ -29,8 +30,8 @@ export async function GET(req: NextRequest) {
   const missing: string[] = [];
   for (const probe of SCHEMA_PROBES) {
     // Anonymous requests see no rows (RLS), but a missing table is an error.
-    const { error } = await db.from(probe.table).select("*", { head: true, count: "exact" }).limit(0);
-    if (error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|Could not find the table/i.test(error.message))) {
+    const { error } = await db.from(probe.table).select(probe.columns ?? "*", { head: true, count: "exact" }).limit(0);
+    if (error && (error.code === "42P01" || error.code === "PGRST205" || error.code === "42703" || /does not exist|Could not find the table|column .* not exist/i.test(error.message))) {
       missing.push(probe.migration);
     } else if (error && error.code !== "42501") {
       return NextResponse.json({ ...summary, ok: false, schema: `check failed: ${error.message}` }, { status: 503 });

@@ -10,6 +10,7 @@ import { AssetImage } from "@/components/ui/asset-image";
 import { assetUrl, thumbUrl } from "@/lib/visuals/urls";
 import { requireSession } from "@/lib/auth/session";
 import { PACING, RELATIONSHIP_TYPES } from "@/lib/data/schemas";
+import { ENDING_KINDS, ENDING_LABEL, ENDING_TONE } from "@/lib/story/types";
 
 /** Story and image-description AI calls run as server actions on this page; give them room on Vercel. */
 export const maxDuration = 300;
@@ -27,6 +28,9 @@ export default async function ScenarioPage({ params }: PageProps<"/scenarios/[id
   const bgOf = new Map(backgrounds.map((b) => [b.id, b]));
   const defaultLoc = s.locations.find((l) => l.isDefault) ?? s.locations[0];
   const heroBg = defaultLoc?.backgroundId ? bgOf.get(defaultLoc.backgroundId) : undefined;
+  const stories = (await repo.listSessions()).filter((x) => x.scenarioId === s.id);
+  const endings = stories.filter((x) => x.ending);
+  const kindsFound = new Set(endings.map((x) => x.ending!.kind));
 
   return (
     <div className="space-y-8">
@@ -94,6 +98,36 @@ export default async function ScenarioPage({ params }: PageProps<"/scenarios/[id
         </div>
 
         <aside className="space-y-6">
+          {stories.length > 0 && (
+            <Panel className="p-6" data-testid="scenario-endings">
+              <h2 className="mb-1 font-display text-xl font-semibold">Endings you&rsquo;ve found</h2>
+              <p className="mb-3 text-xs text-ink-muted">
+                {kindsFound.size} of {ENDING_KINDS.length} kinds of ending · {stories.length} playthrough{stories.length === 1 ? "" : "s"}
+              </p>
+              {endings.length ? (
+                <ul className="space-y-2">
+                  {endings.map((x) => (
+                    <li key={x.id} className="text-sm">
+                      <Link href={`/play/${x.id}`} className="text-ink hover:text-accent">
+                        {x.ending!.title}
+                      </Link>{" "}
+                      <Badge tone={ENDING_TONE[x.ending!.kind]}>{ENDING_LABEL[x.ending!.kind]}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-ink-faint">No endings yet. Play on: your choices decide how it ends.</p>
+              )}
+              {stories.length > endings.length && (
+                <p className="mt-3 border-t border-line pt-3 text-xs text-ink-muted">
+                  {stories.length - endings.length} still in progress ·{" "}
+                  <Link href="/stories" className="text-accent hover:underline">
+                    Continue a story
+                  </Link>
+                </p>
+              )}
+            </Panel>
+          )}
           <Panel className="p-6">
             <h2 className="mb-3 font-display text-xl font-semibold">Protagonist</h2>
             {s.protagonist ? (

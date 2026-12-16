@@ -7,10 +7,10 @@ import { ArrowLeft, BookOpen, Check, FastForward, GitBranch, History, Loader2, P
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { DialogueBox } from "@/components/scene/dialogue-box";
 import { VisualStage } from "@/components/scene/visual-stage";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import type { UserSettings } from "@/lib/data/types";
 import { branchStoryAction, playTurnAction } from "@/lib/story/actions";
-import type { StoryMessage } from "@/lib/story/types";
+import { ENDING_LABEL, type StoryMessage } from "@/lib/story/types";
 import type { PlayView } from "@/lib/story/view";
 import { cn } from "@/lib/utils/cn";
 import type { VisualCatalog } from "@/lib/visuals/catalog";
@@ -146,6 +146,7 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
           <p className="text-xs text-ink-faint" data-testid="play-status">
             {chapter && `Chapter ${chapter.index} · `}Turn {turn}
             {location && ` · ${location.name}`}
+            {ended && " · The end"}
             {view.session.parentId && (
               <Link href={`/play/${view.session.parentId}`} className="ml-2 text-accent hover:underline">
                 Open the original
@@ -179,7 +180,7 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
           confirmLabel="Branch"
           confirmVariant="primary"
           ariaLabel="Branch"
-          disabled={pending || turn === 0}
+          disabled={pending || turn === 0 || ended}
           onConfirm={async () => {
             const res = await branchStoryAction(view.session.id);
             if (res && !res.ok) setError({ message: res.error, retry: null, conflict: false });
@@ -256,8 +257,10 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
         <p className="flex items-center justify-center gap-2 py-4 text-sm text-ink-muted" role="status" data-testid="story-thinking">
           <Loader2 className="h-4 w-4 animate-spin" /> The story continues…
         </p>
+      ) : ended && atEnd ? (
+        <EndingCard view={view} onLookBack={() => setPanel("backlog")} />
       ) : ended ? (
-        <p className="py-4 text-center text-sm text-ink-muted">This story has ended.</p>
+        <p className="py-2 text-center text-xs text-ink-faint">Click the dialogue or press Space to continue</p>
       ) : turn === 0 ? (
         <div className="flex justify-center py-2">
           <Button size="lg" onClick={() => send({ type: "opening" })}>
@@ -301,6 +304,30 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
         }
       />
       <StoryNotesModal open={panel === "notes"} onClose={() => setPanel(null)} view={view} usedMemoryIds={usedMemoryIds} showValues={settings.showRelationshipHud} />
+    </div>
+  );
+}
+
+function EndingCard({ view, onLookBack }: { view: PlayView; onLookBack: () => void }) {
+  const ending = view.session.ending;
+  return (
+    <div className="vn-panel rounded-2xl px-6 py-6 text-center" data-testid="ending-card" data-kind={ending?.kind ?? ""} role="status">
+      <p className="text-xs uppercase tracking-[0.3em] text-accent">{ending ? ENDING_LABEL[ending.kind] : "The end"}</p>
+      <p className="mt-1 font-display text-3xl font-semibold text-ink">{ending?.title ?? "This story has ended"}</p>
+      {ending?.epilogue && <p className="mx-auto mt-3 max-w-2xl whitespace-pre-line text-sm leading-relaxed text-ink-muted">{ending.epilogue}</p>}
+      <p className="mt-4 text-xs text-ink-faint">
+        Every ending comes from the choices you made. To find another, branch from an earlier turn: this ending stays as it is.
+      </p>
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        <Button size="sm" icon={<History className="h-4 w-4" />} onClick={onLookBack}>
+          Choose differently
+        </Button>
+        {view.session.scenarioId && (
+          <ButtonLink href={`/scenarios/${view.session.scenarioId}`} variant="secondary" size="sm">
+            Endings you&rsquo;ve found
+          </ButtonLink>
+        )}
+      </div>
     </div>
   );
 }

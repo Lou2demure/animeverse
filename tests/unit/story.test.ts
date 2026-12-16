@@ -273,6 +273,34 @@ describe("chapters", () => {
   });
 });
 
+describe("endings", () => {
+  const end = { title: "  Hikari: Together ", kind: "happy" as const, epilogue: "Years later." };
+  it("ignores an ending that comes too early or has an unknown kind", () => {
+    const st = baseState();
+    expect(validateTurn(output({ state: { ending: end } }), { state: st, catalog: catalogFor(st), playerInput: null }).delta.ending).toBeNull();
+    st.session.turn = 9;
+    const bad = { ...end, kind: "weird" } as unknown as typeof end;
+    expect(validateTurn(output({ state: { ending: bad } }), { state: st, catalog: catalogFor(st), playerInput: null }).delta.ending).toBeNull();
+  });
+  it("ends the story: no more choices, chapter closed, remembered; a chapter end is dropped", () => {
+    const st = baseState();
+    st.session.turn = 9;
+    const { delta } = validateTurn(output({ state: { ending: end, chapterEnd: { title: "x", summary: "" } } }), { state: st, catalog: catalogFor(st), playerInput: null });
+    expect(delta.ending).toEqual({ title: "Hikari: Together", kind: "happy", epilogue: "Years later." });
+    expect(delta.chapterEnd).toBeNull();
+    let n = 0;
+    const next = applyDeltaToState(st, delta, () => `e${n++}`, "2026-01-01T00:00:00Z");
+    expect(next.session).toMatchObject({ status: "completed", pendingChoices: [], ending: { kind: "happy", turn: 10 } });
+    expect(next.chapters.at(-1)?.status).toBe("completed");
+    expect(next.memories.find((m) => m.importance === 10)?.content).toContain('The story ended: "Hikari: Together"');
+    // a snapshot taken after the end rewinds to an open story at an earlier turn
+    const before = takeSnapshot(st);
+    const rewound = rewindTo(next, before);
+    expect(rewound.session.status).toBe("active");
+    expect(rewound.session.ending ?? null).toBeNull();
+  });
+});
+
 describe("applyDeltaToState", () => {
   it("records the player's decision as a memory and fires consequences", () => {
     const state = baseState();
@@ -432,6 +460,26 @@ describe("story engine with the demo storyteller", () => {
     expect(s.session.stage?.characters).toHaveLength(2);
     expect(s.npcRelationships).toEqual([expect.objectContaining({ fromId: a, toId: b, jealousy: 4 })]);
     await repo.deleteStory(id);
+  });
+
+  it("reaches an ending, refuses more turns, and can be reopened from an earlier turn", async () => {
+    await engine.playTurn(ctx, storyId, { type: "continue", expectedTurn: 5 });
+    await engine.playTurn(ctx, storyId, { type: "continue", expectedTurn: 6 });
+    await engine.playTurn(ctx, storyId, { type: "free", text: "Goodbye, Hikari.", expectedTurn: 7 });
+    const s = (await repo.getStory(storyId))!;
+    expect(s.session.status).toBe("completed");
+    expect(s.session.ending).toMatchObject({ turn: 8, title: expect.stringContaining("Hikari") });
+    expect(s.session.pendingChoices).toEqual([]);
+    expect(s.messages.some((m) => m.content === "And so, this story comes to its end.")).toBe(true);
+    await expect(engine.playTurn(ctx, storyId, { type: "continue", expectedTurn: 8 })).rejects.toThrow(/ended/);
+    const [summary] = await repo.listSessions();
+    expect(summary.ending).toEqual({ title: s.session.ending!.title, kind: s.session.ending!.kind });
+    const again = await repo.branchStory(storyId, "Seiran (turn 7)", 7);
+    const b = (await repo.getStory(again))!;
+    expect(b.session.status).toBe("active");
+    expect(b.session.ending ?? null).toBeNull();
+    expect(b.session.pendingChoices.length).toBeGreaterThan(0);
+    await repo.deleteStory(again);
   });
 
   it("lists the story and deletes it", async () => {

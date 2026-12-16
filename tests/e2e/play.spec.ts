@@ -18,6 +18,12 @@ async function finishTurn(page: Page) {
   await expect(panel).toBeVisible();
 }
 
+/** Jumps to the end of the current turn (Skip is disabled once there). */
+async function skipToEnd(page: Page) {
+  const skip = page.getByRole("button", { name: "Skip to choices" });
+  if (await skip.isEnabled()) await skip.click();
+}
+
 async function turnOf(page: Page) {
   return Number(await page.getByTestId("play-screen").getAttribute("data-turn"));
 }
@@ -26,6 +32,7 @@ test.describe("Phase 3: a playable story (demo mode)", () => {
   test.skip(({ isMobile }) => isMobile, "Desktop flow; mobile layout covered in foundation tests");
 
   test("start → choices and free text → reload resumes with memories, relationships and consequences", async ({ page }) => {
+    test.setTimeout(120_000);
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
 
@@ -164,6 +171,35 @@ test.describe("Phase 3: a playable story (demo mode)", () => {
     await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "2");
     await page.getByRole("button", { name: "Skip to choices" }).click();
     await expect(page.getByTestId("choice")).toHaveCount(3);
+
+    // ---- The original plays on to an ending ----
+    await page.goto(playUrl);
+    for (const next of [6, 7]) {
+      await skipToEnd(page);
+      await page.getByRole("button", { name: "Stay quiet and let the scene continue" }).click();
+      await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", String(next), { timeout: 15_000 });
+    }
+    await skipToEnd(page);
+    await page.getByPlaceholder("Or write what you say or do…").fill("Goodbye, Hikari.");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "8", { timeout: 15_000 });
+    await skipToEnd(page);
+    const ending = page.getByTestId("ending-card");
+    await expect(ending).toBeVisible();
+    await expect(ending).toContainText("Hikari:");
+    await expect(page.getByTestId("action-panel")).toHaveCount(0);
+    await expect(page.getByTestId("play-status")).toContainText("The end");
+    await expect(page.getByRole("button", { name: "Branch", exact: true })).toBeDisabled();
+    await page.reload();
+    await skipToEnd(page);
+    await ending.getByRole("button", { name: "Choose differently" }).click();
+    await expect(page.getByRole("button", { name: "Branch from turn 7" })).toBeVisible();
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await ending.getByRole("link", { name: "Endings you’ve found" }).click();
+    await expect(page.getByTestId("scenario-endings")).toContainText("1 of 4 kinds of ending");
+    await expect(page.getByTestId("scenario-endings")).toContainText("Hikari:");
+    await page.goto("/stories");
+    await expect(page.getByTestId("ending-badge")).toHaveCount(1);
 
     // ---- Stories page lists all three; Continue resumes; delete removes them ----
     await page.goto("/home");

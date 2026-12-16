@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { UserFacingError } from "@/lib/utils/errors";
 import { NotFoundError, type AssetUsage, type DataRepository } from "./repository";
 import { keywordsOf } from "@/lib/story/memory";
-import { StoryConflictError, type KnowledgeHow, type StoryInit, type StorySnapshot, type StoryState, type TurnDelta } from "@/lib/story/types";
+import { StoryConflictError, type EndingKind, type KnowledgeHow, type StoryInit, type StorySnapshot, type StoryState, type TurnDelta } from "@/lib/story/types";
 import {
   backgroundSchema,
   behaviorSchema,
@@ -698,7 +698,7 @@ export class SupabaseRepository implements DataRepository {
       status: s.status,
       chapterIndex: (s.chapters as unknown as { index: number } | null)?.index ?? null,
       scenarioId: s.scenario_id,
-      ending: s.ending ? { title: (s.ending as { title: string }).title, kind: (s.ending as { kind: string }).kind } : null,
+      ending: s.ending ? { title: (s.ending as { title: string }).title, kind: (s.ending as { kind: EndingKind }).kind } : null,
       messageCount: s.message_count,
       lastPlayedAt: s.last_played_at,
     }));

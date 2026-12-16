@@ -349,6 +349,19 @@ export function applyDeltaToState(state: StoryState, delta: TurnDelta, ids: () =
     s.session.status = "completed";
     s.session.ending = { ...delta.ending, turn: delta.turn };
     s.session.pendingChoices = [];
+    const ch = s.chapters.at(-1);
+    if (ch) ch.status = "completed";
+    s.memories.push({
+      id: ids(),
+      characterId: null,
+      type: "milestone",
+      content: endingMemory(delta.ending),
+      importance: 10,
+      epistemic: "witnessed",
+      aboutProtagonist: true,
+      keywords: [],
+      turn: delta.turn,
+    });
   }
   if (delta.chapterEnd) {
     if (!s.chapters.length) s.chapters.push({ index: 1, title: "", summary: "", status: "active", startedTurn: 1 });
@@ -369,6 +382,10 @@ export function applyDeltaToState(state: StoryState, delta: TurnDelta, ids: () =
   }
   s.session.lastPlayedAt = now;
   return s;
+}
+
+export function endingMemory(end: { title: string; epilogue: string }) {
+  return `The story ended: "${end.title}". ${end.epilogue}`.slice(0, 1200);
 }
 
 export function chapterMemory(index: number, end: { title: string; summary: string }) {

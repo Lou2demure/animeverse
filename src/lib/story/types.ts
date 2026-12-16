@@ -228,6 +228,14 @@ export class StoryConflictError extends Error {
 export const ENDING_KINDS = ["happy", "bittersweet", "tragic", "open"] as const;
 export type EndingKind = (typeof ENDING_KINDS)[number];
 export type StoryEnding = { title: string; kind: EndingKind; epilogue: string; turn: number };
+export const ENDING_LABEL: Record<EndingKind, string> = {
+  happy: "Happy ending",
+  bittersweet: "Bittersweet ending",
+  tragic: "Tragic ending",
+  open: "Open ending",
+};
+/** Badge tone per ending kind. */
+export const ENDING_TONE = { happy: "success", bittersweet: "gold", tragic: "violet", open: "accent" } as const satisfies Record<EndingKind, string>;
 /** The storyteller may not end a story before this turn. */
 export const MIN_ENDING_TURNS = 8;
 

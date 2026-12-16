@@ -1,3 +1,4 @@
+import type { EndingKind } from "@/lib/story/types";
 import { z } from "zod";
 
 /** Player-facing preferences, stored in profiles.settings (jsonb). */
@@ -62,7 +63,7 @@ export type StorySessionSummary = {
   id: string;
   title: string;
   scenarioId: string | null;
-  ending: { title: string; kind: string } | null;
+  ending: { title: string; kind: EndingKind } | null;
   scenarioTitle: string | null;
   status: "active" | "completed" | "abandoned";
   chapterIndex: number | null;

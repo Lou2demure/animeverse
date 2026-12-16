@@ -194,6 +194,42 @@ do $$ begin
   assert (select trust from relationship_states where session_id = (select v from ids where k='br') and target_character_id is null) = -5, 'branch moved on';
 end $$;
 
+-- Endings: the branch ends at turn 8; no more turns; branches keep or reopen it
+select public.apply_story_turn((select v from ids where k='br'), 7, jsonb_build_object(
+  'turn', 8, 'locationId', (select v from ids where k='l1'),
+  'beats', jsonb_build_array(jsonb_build_object('kind', 'narration', 'content', 'And so it ends.')),
+  'choices', jsonb_build_array('x', 'y'),
+  'ending', jsonb_build_object('title', 'Hikari: Together', 'kind', 'happy', 'epilogue', 'Years later, still friends.')));
+do $$ declare b uuid := (select v from ids where k='br'); begin
+  assert (select status from story_sessions where id = b) = 'completed', 'story completed';
+  assert (select ending_key from story_sessions where id = b) = 'happy', 'ending key';
+  assert (select ending ->> 'title' from story_sessions where id = b) = 'Hikari: Together', 'ending title';
+  assert (select (ending ->> 'turn')::int from story_sessions where id = b) = 8, 'ending turn';
+  assert (select pending_choices from story_sessions where id = b) = '[]'::jsonb, 'no choices after the end';
+  assert (select c.status from chapters c join story_sessions s on s.current_chapter_id = c.id where s.id = b) = 'completed', 'last chapter closed';
+  assert (select count(*) from story_memories where session_id = b and kind = 'milestone' and importance = 10) = 1, 'ending memory';
+  assert (select state -> 'session' ->> 'status' from story_turn_states where session_id = b and turn = 8) = 'completed', 'snapshot knows it ended';
+  assert (select status from story_sessions where id = (select v from ids where k='st')) = 'active', 'original still active';
+end $$;
+do $$ begin
+  perform public.apply_story_turn((select v from ids where k='br'), 8, '{"turn":9}');
+  assert false, 'played past the ending';
+exception when raise_exception then null; end $$;
+do $$ begin
+  perform public.apply_story_turn((select v from ids where k='st'), 6, jsonb_build_object('turn', 7,
+    'ending', jsonb_build_object('title', 'x', 'kind', 'weird', 'epilogue', '')));
+  assert false, 'bad ending kind accepted';
+exception when invalid_parameter_value then null; end $$;
+insert into ids select 'be', public.branch_story((select v from ids where k='br'), 'Ended copy');
+insert into ids select 'b7', public.branch_story((select v from ids where k='br'), 'Before the end', 7);
+do $$ begin
+  assert (select status from story_sessions where id = (select v from ids where k='be')) = 'completed', 'full copy stays ended';
+  assert (select ending ->> 'kind' from story_sessions where id = (select v from ids where k='be')) = 'happy', 'full copy keeps the ending';
+  assert (select status from story_sessions where id = (select v from ids where k='b7')) = 'active', 'earlier branch reopens';
+  assert (select ending from story_sessions where id = (select v from ids where k='b7')) is null, 'earlier branch has no ending';
+  assert (select ending_key from story_sessions where id = (select v from ids where k='b7')) is null, 'earlier branch has no ending key';
+end $$;
+
 -- Branch from an earlier turn: the story as it was right after turn 2
 insert into ids select 'b2', public.branch_story((select v from ids where k='st'), 'Seiran (turn 2)', 2);
 do $$ declare a uuid := (select v from ids where k='st'); b uuid := (select v from ids where k='b2'); begin
