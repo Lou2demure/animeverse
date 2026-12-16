@@ -255,7 +255,8 @@ test.describe("Phase 3: a playable story (demo mode)", () => {
     await page.getByLabel("Title").fill("Unfinished");
     await page.getByLabel("Story premise").fill("Something.");
     await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
-    await page.goto(page.url().replace(/\/edit.*$/, ""));
+    await expect(page).toHaveURL(/\/scenarios\/new\?draft=[0-9a-f-]{36}/);
+    await page.goto(page.url().replace(/\/new\?draft=([0-9a-f-]{36}).*$/, "/$1"));
     await expect(page.getByTestId("start-blocked")).toContainText("Mark this scenario ready");
     await expect(page.getByRole("button", { name: "Start story" })).toHaveCount(0);
   });
