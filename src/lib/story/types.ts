@@ -68,6 +68,8 @@ export type StoryMemory = {
   aboutProtagonist: boolean;
   keywords: string[];
   turn: number;
+  /** Demo store only: set when this memory was merged into a summary at that turn (inactive from then on). */
+  supersededAtTurn?: number;
 };
 
 export const KNOWLEDGE_HOW = ["witnessed", "told", "rumor", "deduced"] as const;
@@ -162,6 +164,8 @@ export type TurnDelta = {
   chapterEnd: { title: string; summary: string } | null;
   /** Ends the story. */
   ending: Omit<StoryEnding, "turn"> | null;
+  /** Old minor memories merged into one summary this turn (they stay in storage, inactive). */
+  consolidation: MemoryConsolidation | null;
 };
 
 export type StoryInit = {
@@ -218,6 +222,8 @@ export function rewindTo(s: StoryState, snap: TurnSnapshot): StoryState {
   c.session.ending = snap.session.ending ?? null;
   c.messages = c.messages.filter((m) => m.turn <= t);
   c.memories = c.memories.filter((m) => m.turn <= t);
+  // Memories merged into a summary after this turn are active again (the summary is gone).
+  for (const m of c.memories) if (m.supersededAtTurn !== undefined && m.supersededAtTurn > t) delete m.supersededAtTurn;
   c.events = c.events.filter((e) => e.turn <= t);
   for (const e of c.events) e.knowledge = (e.knowledge ?? []).filter((k) => (k.turn ?? e.turn) <= t);
   c.characters = structuredClone(snap.characters);
@@ -235,6 +241,15 @@ export class StoryConflictError extends Error {
     this.name = "StoryConflictError";
   }
 }
+
+export type MemoryConsolidation = {
+  characterId: string;
+  memoryIds: string[];
+  content: string;
+  keywords: string[];
+  importance: number;
+  aboutProtagonist: boolean;
+};
 
 export const ENDING_KINDS = ["happy", "bittersweet", "tragic", "open"] as const;
 export type EndingKind = (typeof ENDING_KINDS)[number];

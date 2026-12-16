@@ -17,6 +17,7 @@ const DEFAULTS: Record<AITask, { effort: Effort; maxTokens: number }> = {
   retrieve_memory_queries: { effort: "low", maxTokens: 2048 },
   extract_memories: { effort: "medium", maxTokens: 8000 },
   summarize_story: { effort: "medium", maxTokens: 8000 },
+  consolidate_memories: { effort: "low", maxTokens: 4096 },
   update_relationships: { effort: "medium", maxTokens: 4096 },
   update_story_state: { effort: "medium", maxTokens: 8000 },
   plan_visuals: { effort: "low", maxTokens: 4096 },

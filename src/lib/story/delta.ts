@@ -265,6 +265,8 @@ export function validateTurn(
       summary: out.state.summary ? text(out.state.summary, 2000) : null,
       chapterEnd,
       ending,
+      // Filled in by the engine (a separate, optional step), never by the storyteller.
+      consolidation: null,
     },
     warnings,
   };
@@ -360,6 +362,22 @@ export function applyDeltaToState(state: StoryState, delta: TurnDelta, ids: () =
       epistemic: "witnessed",
       aboutProtagonist: true,
       keywords: [],
+      turn: delta.turn,
+    });
+  }
+  const merge = delta.consolidation;
+  if (merge) {
+    const ids_ = new Set(merge.memoryIds);
+    for (const m of s.memories) if (ids_.has(m.id)) m.supersededAtTurn = delta.turn;
+    s.memories.push({
+      id: ids(),
+      characterId: merge.characterId,
+      type: "experience",
+      content: merge.content,
+      importance: merge.importance,
+      epistemic: "witnessed",
+      aboutProtagonist: merge.aboutProtagonist,
+      keywords: merge.keywords,
       turn: delta.turn,
     });
   }

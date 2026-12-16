@@ -596,6 +596,7 @@ export class DemoRepository implements DataRepository {
       ...rest,
       messages: rest.messages.slice(-messageLimit),
       consequences: s.consequences.filter((c) => c.status === "pending"),
+      memories: s.memories.filter((m) => m.supersededAtTurn === undefined),
       events: s.events.slice(0, 20),
       saves: s.saves ?? [],
     };

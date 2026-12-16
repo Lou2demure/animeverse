@@ -14,6 +14,7 @@ export const AI_TASKS = [
   "retrieve_memory_queries",
   "extract_memories",
   "summarize_story",
+  "consolidate_memories",
   "update_relationships",
   "update_story_state",
   "plan_visuals",

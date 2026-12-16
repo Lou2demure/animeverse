@@ -6,6 +6,7 @@ import type { AppUser } from "@/lib/data/types";
 import { UserFacingError } from "@/lib/utils/errors";
 import { buildVisualCatalog, type VisualCatalog } from "@/lib/visuals/catalog";
 import { validateTurn } from "./delta";
+import { CONSOLIDATE_SYSTEM, consolidationPrompt, consolidationSchema, fallbackSummary, pickConsolidation, toConsolidation, validConsolidation } from "./consolidate";
 import { mentionedIn, rankMemories } from "./memory";
 import { NARRATE_SYSTEM, buildTurnContext, turnOutputSchema } from "./narrate";
 import { initialRelationship, StoryConflictError, type StorySnapshot, type StoryState, type TurnDelta } from "./types";
@@ -184,7 +185,36 @@ export async function playTurn(ctx: Ctx, storyId: string, input: TurnInput): Pro
   );
 
   const { delta, warnings } = validateTurn(result.data, { state, catalog, playerInput });
+  delta.consolidation = await consolidateOldMemories(ctx, storyId, state, delta.turn);
   await ctx.repo.applyTurn(storyId, state.session.turn, delta);
   if (warnings.length) console.warn(`[story ${storyId}] turn ${delta.turn}:`, warnings.join(" | "));
   return { turn: delta.turn, usedMemoryIds: memories.map((m) => m.id), warnings, isMock: result.isMock };
+}
+
+/**
+ * Merges a character's old minor memories into one summary, saved with this
+ * turn. Best effort: if the AI call fails, a plain digest is used instead;
+ * the turn itself never fails because of this.
+ */
+async function consolidateOldMemories(ctx: Ctx, storyId: string, state: StoryState, turn: number) {
+  const pick = pickConsolidation(state.memories, turn);
+  if (!pick) return null;
+  const name = state.snapshot.cast.find((c) => c.characterId === pick.characterId)?.name ?? "Someone";
+  let summary = fallbackSummary(name, pick.memories);
+  let keywords: string[] = [];
+  try {
+    const r = await getAI().run(
+      {
+        task: "consolidate_memories",
+        system: CONSOLIDATE_SYSTEM,
+        messages: [{ role: "user", content: consolidationPrompt(name, pick.memories) }],
+        schema: consolidationSchema,
+      },
+      { userId: ctx.user.id, sessionId: storyId },
+    );
+    if (r.data.summary.trim()) ({ summary, keywords } = r.data);
+  } catch (err) {
+    console.warn(`[story ${storyId}] memory consolidation fell back to a digest:`, err instanceof Error ? err.message : err);
+  }
+  return validConsolidation(toConsolidation(pick, summary, keywords), state);
 }

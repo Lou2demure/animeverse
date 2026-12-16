@@ -10,6 +10,7 @@ import type { TurnOutput } from "@/lib/story/narrate";
 import { initialRelationship, rewindTo, StoryConflictError, takeSnapshot, type StoryMemory, type StoryState } from "@/lib/story/types";
 import { toPlayView } from "@/lib/story/view";
 import { buildRecap } from "@/lib/story/recap";
+import { CONSOLIDATION, fallbackSummary, pickConsolidation, toConsolidation, validConsolidation } from "@/lib/story/consolidate";
 import { buildVisualCatalog, type VisualCatalog } from "@/lib/visuals/catalog";
 
 process.env.AI_PROVIDER = "mock";
@@ -328,6 +329,47 @@ describe("applyDeltaToState", () => {
   });
 });
 
+describe("memory consolidation", () => {
+  const old = (i: number, p: Partial<StoryMemory> = {}) => mem({ id: `m${i}`, content: `moment ${i}`, importance: 2, turn: i, ...p });
+  it("only merges old, minor, first-hand, everyday memories of one character, once there are enough", () => {
+    const ms = Array.from({ length: CONSOLIDATION.minCount }, (_, i) => old(i + 1));
+    const turn = CONSOLIDATION.minCount + CONSOLIDATION.minAge;
+    expect(pickConsolidation(ms, turn)?.memories).toHaveLength(CONSOLIDATION.minCount);
+    // one is too recent → not enough
+    expect(pickConsolidation(ms, turn - 1)).toBeNull();
+    // promises, hearsay, important memories and story-level memories never count
+    const mixed = [...ms.slice(0, -1), old(90, { type: "promise", turn: 1 })];
+    expect(pickConsolidation(mixed, turn)).toBeNull();
+    expect(pickConsolidation([...ms.slice(0, -1), old(91, { epistemic: "told", turn: 1 })], turn)).toBeNull();
+    expect(pickConsolidation([...ms.slice(0, -1), old(92, { importance: 6, turn: 1 })], turn)).toBeNull();
+    expect(pickConsolidation(ms.map((m) => ({ ...m, characterId: null })), turn)).toBeNull();
+  });
+
+  it("is saved with the turn, hides the originals, and branching from before brings them back", () => {
+    const st = baseState();
+    st.session.turn = 30;
+    st.memories = Array.from({ length: 10 }, (_, i) => old(i + 1));
+    const pick = pickConsolidation(st.memories, 31)!;
+    const c = validConsolidation(toConsolidation(pick, fallbackSummary("Hikari", pick.memories), ["gate"]), st)!;
+    expect(c.content).toMatch(/^Hikari remembers, from turns 1–10: moment 1; moment 2/);
+    expect(c.importance).toBe(3);
+    expect(c.keywords).toContain("gate");
+    const snap = takeSnapshot(st);
+    const { delta } = validateTurn(output({}), { state: st, catalog: catalogFor(st), playerInput: null });
+    delta.consolidation = c;
+    let n = 0;
+    const next = applyDeltaToState(st, delta, () => `n${n++}`, "2026-01-01T00:00:00Z");
+    expect(next.memories.filter((m) => m.supersededAtTurn === 31)).toHaveLength(10);
+    expect(next.memories.find((m) => m.content === c.content)).toMatchObject({ characterId: A, turn: 31, importance: 3 });
+    // a second merge of the same (now inactive) memories is rejected
+    expect(validConsolidation(c, next)).toBeNull();
+    // rewinding to turn 30 drops the summary and reactivates the originals
+    const back = rewindTo(next, snap);
+    expect(back.memories.some((m) => m.content === c.content)).toBe(false);
+    expect(back.memories.filter((m) => m.supersededAtTurn !== undefined)).toHaveLength(0);
+  });
+});
+
 describe("buildRecap", () => {
   it("has nothing to recap before turn 2", () => {
     const st = baseState();
@@ -536,6 +578,23 @@ describe("story engine with the demo storyteller", () => {
     expect(b.session.ending ?? null).toBeNull();
     expect(b.session.pendingChoices.length).toBeGreaterThan(0);
     await repo.deleteStory(again);
+  });
+
+  it("merges a character's old minor memories during a turn (demo storyteller)", async () => {
+    const sc = (await repo.listSessions()).find((x) => x.id === storyId)!.scenarioId!;
+    const id = await engine.startStory(ctx, sc);
+    const hikari = (await repo.getStory(id))!.snapshot.cast[0].characterId;
+    await repo.mutate((d) => {
+      const st = d.stories.find((x) => x.session.id === id)!;
+      st.session.turn = 20;
+      for (let i = 0; i < 9; i++) st.memories.push(mem({ id: crypto.randomUUID(), characterId: hikari, content: `tea break ${i}`, importance: 2, turn: 1 }));
+    });
+    await engine.playTurn(ctx, id, { type: "continue", expectedTurn: 20 });
+    const s = (await repo.getStory(id))!;
+    expect(s.memories.filter((m) => m.content.startsWith("tea break"))).toHaveLength(0);
+    const summary = s.memories.find((m) => m.content.includes("[Demo] Hikari remembers 9 small moments"));
+    expect(summary).toMatchObject({ characterId: hikari, turn: 21 });
+    await repo.deleteStory(id);
   });
 
   it("lists the story and deletes it", async () => {

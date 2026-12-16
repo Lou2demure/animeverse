@@ -270,6 +270,44 @@ do $$ begin
   assert false, 'branched from the future';
 exception when raise_exception then null; end $$;
 
+-- Memory consolidation on the turn-2 branch (now at turn 3): three old minor memories merge into one
+-- (as if saved during turn 1: same transaction time as that turn)
+insert into character_memories (session_id, character_id, owner_id, content, importance, scene_index, created_at)
+select (select v from ids where k='b2'), (select v from ids where k='c1'), '00000000-0000-0000-0000-0000000000c1', 'small moment ' || i, 2, 1,
+       (select max(created_at) from dialogue_messages where session_id = (select v from ids where k='b2') and turn = 1)
+from generate_series(1, 3) i;
+select public.apply_story_turn((select v from ids where k='b2'), 3, jsonb_build_object(
+  'turn', 4, 'locationId', (select v from ids where k='l1'),
+  'beats', jsonb_build_array(jsonb_build_object('kind', 'narration', 'content', 'Time passes.')),
+  'choices', jsonb_build_array('a', 'b'),
+  'consolidation', jsonb_build_object('characterId', (select v from ids where k='c1'), 'content', 'Hikari remembers three small moments.',
+    'importance', 3, 'aboutProtagonist', true, 'keywords', jsonb_build_array('moments'),
+    'memoryIds', (select jsonb_agg(id) from character_memories where session_id = (select v from ids where k='b2') and content like 'small moment %'))));
+do $$ declare b uuid := (select v from ids where k='b2'); v_sum uuid; begin
+  select id into v_sum from character_memories where session_id = b and content = 'Hikari remembers three small moments.';
+  assert v_sum is not null, 'summary memory saved';
+  assert (select scene_index from character_memories where id = v_sum) = 4, 'summary stamped with the turn';
+  assert (select count(*) from character_memories where session_id = b and content like 'small moment %' and not is_active and superseded_by = v_sum and superseded_turn = 4) = 3, 'originals kept, inactive';
+end $$;
+-- a consolidation naming another character's or an inactive memory is ignored
+select public.apply_story_turn((select v from ids where k='b2'), 4, jsonb_build_object(
+  'turn', 5, 'locationId', (select v from ids where k='l1'),
+  'beats', jsonb_build_array(jsonb_build_object('kind', 'narration', 'content', 'More time.')),
+  'choices', jsonb_build_array('a', 'b'),
+  'consolidation', jsonb_build_object('characterId', (select v from ids where k='c1'), 'content', 'bogus',
+    'memoryIds', (select jsonb_agg(id) from character_memories where session_id = (select v from ids where k='b2') and content like 'small moment %'))));
+do $$ begin
+  assert not exists (select 1 from character_memories where content = 'bogus'), 'invalid consolidation ignored';
+end $$;
+insert into ids select 'm3', public.branch_story((select v from ids where k='b2'), 'before the merge', 3);
+insert into ids select 'm5', public.branch_story((select v from ids where k='b2'), 'after the merge');
+do $$ begin
+  assert (select count(*) from character_memories where session_id = (select v from ids where k='m3') and content like 'small moment %' and is_active) = 3, 'branch before the merge: originals active';
+  assert not exists (select 1 from character_memories where session_id = (select v from ids where k='m3') and content like 'Hikari remembers three%'), 'branch before the merge: no summary';
+  assert (select count(*) from character_memories where session_id = (select v from ids where k='m5') and content like 'small moment %' and not is_active and superseded_turn = 4) = 3, 'full copy keeps the merge';
+  assert (select count(*) from character_memories where session_id = (select v from ids where k='m5') and content like 'Hikari remembers three%' and is_active) = 1, 'full copy has the summary';
+end $$;
+
 -- Save slots: the current point under a name; the turn comes from the database
 insert into ids select 'sv', public.save_story_point((select v from ids where k='st'), '  ');
 insert into ids select 'sv2', public.save_story_point((select v from ids where k='st'), 'Before the rumor spreads');
