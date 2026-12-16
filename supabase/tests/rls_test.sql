@@ -135,4 +135,18 @@ do $$ begin
   assert (select count(*) from public.save_checkpoints) = 0, 'cascade saves';
 end $$;
 
+-- Every table in public has RLS on, and no policy opens anything to anonymous visitors.
+do $$ declare missing text; open_policies text; begin
+  select string_agg(tablename, ', ') into missing from pg_tables where schemaname = 'public' and not rowsecurity;
+  assert missing is null, 'tables without RLS: ' || missing;
+  select string_agg(tablename || '.' || policyname, ', ') into open_policies
+  from pg_policies where schemaname in ('public', 'storage') and (roles && array['anon', 'public']::name[]);
+  assert open_policies is null, 'policies open to anon/public: ' || open_policies;
+  -- every SECURITY DEFINER function pins its search_path
+  assert not exists (
+    select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.prosecdef
+      and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%')), 'definer function without search_path';
+end $$;
+
 \echo 'RLS tests passed'

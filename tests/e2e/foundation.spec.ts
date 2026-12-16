@@ -24,6 +24,7 @@ test.describe("Phase 1 foundation (demo mode)", () => {
       ["Characters", "Characters"],
       ["Scenarios", "Scenarios"],
       ["Stories", "Stories"],
+      ["Assets", "Assets"],
       ["Explore", "Explore"],
     ] as const) {
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: label }).click();

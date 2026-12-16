@@ -4,7 +4,16 @@ import { AIConnectionTest } from "@/components/settings/ai-status";
 import { SettingsForm } from "@/components/settings/settings-form";
 import { Badge, Panel, SectionHeader } from "@/components/ui/panel";
 import { requireSession } from "@/lib/auth/session";
-import { runtimeModeSummary } from "@/lib/config/env";
+import { env, runtimeModeSummary } from "@/lib/config/env";
+import { usageStore } from "@/lib/ai";
+import { ONE_DAY_MS } from "@/lib/ai/usage";
+
+const TASK_LABEL: Record<string, string> = {
+  narrate_turn: "Story turns",
+  consolidate_memories: "Memory upkeep",
+  analyze_reference_image: "Image descriptions",
+  ping: "Connection tests",
+};
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -12,6 +21,14 @@ export default async function SettingsPage() {
   const { user, repo } = await requireSession();
   const profile = await repo.getProfile();
   const mode = runtimeModeSummary();
+  const monthStart = new Date();
+  monthStart.setUTCDate(1);
+  monthStart.setUTCHours(0, 0, 0, 0);
+  const [usage, today] = await Promise.all([
+    usageStore().summary(user.id, monthStart).catch(() => null),
+    usageStore().countSince(user.id, ONE_DAY_MS).catch(() => null),
+  ]);
+  const dailyLimit = env().AI_DAILY_LIMIT_PER_USER;
 
   return (
     <>
@@ -48,10 +65,48 @@ export default async function SettingsPage() {
                 )}
               </Row>
               <Row label="Artwork">
-                {mode.imageProvider === "mock" ? <Badge tone="gold">Demo art</Badge> : <Badge tone="success">{mode.imageProvider}</Badge>}
+                <Badge tone="violet">Your uploads</Badge>
               </Row>
             </dl>
             <AIConnectionTest />
+          </Panel>
+
+          <Panel className="p-6" data-testid="ai-usage">
+            <SectionHeader kicker="Usage" title="AI this month" />
+            {usage === null ? (
+              <p className="text-sm text-ink-faint">Usage couldn&rsquo;t be loaded right now.</p>
+            ) : (
+              <>
+                <p className="mb-3 text-sm text-ink-muted">
+                  Last 24 hours: <span className="text-ink">{today ?? "?"}</span> of {dailyLimit} AI calls
+                </p>
+                {usage.length ? (
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left text-xs text-ink-faint">
+                        <th className="font-normal">Task</th>
+                        <th className="text-right font-normal">Calls</th>
+                        <th className="text-right font-normal">Tokens</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {usage.map((u) => (
+                        <tr key={u.task}>
+                          <td className="py-0.5 text-ink">{TASK_LABEL[u.task] ?? u.task}</td>
+                          <td className="text-right text-ink-muted">
+                            {u.calls}
+                            {u.failures > 0 && <span className="text-danger"> ({u.failures} failed)</span>}
+                          </td>
+                          <td className="text-right text-ink-muted">{(u.inputTokens + u.outputTokens).toLocaleString()}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p className="text-sm text-ink-faint">No AI calls yet this month.</p>
+                )}
+              </>
+            )}
           </Panel>
         </aside>
       </div>

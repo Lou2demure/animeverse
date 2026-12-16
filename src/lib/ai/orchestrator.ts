@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { taskConfig } from "./model-config";
 import { SlidingWindowLimiter } from "./rate-limit";
+import { ONE_DAY_MS, type UsageStore } from "./usage";
 import { AIError, type LLMMessage, type LLMProvider, type StructuredRequest, type Usage } from "./types";
 
 export type AIRequestLog = {
@@ -30,6 +31,9 @@ export type AIResult<T> = {
 type Deps = {
   provider: LLMProvider;
   limiter: SlidingWindowLimiter;
+  /** Durable usage counts (shared across instances) for the daily quota. */
+  usage?: UsageStore;
+  dailyLimit?: number;
   logger: AIRequestLogger;
   /** Extra attempts when the model's output fails schema validation. */
   maxValidationRetries?: number;
@@ -72,6 +76,19 @@ export class AIOrchestrator {
       model: provider.isMock ? "mock-narrator" : config.model,
     };
 
+    if (this.deps.usage && this.deps.dailyLimit && ctx.userId) {
+      let used = 0;
+      try {
+        used = await this.deps.usage.countSince(ctx.userId, ONE_DAY_MS);
+      } catch (err) {
+        // Never block play because the usage count couldn't be read; the per-minute limit still applies.
+        console.error("[ai] usage count failed", err);
+      }
+      if (used >= this.deps.dailyLimit) {
+        await safeLog(logger, { ...base, status: "rate_limited", attempts: 0, usage: null, latencyMs: 0, error: "daily limit" });
+        throw new AIError("You've reached today's limit for AI turns. It resets within 24 hours.", "rate_limited", false);
+      }
+    }
     const gate = limiter.take(ctx.userId ?? "anonymous");
     if (!gate.allowed) {
       await safeLog(logger, { ...base, status: "rate_limited", attempts: 0, usage: null, latencyMs: 0, error: null });
@@ -102,7 +119,8 @@ export class AIOrchestrator {
             attempts: attempt,
             usage: totals,
             latencyMs: Date.now() - started,
-            error: null,
+            // Keep why an earlier attempt was rejected: retries cost money.
+            error: attempt > 1 ? `retried after: ${lastIssue}`.slice(0, 500) : null,
           });
           return {
             data: parsed.data,
@@ -121,7 +139,7 @@ export class AIOrchestrator {
           { role: "assistant", content: JSON.stringify(result.output ?? null).slice(0, 8000) },
           {
             role: "user",
-            content: `Your previous reply did not match the required schema:\n${lastIssue}\nReply again with corrected JSON only.`,
+            content: `Your previous reply did not match the required schema:\n${lastIssue}\nReply again with the corrected result only.`,
           },
         ];
       } catch (err) {

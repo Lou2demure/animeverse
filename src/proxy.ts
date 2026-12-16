@@ -15,6 +15,9 @@ const PROTECTED_PREFIXES = [
   "/api/ai",
   "/api/files",
   "/api/me",
+  "/api/assets",
+  "/assets",
+  "/api/scenarios",
 ];
 
 /** Pages a signed-in user doesn't need (bounced to /home). */

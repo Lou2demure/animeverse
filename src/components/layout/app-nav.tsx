@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils/cn";
-import { NAV_ITEMS } from "./nav-items";
+import { MOBILE_HIDDEN, NAV_ITEMS } from "./nav-items";
 
 function useActive() {
   const pathname = usePathname();
@@ -49,9 +49,9 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Main"
-      className="vn-panel fixed inset-x-3 bottom-3 z-40 grid grid-cols-5 rounded-2xl px-1 py-1.5 lg:hidden"
+      className="vn-panel fixed inset-x-3 bottom-3 z-40 grid grid-cols-6 rounded-2xl px-0.5 py-1.5 lg:hidden"
     >
-      {NAV_ITEMS.filter((i) => i.href !== "/settings").map(({ href, label, icon: Icon }) => {
+      {NAV_ITEMS.filter((i) => !MOBILE_HIDDEN.has(i.href)).map(({ href, label, icon: Icon }) => {
         const active = isActive(href);
         return (
           <Link

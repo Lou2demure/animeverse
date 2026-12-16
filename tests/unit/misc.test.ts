@@ -1,7 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { decodePrefs, encodePrefs } from "@/lib/config/ui-prefs";
 import { isDemoMode, resetEnvCache, resolvedAIProvider, env } from "@/lib/config/env";
-import { MockImageProvider } from "@/lib/images/providers/mock";
 import { assertOwnedKey } from "@/lib/storage";
 
 describe("ui prefs cookie", () => {
@@ -47,23 +46,6 @@ describe("environment modes", () => {
   });
 });
 
-describe("mock image provider", () => {
-  it("is deterministic and marked as demo art", async () => {
-    const p = new MockImageProvider();
-    const a = await p.generate({ kind: "background", prompt: "rooftop at dusk", width: 640, height: 360 });
-    const b = await p.generate({ kind: "background", prompt: "rooftop at dusk", width: 640, height: 360 });
-    const svg = new TextDecoder().decode(a.bytes);
-    expect(a.mimeType).toBe("image/svg+xml");
-    expect(svg).toContain("demo art");
-    expect(Buffer.from(a.bytes).equals(Buffer.from(b.bytes))).toBe(true);
-  });
-
-  it("escapes prompt text", async () => {
-    const out = await new MockImageProvider().generate({ kind: "cinematic", prompt: '<script>"x"</script>', width: 10, height: 10 });
-    expect(new TextDecoder().decode(out.bytes)).not.toContain("<script>");
-  });
-});
-
 describe("storage keys", () => {
   const uid = "aaaaaaaa-0000-0000-0000-000000000001";
   it("accepts keys inside the user's folder", () => {
@@ -73,5 +55,25 @@ describe("storage keys", () => {
     expect(() => assertOwnedKey(uid, `bbbbbbbb-0000-0000-0000-000000000002/x.png`)).toThrow();
     expect(() => assertOwnedKey(uid, `${uid}/../other/x.png`)).toThrow();
     expect(() => assertOwnedKey(uid, `${uid}`)).toThrow();
+  });
+});
+
+describe("demo session secret", () => {
+  it("never uses the known development secret in production", async () => {
+    const { demoSessionSecret, resetEnvCache } = await import("@/lib/config/env");
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("DEMO_SESSION_SECRET", "");
+    resetEnvCache();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const a = demoSessionSecret();
+      expect(a).not.toBe("animeverse-insecure-dev-demo-secret");
+      expect(a).toHaveLength(64);
+      expect(demoSessionSecret()).toBe(a); // stable within the process
+    } finally {
+      warn.mockRestore();
+      vi.unstubAllEnvs();
+      resetEnvCache();
+    }
   });
 });

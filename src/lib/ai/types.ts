@@ -14,6 +14,7 @@ export const AI_TASKS = [
   "retrieve_memory_queries",
   "extract_memories",
   "summarize_story",
+  "consolidate_memories",
   "update_relationships",
   "update_story_state",
   "plan_visuals",
@@ -41,6 +42,16 @@ export type StructuredRequest<T> = {
   schema: z.ZodType<T>;
   /** Overrides the task's default config. */
   config?: Partial<TaskModelConfig>;
+  /**
+   * How the provider asks for the structured result.
+   * - "constrained" (default): the API's structured outputs; the model can
+   *   only produce JSON that matches the schema.
+   * - "tool": the model returns the result as the input of a single tool
+   *   call. Use it for schemas too large for constrained decoding (the API
+   *   rejects them with "compiled grammar is too large"). The schema is then
+   *   guidance only; the orchestrator still validates every reply.
+   */
+  outputMode?: "constrained" | "tool";
 };
 
 export type Usage = {

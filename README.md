@@ -1,8 +1,8 @@
 # Animeverse
 
-An AI-powered anime visual novel platform. Players create characters, build scenarios, and play stories where the AI is the narrator, the director and every non-player character.
+An AI-powered anime visual novel platform. Players create characters, upload their own artwork, build scenarios, and play stories where the AI is the narrator, the director and every non-player character. The platform never generates images: it organises the art you upload and picks the right expression, background or illustration for each moment.
 
-**Status:** Phase 1 (foundation) is complete. See [docs/HANDOFF.md](docs/HANDOFF.md) for what is built, what is next, and the decisions behind it. The architecture is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+**Status:** Phases 1 (foundation), 2 (character and scenario creation, user-uploaded visual assets) and 3 (the first playable story: AI turns with your art, choices and free text, saved memories, relationships and consequences, save and resume) are complete. On the stacked branches: asset packs, chapters, branching (from any turn), relationships between characters, who-knows-what memory, and stage transitions. See the handoff for what is next. See [docs/HANDOFF.md](docs/HANDOFF.md) for what is built, what is next, and the decisions behind it. The architecture is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quick start (demo mode, no credentials)
 
@@ -16,11 +16,14 @@ With no Supabase or Anthropic credentials, the app runs in **demo mode**:
 
 - sign-in is a signed demo cookie,
 - data is stored as JSON files in `./.demo-data`,
-- AI replies come from a mock storyteller, and artwork from a mock image provider.
+- uploaded images are stored on local disk next to the demo data,
+- AI replies come from a mock storyteller.
 
 Demo content is labelled in the UI.
 
 ## Going live
+
+The full checklist, including migration order, Vercel settings and a post-deploy smoke test (`scripts/smoke.sh`), is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The short version:
 
 1. Create a Supabase project. Apply the migrations in `supabase/migrations` in order, using `supabase db push` or the SQL editor.
 2. In Supabase Auth, set the Site URL to your app URL. Add `<app-url>/auth/callback` as a redirect URL.
@@ -44,6 +47,7 @@ A demo-mode deployment works, but it stores data in `/tmp`, which does not survi
 | `npm run check` | Type check, lint and unit tests |
 | `npm test` | Unit tests (Vitest) |
 | `npm run test:db` | Applies the migrations to a throwaway local PostgreSQL 15+ and runs the RLS isolation tests |
+| `bash scripts/smoke.sh <url>` | Post-deploy check: schema up to date, live engines, auth gate |
 | `npm run test:e2e` | Playwright end-to-end tests against a demo-mode production build (`PW_CHANNEL=chrome` uses a system Chrome) |
 
 ## Credentials needed for production
@@ -52,5 +56,4 @@ A demo-mode deployment works, but it stores data in `/tmp`, which does not survi
 |---|---|---|
 | Supabase | Auth, Postgres, Storage | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (plus `SUPABASE_SERVICE_ROLE_KEY` later for background jobs) |
 | Anthropic | Story AI (narration, dialogue, choices, memory) | `ANTHROPIC_API_KEY`, optional `AI_MODEL` |
-| Image provider (Phase 6) | Sprites, backgrounds, cinematic art | Depends on the provider chosen, e.g. a fal.ai, Replicate or OpenAI key |
 | Vercel | Hosting | None in code; connect the repo |

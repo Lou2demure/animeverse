@@ -5,7 +5,8 @@ import { isDemoMode } from "@/lib/config/env";
 import { demoDataDir } from "@/lib/data/demo-repository";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-export type Bucket = "character-images" | "generated-assets";
+export type Bucket = "character-images" | "scene-assets";
+export const BUCKETS: Bucket[] = ["character-images", "scene-assets"];
 
 /**
  * File storage. Object keys always start with the owner's user id
@@ -31,7 +32,6 @@ const MIME_BY_EXT: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".gif": "image/gif",
-  ".svg": "image/svg+xml",
 };
 
 /** DEMO MODE: files on local disk next to the demo data store. */

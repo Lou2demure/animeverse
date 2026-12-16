@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ScrollText } from "lucide-react";
-import { PhaseNotice, StoryCard } from "@/components/library/cards";
+import { StoryCard } from "@/components/library/cards";
+import { DeleteStoryButton } from "@/components/play/story-card-actions";
 import { PageHeader } from "@/components/layout/page-header";
 import { EmptyState } from "@/components/ui/panel";
 import { requireSession } from "@/lib/auth/session";
@@ -15,15 +16,12 @@ export default async function StoriesPage() {
       <PageHeader
         kicker="Your playthroughs"
         title="Stories"
-        description="Every story you start is saved with its chapters, decisions, relationships and memories."
+        description="Every story you start is saved after each turn, with its dialogue, decisions, relationships and memories. Pick one to continue."
       />
-      <div className="mb-6">
-        <PhaseNotice phase={3}>Starting and playing stories arrives in Phase 3; save slots and branching in Phase 5.</PhaseNotice>
-      </div>
       {sessions.length ? (
         <div className="grid gap-4 sm:grid-cols-2">
           {sessions.map((s) => (
-            <StoryCard key={s.id} story={s} />
+            <StoryCard key={s.id} story={s} actions={<DeleteStoryButton storyId={s.id} title={s.title} />} />
           ))}
         </div>
       ) : (

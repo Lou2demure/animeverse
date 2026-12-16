@@ -21,10 +21,13 @@ trap cleanup EXIT
 "${RUN_AS[@]}" initdb -D "$TMP/data" -U postgres -A trust >/dev/null
 "${RUN_AS[@]}" pg_ctl -D "$TMP/data" -o "-p $PORT -k $TMP -c listen_addresses=''" -l "$TMP/log" start -w >/dev/null
 PSQL=(psql -h "$TMP" -p "$PORT" -U postgres -v ON_ERROR_STOP=1 -q)
-"${PSQL[@]}" -c "create database av_test"
-"${PSQL[@]}" -d av_test -f "$ROOT/supabase/tests/supabase_shim.sql"
-for f in "$ROOT"/supabase/migrations/*.sql; do
-  echo "applying $(basename "$f")"
-  "${PSQL[@]}" -d av_test -f "$f"
+for t in "$ROOT"/supabase/tests/*_test.sql; do
+  db="av_$(basename "$t" .sql)"
+  echo "== $(basename "$t")"
+  "${PSQL[@]}" -c "create database $db"
+  "${PSQL[@]}" -d "$db" -f "$ROOT/supabase/tests/supabase_shim.sql"
+  for f in "$ROOT"/supabase/migrations/*.sql; do
+    "${PSQL[@]}" -d "$db" -f "$f"
+  done
+  "${PSQL[@]}" -d "$db" -f "$t"
 done
-"${PSQL[@]}" -d av_test -f "$ROOT/supabase/tests/rls_test.sql"

@@ -103,6 +103,31 @@
   to { opacity: 1; transform: none; }
 }
 
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes sprite-in {
+  from { opacity: 0; transform: translate(-50%, 4%); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+@keyframes sprite-out {
+  from { opacity: 1; transform: translate(-50%, 0); }
+  to { opacity: 0; transform: translate(-50%, 3%); }
+}
+
+@keyframes title-card {
+  0% { opacity: 0; transform: translateX(-12px); }
+  12%, 80% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-motion] { animation: none !important; transition: none !important; }
+}
+
 @keyframes shimmer {
   from { background-position: -200% 0; }
   to { background-position: 200% 0; }
@@ -171,4 +196,16 @@ body {
   background: linear-gradient(90deg, var(--line) 25%, var(--line-strong) 50%, var(--line) 75%);
   background-size: 200% 100%;
   animation: var(--animate-shimmer);
+}
+
+/* Shows transparency in sprite previews. */
+@utility checkerboard {
+  background-color: rgb(0 0 0 / 0.25);
+  background-image:
+    linear-gradient(45deg, rgb(255 255 255 / 0.05) 25%, transparent 25%),
+    linear-gradient(-45deg, rgb(255 255 255 / 0.05) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgb(255 255 255 / 0.05) 75%),
+    linear-gradient(-45deg, transparent 75%, rgb(255 255 255 / 0.05) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }

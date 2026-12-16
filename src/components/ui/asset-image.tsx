@@ -1,0 +1,48 @@
+"use client";
+
+import { useState } from "react";
+import { ImageOff } from "lucide-react";
+import { cn } from "@/lib/utils/cn";
+
+/**
+ * An <img> that never shows a broken-image icon: if the file can't load it
+ * renders the fallback (or a quiet placeholder) instead.
+ */
+export function AssetImage({
+  src,
+  alt,
+  className,
+  fallback,
+  fit = "cover",
+  loading = "lazy",
+}: {
+  src: string | null | undefined;
+  alt: string;
+  className?: string;
+  fallback?: React.ReactNode;
+  fit?: "cover" | "contain";
+  loading?: "lazy" | "eager";
+}) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!src || failed === src) {
+    return (
+      fallback ?? (
+        <div className={cn("flex items-center justify-center bg-line/40 text-ink-faint", className)} role="img" aria-label={alt}>
+          <ImageOff className="h-5 w-5" />
+        </div>
+      )
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={alt}
+      loading={loading}
+      decoding="async"
+      draggable={false}
+      onError={() => setFailed(src)}
+      className={cn(fit === "cover" ? "object-cover" : "object-contain", className)}
+    />
+  );
+}

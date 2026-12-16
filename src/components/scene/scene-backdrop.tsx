@@ -2,8 +2,8 @@ import { cn } from "@/lib/utils/cn";
 
 /**
  * Procedural cinematic backdrop (sky gradient, stars, moon, skyline
- * silhouette, drifting petals). Used where no generated background exists
- * yet, and as the fallback when image generation fails.
+ * silhouette, drifting petals). Shown when a scene has no uploaded
+ * background, or when an uploaded file can't be loaded.
  */
 export type BackdropPreset = "twilight" | "night" | "dawn" | "sakura";
 

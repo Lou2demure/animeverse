@@ -1,4 +1,18 @@
 import type {
+  AssetPack,
+  AssetPackInput,
+  Character,
+  CharacterImage,
+  CharacterInput,
+  ImageMeta,
+  LibraryAsset,
+  LibraryKind,
+  LibraryMeta,
+  Scenario,
+  ScenarioInput,
+  StoredImageFile,
+} from "./schemas";
+import type {
   CharacterSummary,
   LibraryCounts,
   Profile,
@@ -6,22 +20,99 @@ import type {
   ScenarioSummary,
   StorySessionSummary,
 } from "./types";
+import type { StoryInit, StoryState, TurnDelta } from "@/lib/story/types";
 
 /**
  * User-scoped data access. Each implementation only ever reads/writes the
  * signed-in user's data:
- *   - SupabaseRepository relies on RLS (the client carries the user's JWT).
+ *   - SupabaseRepository relies on RLS (the client carries the user's JWT)
+ *     and uses SQL functions for multi-table saves (one transaction).
  *   - DemoRepository keeps one JSON document per demo user on disk.
  *
- * Phase 2+ extends this interface (character/scenario CRUD, sessions...).
+ * File bytes are not handled here; see lib/services (repo + storage).
  */
 export interface DataRepository {
   readonly kind: "supabase" | "demo";
+
+  // profile
   getProfile(): Promise<Profile>;
   updateProfile(update: ProfileUpdate): Promise<Profile>;
+
+  // characters
   listCharacters(opts?: { limit?: number }): Promise<CharacterSummary[]>;
+  getCharacter(id: string): Promise<Character | null>;
+  /** Creates when id is null. Returns the character id. */
+  saveCharacter(id: string | null, input: CharacterInput): Promise<string>;
+  /** Copies the character and profile, not images. Returns the new id. */
+  duplicateCharacter(id: string): Promise<string>;
+  deleteCharacter(id: string): Promise<void>;
+
+  // character images (metadata only; bytes live in storage)
+  /** Every character's images, keyed by character id (asset manager). */
+  /** Images by character. Pass ids to load only those characters (cheaper for big libraries). */
+  listAllCharacterImages(characterIds?: string[]): Promise<Record<string, CharacterImage[]>>;
+  addCharacterImage(characterId: string, file: StoredImageFile, meta: ImageMeta): Promise<CharacterImage>;
+  updateCharacterImage(characterId: string, imageId: string, meta: Partial<ImageMeta>): Promise<void>;
+  /** Points the image at a new file. Returns the previous file so it can be removed. */
+  replaceCharacterImageFile(characterId: string, imageId: string, file: StoredImageFile): Promise<StoredImageFile>;
+  moveCharacterImage(characterId: string, imageId: string, toCharacterId: string): Promise<void>;
+  setPrimaryImage(characterId: string, imageId: string): Promise<void>;
+  deleteCharacterImage(characterId: string, imageId: string): Promise<void>;
+
+  // background and illustration libraries
+  listLibraryAssets<K extends LibraryKind>(kind: K): Promise<LibraryAsset<K>[]>;
+  getLibraryAsset<K extends LibraryKind>(kind: K, id: string): Promise<LibraryAsset<K> | null>;
+  addLibraryAsset<K extends LibraryKind>(kind: K, file: StoredImageFile, meta: LibraryMeta<K>): Promise<LibraryAsset<K>>;
+  updateLibraryAsset<K extends LibraryKind>(kind: K, id: string, meta: Partial<LibraryMeta<K>>): Promise<void>;
+  replaceLibraryAssetFile(kind: LibraryKind, id: string, file: StoredImageFile): Promise<StoredImageFile>;
+  /** Also clears location backgrounds / removes illustration triggers that used it. */
+  deleteLibraryAsset(kind: LibraryKind, id: string): Promise<void>;
+  /** Where each background and illustration is used, across the user's scenarios. */
+  listAssetUsage(): Promise<AssetUsage>;
+  setLocationBackground(scenarioId: string, locationId: string, backgroundId: string | null): Promise<void>;
+
+  // asset packs (reusable bundles; items reference the user's own assets)
+  listAssetPacks(): Promise<AssetPack[]>;
+  getAssetPack(id: string): Promise<AssetPack | null>;
+  /** Creates when id is null; replaces name, description and items. Returns the id. */
+  saveAssetPack(id: string | null, input: AssetPackInput): Promise<string>;
+  deleteAssetPack(id: string): Promise<void>;
+
+  // scenarios
   listScenarios(opts?: { limit?: number }): Promise<ScenarioSummary[]>;
   listPublicScenarios(opts?: { limit?: number }): Promise<ScenarioSummary[]>;
+  getScenario(id: string): Promise<Scenario | null>;
+  saveScenario(id: string | null, input: ScenarioInput): Promise<string>;
+  duplicateScenario(id: string): Promise<string>;
+  deleteScenario(id: string): Promise<void>;
+
+  // stories (play)
   listSessions(opts?: { limit?: number }): Promise<StorySessionSummary[]>;
+  createStory(init: StoryInit): Promise<string>;
+  /** Full play state. Messages are the most recent `messageLimit` (default 80). */
+  getStory(id: string, opts?: { messageLimit?: number }): Promise<StoryState | null>;
+  /** Saves one validated turn atomically. Throws StoryConflictError if the story moved on. */
+  applyTurn(id: string, expectedTurn: number, delta: TurnDelta): Promise<void>;
+  deleteStory(id: string): Promise<void>;
+  /**
+   * Copies the story into a new story (a branch) and returns the new id.
+   * With `atTurn`, the copy is the story as it was right after that turn.
+   */
+  branchStory(id: string, title: string, atTurn?: number): Promise<string>;
+  /** Saves the story's current point under a name (blank: "Turn N"). Returns the save id. */
+  saveStoryPoint(id: string, name: string): Promise<string>;
+  deleteStorySave(storyId: string, saveId: string): Promise<void>;
   counts(): Promise<LibraryCounts>;
 }
+
+export class NotFoundError extends Error {
+  constructor(what: string) {
+    super(`${what} not found`);
+    this.name = "NotFoundError";
+  }
+}
+
+export type AssetUsage = {
+  locations: { scenarioId: string; scenarioTitle: string; locationId: string; locationName: string; backgroundId: string | null }[];
+  illustrations: { scenarioId: string; scenarioTitle: string; illustrationId: string; trigger: string }[];
+};

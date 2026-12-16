@@ -1,19 +1,19 @@
-import { Clock, Users } from "lucide-react";
+import { AssetImage } from "@/components/ui/asset-image";
+import { assetUrl } from "@/lib/visuals/urls";
+import Link from "next/link";
+import { Clock, Images, Users } from "lucide-react";
 import type { CharacterSummary, ScenarioSummary, StorySessionSummary } from "@/lib/data/types";
 import { relativeTime } from "@/lib/utils/cn";
+import { ENDING_LABEL, ENDING_TONE } from "@/lib/story/types";
 import { Badge, Panel } from "@/components/ui/panel";
 
 export function CharacterCard({ character }: { character: CharacterSummary }) {
   return (
-    <Panel className="group overflow-hidden transition hover:-translate-y-0.5 hover:shadow-glow">
+    <Link href={`/characters/${character.id}`} className="block" data-testid="character-card">
+    <Panel className="group h-full overflow-hidden transition hover:-translate-y-0.5 hover:shadow-glow">
       <div className="relative aspect-[3/4] bg-gradient-to-b from-violet/30 to-accent/20">
         {character.primaryImagePath ? (
-          // eslint-disable-next-line @next/next/no-img-element -- private, auth-gated file route
-          <img
-            src={`/api/files/character-images/${character.primaryImagePath}`}
-            alt={character.name}
-            className="h-full w-full object-cover"
-          />
+          <AssetImage src={assetUrl("character-images", character.primaryImagePath)} alt={character.name} className="h-full w-full" />
         ) : (
           <span className="absolute inset-0 grid place-items-center font-display text-5xl text-white/70">
             {character.name.slice(0, 1)}
@@ -24,13 +24,28 @@ export function CharacterCard({ character }: { character: CharacterSummary }) {
           {character.occupation && <p className="text-xs text-white/70">{character.occupation}</p>}
         </div>
       </div>
-      {character.tagline && <p className="line-clamp-2 p-3 text-xs text-ink-muted">{character.tagline}</p>}
+      <div className="space-y-2 p-3">
+        {character.tagline && <p className="line-clamp-2 text-xs text-ink-muted">{character.tagline}</p>}
+        <div className="flex flex-wrap items-center gap-1">
+          {character.folder && <Badge tone="gold">{character.folder}</Badge>}
+          {character.tags.slice(0, 2).map((t) => (
+            <Badge key={t}>{t}</Badge>
+          ))}
+          {character.imageCount > 0 && (
+            <span className="ml-auto flex items-center gap-1 text-[11px] text-ink-faint">
+              <Images className="h-3 w-3" /> {character.imageCount}
+            </span>
+          )}
+        </div>
+      </div>
     </Panel>
+    </Link>
   );
 }
 
-export function ScenarioCard({ scenario }: { scenario: ScenarioSummary }) {
+export function ScenarioCard({ scenario, href }: { scenario: ScenarioSummary; href?: string }) {
   return (
+    <Link href={href ?? `/scenarios/${scenario.id}`} className="block h-full" data-testid="scenario-card">
     <Panel className="flex h-full flex-col p-5 transition hover:-translate-y-0.5 hover:shadow-glow">
       <div className="mb-2 flex flex-wrap gap-1.5">
         {scenario.status === "draft" && <Badge>Draft</Badge>}
@@ -51,23 +66,36 @@ export function ScenarioCard({ scenario }: { scenario: ScenarioSummary }) {
         </span>
       </div>
     </Panel>
+    </Link>
   );
 }
 
-export function StoryCard({ story }: { story: StorySessionSummary }) {
+export function StoryCard({ story, actions }: { story: StorySessionSummary; actions?: React.ReactNode }) {
   return (
-    <Panel className="p-5 transition hover:-translate-y-0.5 hover:shadow-glow">
+    <Panel className="relative p-5 transition hover:-translate-y-0.5 hover:shadow-glow" data-testid="story-card">
       <div className="mb-2 flex gap-1.5">
         <Badge tone={story.status === "active" ? "accent" : story.status === "completed" ? "success" : "default"}>
-          {story.status}
+          {story.status === "completed" ? "ended" : story.status}
         </Badge>
-        {story.chapterIndex && <Badge tone="gold">Chapter {story.chapterIndex}</Badge>}
+        {story.ending ? (
+          <Badge tone={ENDING_TONE[story.ending.kind]} data-testid="ending-badge">
+            {ENDING_LABEL[story.ending.kind]}
+          </Badge>
+        ) : (
+          story.chapterIndex && <Badge tone="gold">Chapter {story.chapterIndex}</Badge>
+        )}
       </div>
-      <p className="font-display text-lg font-semibold text-ink">{story.title}</p>
+      <Link href={`/play/${story.id}`} className="font-display text-lg font-semibold text-ink after:absolute after:inset-0">
+        {story.title}
+      </Link>
       {story.scenarioTitle && <p className="text-sm text-ink-muted">{story.scenarioTitle}</p>}
-      <p className="mt-3 text-xs text-ink-faint">
-        {story.messageCount} lines · played {relativeTime(story.lastPlayedAt)}
-      </p>
+      {story.ending && <p className="mt-1 text-sm italic text-ink-muted">&ldquo;{story.ending.title}&rdquo;</p>}
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <p className="text-xs text-ink-faint">
+          {story.messageCount} lines · played {relativeTime(story.lastPlayedAt)}
+        </p>
+        {actions && <div className="relative z-10 flex items-center gap-1">{actions}</div>}
+      </div>
     </Panel>
   );
 }

@@ -8,7 +8,7 @@
 | Styling | Tailwind CSS 4 with CSS-variable design tokens | Tokens live in `src/app/globals.css`. |
 | Auth / DB / files | Supabase (Auth, Postgres with RLS, Storage) | Optional: demo mode replaces all three. |
 | Story AI | Provider abstraction. The Anthropic adapter defaults to `claude-opus-5-5`. | The mock provider is used when no key is set. |
-| Artwork | Separate provider abstraction | Only the mock adapter exists today; real adapters come in Phase 6. |
+| Artwork | **User uploads only** (no image generation) | Stored in Supabase Storage; `sharp` makes WebP thumbnails; `src/lib/visuals` selects art for each scene. |
 | Validation | zod 4 | Used for env, forms, settings and every AI output. |
 | Tests | Vitest (unit), Playwright (e2e), psql script (RLS) | |
 
@@ -27,19 +27,31 @@ src/
       home, characters, scenarios, stories, explore, settings
     api/health                public config summary (no secrets)
     api/ai/ping               AI pipeline check (auth + rate limit + validation + log)
-    api/files/[bucket]/[...key]  auth-gated private file serving
+    api/files/[bucket]/[...key]  auth-gated private file serving (immutable caching)
+    api/assets/upload         one upload endpoint for character art, backgrounds, illustrations
+    (app)/assets              asset manager
+    play/[id]                 game screen (full screen, outside the app shell)
   components/
     ui/        Button, Panel (VN window), Badge, Field/Input/Select/Toggle, EmptyState
     scene/     SceneBackdrop (procedural sky/skyline/petals), DialogueBox
     layout/    AppShell, SideNav, BottomNav, Logo, PageHeader
     library/   Character/Scenario/Story cards
+    assets/    CharacterArt (slots + details dialog), LibraryManager (backgrounds, illustrations)
+    scene/     VisualStage (resolved stage renderer)
+    play/      PlayScreen (stage, typewriter, choices, free text), Backlog and Story notes, Start/Delete buttons
+    scenarios/ builder steps incl. scenario-visuals (locations, illustration triggers, stage preview)
   lib/
     config/env.ts             zod-validated env; demo-mode and provider resolution
     auth/                     demo-session cookie (HMAC), getSession/requireSession, server actions
     data/                     DataRepository interface + Supabase and Demo implementations
     ai/                       orchestrator, per-task model config, providers (anthropic, mock), rate limiter
-    images/                   ImageProvider interface, registry, mock provider
     storage/                  FileStorage (Supabase Storage or local disk in demo mode)
+    services/assets.ts        upload pipeline: validate, thumbnail, store, DB row, rollback, replace
+    visuals/                  catalog (what a scenario may show), resolver (AI instructions → assets + fallbacks)
+    story/                    play engine: types, memory ranking (memory.ts) behind a retriever interface
+                              (retrieval.ts), memory consolidation (consolidate.ts), narrate_turn task + demo
+                              storyteller, turn validation (delta.ts), engine (start/playTurn), recap.ts,
+                              actions, client-safe view
 supabase/
   migrations/                 schema + RLS + storage buckets/policies
   tests/                      Supabase shim for plain Postgres + RLS test script
@@ -89,15 +101,40 @@ All user content has `owner_id`, and RLS enforces `owner_id = auth.uid()`. Child
   - `event_knowledge` records who knows about each event, how they learned it, and the version they believe.
   - `character_memories` carries an `epistemic_status` (`witnessed`, `told`, `believes`, `suspects`, `misinformed`). Memories are superseded, not deleted.
 - **Story memory:** `story_memories` (summaries, milestones, open plot threads).
-- **Visuals and saves:** `visual_assets` (sprites, backgrounds and cinematics with reuse keys: expression, outfit, location_key), `save_checkpoints` (slot or autosave, with a state snapshot).
+- **Visual assets (all user-uploaded):**
+  - `character_images`: category (main, expression, pose, outfit, reference_sheet, other), `expression`/`pose`/`outfit` keys (lowercase `a-z0-9_`), tags, file info (thumbnail, size, dimensions, transparency).
+  - `backgrounds` and `illustrations`: per-user reusable libraries.
+  - `scenario_locations`: each location can show one background (composite FK, set null on delete); one default per scenario.
+  - `scenario_illustrations`: trigger type, condition, characters, chapter, location, play once.
+  - `scenes.location_id` / `scenes.background_id` record what was shown.
+- **Saves:** `save_checkpoints` (slot or autosave, with a state snapshot).
 - **Ops:** `ai_requests` (usage, latency, status per call).
 
-Storage buckets `character-images` and `generated-assets` are private. Object keys start with `<user_id>/`, and the storage policies check that prefix.
+Storage buckets `character-images` and `scene-assets` (backgrounds, illustrations) are private. Object keys start with `<user_id>/`, and the storage policies check that prefix.
 
 ## Security notes
 
 - Secrets are read only in server modules, and provider SDKs are imported only from `server-only` files. The browser receives `NEXT_PUBLIC_SUPABASE_*` only.
 - The demo session cookie is HMAC-SHA256 signed, httpOnly and sameSite=lax, and expires after 30 days.
 - Redirects after sign-in accept same-site relative paths only.
-- File serving checks that the key belongs to the signed-in user. Mock SVGs are served with a sandboxing CSP.
+- File serving checks that the key belongs to the signed-in user, and serves with `nosniff` and a sandboxing CSP. SVG uploads are not accepted.
+- Uploads are type-checked by magic bytes (not the declared MIME type), size-limited, and decoded with a pixel limit.
 - The in-memory rate limiter is per instance. The durable option is `recent_ai_request_count()` over `ai_requests`; switch to it or a shared store in Phase 7.
+
+## Visual selection
+
+The story model never sees file paths or invents images. For each scenario, `buildVisualCatalog()` lists the locations, the user's backgrounds, the cast's character images and the linked illustrations, each with a short ref. `describeCatalogForPrompt()` gives the model that list. The model returns a `visualInstructionSchema` object; `resolveStage()` maps refs, ids or exact names back to real assets, drops anything unknown (with warnings for logging), and applies fallbacks. The scenario builder's stage preview runs the same code, so what the author sees is what play will show.
+
+## Story turns
+
+`playTurn` (server only) loads the saved state, ranks memories, asks `narrate_turn` for a structured turn, validates it into a `TurnDelta` (`validateTurn`: ids only, clamped numbers, real asset refs) and saves it in one transaction (`apply_story_turn` RPC with a row lock and an expected-turn check; demo: one mutate using the same `applyDeltaToState` logic). The model never writes to the database. The browser gets a `PlayView` without character sheets, secrets or consequence text.
+
+The SQL turn function is a chain of wrappers, one per feature migration: `apply_story_turn` (0014: memory consolidation) → `apply_story_turn_endings` (0012: endings, refuses turns once ended) → `apply_story_turn_knowledge` (0007–0011: chapters, NPC pairs, who knows what, turn snapshot) → `apply_story_turn_core` (0005). `branch_story` is chained the same way (`branch_story` 0014 → `branch_story_endings` 0012 → `branch_story_core` 0010). To add a feature, rename the current top function and wrap it.
+
+**Memory retrieval** goes through `MemoryRetriever` (`story/retrieval.ts`). The only retriever is `local` (importance + recency + presence + stemmed keyword overlap; free, no external service). A future semantic retriever plugs in there and must fall back to `local` on failure (`retrieveMemories` does this). Adding a paid service needs Louis's approval first.
+
+**Memory consolidation**: when one character has at least 8 first-hand, everyday memories (importance ≤ 3, not promises, secrets or revelations) older than 12 turns, the engine merges up to 12 into one summary (`consolidate_memories` task; a plain digest if the AI call fails) and saves it with the turn. The originals stay in the database, inactive, with `superseded_turn`; branching from an earlier turn reactivates them.
+
+**Endings**: the storyteller may return `state.ending` (happy, bittersweet, tragic, open + epilogue) from turn 8. The story is then completed: no more turns, no saves; branching from an earlier turn or loading a save reopens that path.
+
+**Save slots** (`story_saves`) store a name and a turn; loading one branches from that turn, so it never overwrites anything.

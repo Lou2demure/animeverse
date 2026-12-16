@@ -1,0 +1,154 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { HardDrive, UserRoundPlus } from "lucide-react";
+import { CharacterArt } from "@/components/assets/character-art";
+import { formatBytes } from "@/lib/utils/format";
+import { LibraryManager } from "@/components/assets/library-manager";
+import { PackManager } from "@/components/assets/pack-manager";
+import { PageHeader } from "@/components/layout/page-header";
+import { AssetImage } from "@/components/ui/asset-image";
+import { ButtonLink } from "@/components/ui/button";
+import { Badge, EmptyState, Panel } from "@/components/ui/panel";
+import { requireSession } from "@/lib/auth/session";
+import { cn } from "@/lib/utils/cn";
+import { assetUrl, thumbUrl } from "@/lib/visuals/urls";
+
+/** Story and image-description AI calls run as server actions on this page; give them room on Vercel. */
+export const maxDuration = 300;
+
+export const metadata: Metadata = { title: "Assets" };
+
+const TABS = [
+  { id: "characters", label: "Character art" },
+  { id: "backgrounds", label: "Backgrounds" },
+  { id: "illustrations", label: "Illustrations" },
+  { id: "packs", label: "Packs" },
+] as const;
+type TabId = (typeof TABS)[number]["id"];
+
+export default async function AssetsPage({ searchParams }: PageProps<"/assets">) {
+  const { repo } = await requireSession();
+  const sp = await searchParams;
+  const tab: TabId = TABS.find((t) => t.id === sp.tab)?.id ?? "characters";
+
+  const [characters, imagesByCharacter, backgrounds, illustrations, usage, packs, scenarios] = await Promise.all([
+    repo.listCharacters({ limit: 500 }),
+    repo.listAllCharacterImages(),
+    repo.listLibraryAssets("background"),
+    repo.listLibraryAssets("illustration"),
+    repo.listAssetUsage(),
+    repo.listAssetPacks(),
+    repo.listScenarios({ limit: 500 }),
+  ]);
+
+  const allImages = Object.values(imagesByCharacter).flat();
+  const files = allImages.length + backgrounds.length + illustrations.length;
+  const bytes = [...allImages, ...backgrounds, ...illustrations].reduce((n, a) => n + (a.byteSize ?? 0), 0);
+  const counts: Record<TabId, number> = {
+    characters: allImages.length,
+    backgrounds: backgrounds.length,
+    illustrations: illustrations.length,
+    packs: packs.length,
+  };
+  const selectedId = typeof sp.character === "string" && characters.some((c) => c.id === sp.character) ? sp.character : characters[0]?.id;
+  const selected = characters.find((c) => c.id === selectedId);
+  const charOptions = characters.map((c) => ({ id: c.id, name: c.name }));
+
+  return (
+    <>
+      <PageHeader
+        kicker="Visual assets"
+        title="Assets"
+        description="All the artwork your stories use: character expressions, poses and outfits, backgrounds and cinematic illustrations. You upload it; the story picks the right image for each moment."
+        actions={
+          <Badge className="h-9 px-3" aria-label="Storage used">
+            <HardDrive className="h-3.5 w-3.5" /> {files} files · {formatBytes(bytes)}
+          </Badge>
+        }
+      />
+
+      <div role="tablist" aria-label="Asset types" className="mb-6 flex w-fit max-w-full gap-1 overflow-x-auto rounded-2xl border border-line p-1">
+        {TABS.map((t) => (
+          <Link
+            key={t.id}
+            role="tab"
+            aria-selected={tab === t.id}
+            href={`/assets?tab=${t.id}`}
+            className={cn(
+              "whitespace-nowrap rounded-xl px-4 py-2 text-sm transition",
+              tab === t.id ? "bg-accent text-accent-ink" : "text-ink-muted hover:bg-line hover:text-ink",
+            )}
+          >
+            {t.label} <span className="opacity-70">({counts[t.id]})</span>
+          </Link>
+        ))}
+      </div>
+
+      {tab === "characters" &&
+        (characters.length === 0 ? (
+          <EmptyState
+            icon={<UserRoundPlus className="h-8 w-8" />}
+            title="No characters yet"
+            body="Create a character first, then upload their portrait, expressions, poses and outfits here."
+            action={<ButtonLink href="/characters/new">Create a character</ButtonLink>}
+          />
+        ) : (
+          <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
+            <nav aria-label="Characters" className="flex gap-2 overflow-x-auto lg:flex-col lg:overflow-visible">
+              {characters.map((c) => (
+                <Link
+                  key={c.id}
+                  href={`/assets?tab=characters&character=${c.id}`}
+                  aria-current={c.id === selectedId ? "true" : undefined}
+                  className={cn(
+                    "flex shrink-0 items-center gap-3 rounded-xl border px-3 py-2 text-sm transition",
+                    c.id === selectedId ? "border-accent bg-accent-soft text-ink" : "border-line text-ink-muted hover:border-accent hover:text-ink",
+                  )}
+                >
+                  <AssetImage
+                    src={assetUrl("character-images", c.primaryImagePath)}
+                    alt=""
+                    className="h-9 w-9 shrink-0 rounded-full"
+                    fallback={<span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-violet/30 font-display">{c.name.slice(0, 1)}</span>}
+                  />
+                  <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                  <span className="text-xs text-ink-faint">{imagesByCharacter[c.id]?.length ?? 0}</span>
+                </Link>
+              ))}
+            </nav>
+            {selected && (
+              <Panel className="p-5 sm:p-6">
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <h2 className="font-display text-2xl font-semibold">{selected.name}</h2>
+                  <Link href={`/characters/${selected.id}`} className="text-sm text-accent hover:underline">
+                    View profile
+                  </Link>
+                </div>
+                <CharacterArt
+                  key={selected.id}
+                  characterId={selected.id}
+                  characterName={selected.name}
+                  images={imagesByCharacter[selected.id] ?? []}
+                  otherCharacters={charOptions.filter((c) => c.id !== selected.id)}
+                />
+              </Panel>
+            )}
+          </div>
+        ))}
+
+      {tab === "backgrounds" && <LibraryManager kind="background" assets={backgrounds} usage={usage} characters={charOptions} />}
+      {tab === "illustrations" && <LibraryManager kind="illustration" assets={illustrations} usage={usage} characters={charOptions} />}
+      {tab === "packs" && (
+        <PackManager
+          packs={packs}
+          scenarios={scenarios.map((s) => ({ id: s.id, title: s.title }))}
+          library={{
+            character: characters.map((c) => ({ id: c.id, name: c.name, thumb: assetUrl("character-images", c.primaryImagePath) })),
+            background: backgrounds.map((b) => ({ id: b.id, name: b.name, thumb: thumbUrl("scene-assets", b) })),
+            illustration: illustrations.map((i) => ({ id: i.id, name: i.name, thumb: thumbUrl("scene-assets", i) })),
+          }}
+        />
+      )}
+    </>
+  );
+}

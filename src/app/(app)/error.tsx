@@ -1,16 +1,17 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
+import { ErrorPanel } from "@/components/layout/error-panel";
 
-export default function AppError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+export default function AppError({ error, retry }: { error: unknown; retry: () => void }) {
   return (
-    <div className="vn-panel mx-auto mt-10 max-w-lg rounded-2xl p-8 text-center">
-      <h1 className="font-display text-2xl text-ink">This page couldn&apos;t load.</h1>
-      <p className="mt-2 text-sm text-ink-muted">Your saved data is safe. Try again, or come back in a moment.</p>
-      {error.digest && <p className="mt-2 font-mono text-xs text-ink-faint">Ref: {error.digest}</p>}
-      <Button className="mt-6" onClick={reset}>
-        Try again
-      </Button>
+    <div className="mt-10">
+      <ErrorPanel
+        title="This page couldn't load."
+        body="Your saved data is safe. Try again, or come back in a moment."
+        error={error}
+        retry={retry}
+        back={{ href: "/home", label: "Go home" }}
+      />
     </div>
   );
 }

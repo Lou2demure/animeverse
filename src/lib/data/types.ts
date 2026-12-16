@@ -1,3 +1,4 @@
+import type { EndingKind } from "@/lib/story/types";
 import { z } from "zod";
 
 /** Player-facing preferences, stored in profiles.settings (jsonb). */
@@ -41,6 +42,9 @@ export type CharacterSummary = {
   tagline: string;
   occupation: string | null;
   tags: string[];
+  folder: string | null;
+  imageCount: number;
+  /** Thumbnail (or original) of the primary image, in character-images. */
   primaryImagePath: string | null;
   updatedAt: string;
 };
@@ -58,6 +62,8 @@ export type ScenarioSummary = {
 export type StorySessionSummary = {
   id: string;
   title: string;
+  scenarioId: string | null;
+  ending: { title: string; kind: EndingKind } | null;
   scenarioTitle: string | null;
   status: "active" | "completed" | "abandoned";
   chapterIndex: number | null;
