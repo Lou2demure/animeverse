@@ -1,4 +1,4 @@
-import type { StoryState } from "./types";
+import type { StorySave, StoryState } from "./types";
 
 /**
  * What the play screen is allowed to see. Character sheets, secrets and
@@ -18,6 +18,7 @@ export type PlayView = {
   flags: StoryState["flags"];
   chapters: StoryState["chapters"];
   npcRelationships: StoryState["npcRelationships"];
+  saves: StorySave[];
   pendingThreads: number;
 };
 
@@ -35,6 +36,7 @@ export function toPlayView(state: StoryState): PlayView {
     flags: state.flags,
     chapters: state.chapters,
     npcRelationships: state.npcRelationships,
+    saves: state.saves ?? [],
     pendingThreads: state.consequences.filter((c) => c.status === "pending").length,
   };
 }

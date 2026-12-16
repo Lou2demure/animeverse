@@ -122,9 +122,20 @@ export type StoryState = {
   /** Oldest first; the last one is the current chapter. */
   chapters: StoryChapter[];
   npcRelationships: NpcRelationshipState[];
+  /** Named points the player saved, newest first. Loading one branches from its turn. */
+  saves?: StorySave[];
   /** Demo store only: state after each turn, for branching from earlier turns. */
   turnSnapshots?: TurnSnapshot[];
 };
+
+export type StorySave = { id: string; name: string; turn: number; preview: string; createdAt: string };
+export const MAX_SAVES = 30;
+
+/** The text shown with a save: the last line said at that point. */
+export function savePreview(messages: StoryMessage[]): string {
+  const m = [...messages].reverse().find((x) => x.kind === "dialogue" || x.kind === "narration");
+  return m ? `${m.kind === "dialogue" && m.speakerName ? `${m.speakerName}: ` : ""}${m.content}`.slice(0, 300) : "";
+}
 
 /** Everything a turn changes, already validated against the current state. */
 export type TurnDelta = {

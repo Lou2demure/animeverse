@@ -79,3 +79,51 @@ export async function branchStoryAction(storyId: string, atTurn?: number): Promi
   revalidatePath("/home");
   redirect(`/play/${newId}`);
 }
+
+export async function saveStoryPointAction(storyId: string, name: string): Promise<ActionResult> {
+  const session = await requireSession();
+  if (!id.safeParse(storyId).success) return { ok: false, error: "Invalid story." };
+  try {
+    await session.repo.saveStoryPoint(storyId, String(name ?? "").slice(0, 200));
+  } catch (err) {
+    return toActionError(err, "saveStoryPoint");
+  }
+  revalidatePath(`/play/${storyId}`);
+  return { ok: true };
+}
+
+export async function deleteStorySaveAction(storyId: string, saveId: string): Promise<ActionResult> {
+  const session = await requireSession();
+  if (!id.safeParse(storyId).success || !id.safeParse(saveId).success) return { ok: false, error: "Invalid save." };
+  try {
+    await session.repo.deleteStorySave(storyId, saveId);
+  } catch (err) {
+    return toActionError(err, "deleteStorySave");
+  }
+  revalidatePath(`/play/${storyId}`);
+  return { ok: true };
+}
+
+/**
+ * Loads a save without overwriting anything: the story is branched from the
+ * save's turn and the copy opens. A save of the current point just stays.
+ */
+export async function loadStorySaveAction(storyId: string, saveId: string): Promise<ActionResult> {
+  const session = await requireSession();
+  if (!id.safeParse(storyId).success || !id.safeParse(saveId).success) return { ok: false, error: "Invalid save." };
+  let newId: string;
+  try {
+    const story = await session.repo.getStory(storyId, { messageLimit: 1 });
+    if (!story) return { ok: false, error: "Story not found. It may have been deleted." };
+    const save = story.saves?.find((x) => x.id === saveId);
+    if (!save) return { ok: false, error: "That save no longer exists." };
+    if (save.turn === story.session.turn && story.session.status === "active") return { ok: false, error: "You're already at this point." };
+    const base = story.session.title.replace(/ \((branch, turn \d+|loaded: .*)\)$/, "");
+    newId = await session.repo.branchStory(storyId, `${base} (loaded: ${save.name})`, save.turn);
+  } catch (err) {
+    return toActionError(err, "loadStorySave");
+  }
+  revalidatePath("/stories");
+  revalidatePath("/home");
+  redirect(`/play/${newId}`);
+}

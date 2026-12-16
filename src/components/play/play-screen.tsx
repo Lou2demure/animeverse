@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BookOpen, Check, FastForward, GitBranch, History, Loader2, Play, RotateCcw, Send } from "lucide-react";
+import { ArrowLeft, Bookmark, BookOpen, Check, FastForward, GitBranch, History, Loader2, Play, RotateCcw, Send } from "lucide-react";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { DialogueBox } from "@/components/scene/dialogue-box";
 import { VisualStage } from "@/components/scene/visual-stage";
@@ -15,6 +15,7 @@ import type { PlayView } from "@/lib/story/view";
 import { cn } from "@/lib/utils/cn";
 import type { VisualCatalog } from "@/lib/visuals/catalog";
 import { resolveStage, type VisualInstruction } from "@/lib/visuals/resolve";
+import { SavesModal } from "./saves-panel";
 import { BacklogModal, RecapModal, StoryNotesModal } from "./story-panels";
 
 const MAX_FREE_TEXT = 500;
@@ -48,9 +49,9 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
   const [error, setError] = useState<{ message: string; retry: Input | null; conflict: boolean } | null>(null);
   const [usedMemoryIds, setUsedMemoryIds] = useState<string[]>([]);
   const [savedTurn, setSavedTurn] = useState<number | null>(null);
-  const [panel, setPanel] = useState<"backlog" | "notes" | "recap" | null>(null);
+  const [panel, setPanel] = useState<"backlog" | "notes" | "recap" | "saves" | null>(null);
   // A closing dialog reports its close even when another panel replaced it: only clear our own.
-  const closePanel = (which: "backlog" | "notes" | "recap") => setPanel((p) => (p === which ? null : p));
+  const closePanel = (which: "backlog" | "notes" | "recap" | "saves") => setPanel((p) => (p === which ? null : p));
   // Coming back to a story after a while: show "Previously…" once per browser session.
   const [arrival] = useState(() => ({ id: view.session.id, turn: view.session.turn, lastPlayedAt: view.session.lastPlayedAt }));
   const recapFor = arrival.turn >= 2 && view.session.status === "active" ? arrival.id : null;
@@ -210,6 +211,9 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
         >
           <span className="hidden sm:inline">Branch</span>
         </ConfirmButton>
+        <Button variant="secondary" size="sm" icon={<Bookmark className="h-4 w-4" />} onClick={() => setPanel("saves")} aria-label="Saves">
+          <span className="hidden sm:inline">Saves</span>
+        </Button>
         <Button variant="secondary" size="sm" icon={<History className="h-4 w-4" />} onClick={() => setPanel("backlog")} aria-label="Backlog">
           <span className="hidden sm:inline">Backlog</span>
         </Button>
@@ -280,7 +284,7 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
           <Loader2 className="h-4 w-4 animate-spin" /> The story continues…
         </p>
       ) : ended && atEnd ? (
-        <EndingCard view={view} onLookBack={() => setPanel("backlog")} />
+        <EndingCard view={view} onLookBack={() => setPanel("backlog")} onSaves={() => setPanel("saves")} />
       ) : ended ? (
         <p className="py-2 text-center text-xs text-ink-faint">Click the dialogue or press Space to continue</p>
       ) : turn === 0 ? (
@@ -334,11 +338,12 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
         onRecap={() => setPanel("recap")}
       />
       <RecapModal open={panel === "recap"} onClose={() => closePanel("recap")} view={view} />
+      <SavesModal open={panel === "saves"} onClose={() => closePanel("saves")} view={view} />
     </div>
   );
 }
 
-function EndingCard({ view, onLookBack }: { view: PlayView; onLookBack: () => void }) {
+function EndingCard({ view, onLookBack, onSaves }: { view: PlayView; onLookBack: () => void; onSaves: () => void }) {
   const ending = view.session.ending;
   return (
     <div className="vn-panel rounded-2xl px-6 py-6 text-center" data-testid="ending-card" data-kind={ending?.kind ?? ""} role="status">
@@ -352,6 +357,11 @@ function EndingCard({ view, onLookBack }: { view: PlayView; onLookBack: () => vo
         <Button size="sm" icon={<History className="h-4 w-4" />} onClick={onLookBack}>
           Choose differently
         </Button>
+        {view.saves.length > 0 && (
+          <Button size="sm" variant="secondary" icon={<Bookmark className="h-4 w-4" />} onClick={onSaves}>
+            Load a save
+          </Button>
+        )}
         {view.session.scenarioId && (
           <ButtonLink href={`/scenarios/${view.session.scenarioId}`} variant="secondary" size="sm">
             Endings you&rsquo;ve found

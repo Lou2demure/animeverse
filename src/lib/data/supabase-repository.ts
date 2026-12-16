@@ -731,7 +731,7 @@ export class SupabaseRepository implements DataRepository {
       .maybeSingle();
     if (error) fail("Load story", error);
     if (!s) return null;
-    const [msgs, chars, rels, flags, cons, cmem, smem, events, chaps, npc] = await Promise.all([
+    const [msgs, chars, rels, flags, cons, cmem, smem, events, chaps, npc, saves] = await Promise.all([
       this.db.from("dialogue_messages").select("seq, turn, kind, speaker_character_id, speaker_name, content, expression").eq("session_id", id).order("seq", { ascending: false }).limit(messageLimit),
       this.db.from("character_states").select("character_id, is_present, emotional_state, current_outfit").eq("session_id", id),
       this.db.from("relationship_states").select("subject_character_id, label, friendship, affection, trust, romance, respect, rivalry, hostility, jealousy").eq("session_id", id).is("target_character_id", null),
@@ -747,8 +747,9 @@ export class SupabaseRepository implements DataRepository {
         .eq("session_id", id)
         .not("subject_character_id", "is", null)
         .not("target_character_id", "is", null),
+      this.db.from("story_saves").select("id, name, turn, preview, created_at").eq("session_id", id).order("created_at", { ascending: false }),
     ]);
-    for (const r of [msgs, chars, rels, flags, cons, cmem, smem, events, chaps, npc]) if (r.error) fail("Load story", r.error);
+    for (const r of [msgs, chars, rels, flags, cons, cmem, smem, events, chaps, npc, saves]) if (r.error) fail("Load story", r.error);
     const snapshot = s.scenario_snapshot as StorySnapshot;
     return {
       session: {
@@ -768,6 +769,7 @@ export class SupabaseRepository implements DataRepository {
         ending: s.ending ?? null,
       },
       snapshot,
+      saves: (saves.data ?? []).map((x) => ({ id: x.id, name: x.name, turn: x.turn, preview: x.preview, createdAt: x.created_at })),
       npcRelationships: (npc.data ?? []).map(({ subject_character_id, target_character_id, ...v }) => ({ ...v, fromId: subject_character_id!, toId: target_character_id! })),
       chapters: (chaps.data ?? []).map((c) => ({ index: c.index, title: c.title, summary: c.summary, status: c.status, startedTurn: c.started_turn })),
       messages: (msgs.data ?? []).reverse().map((m) => ({
@@ -864,6 +866,20 @@ export class SupabaseRepository implements DataRepository {
     if (error?.code === "P0001") throw new UserFacingError(error.message);
     if (error) fail("Story", error);
     return data as string;
+  }
+
+  async saveStoryPoint(id: string, name: string) {
+    const { data, error } = await this.db.rpc("save_story_point", { p_session: id, p_name: name });
+    if (error?.code === "P0002") throw new NotFoundError("Story");
+    if (error?.code === "P0001" || error?.code === "54000") throw new UserFacingError(error.message);
+    if (error) fail("Save", error);
+    return data as string;
+  }
+
+  async deleteStorySave(storyId: string, saveId: string) {
+    const { data, error } = await this.db.from("story_saves").delete().eq("id", saveId).eq("session_id", storyId).eq("owner_id", this.userId).select("id");
+    if (error) fail("Delete save", error);
+    if (!data?.length) throw new NotFoundError("Save");
   }
 
   async deleteStory(id: string) {

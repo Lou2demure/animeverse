@@ -158,6 +158,17 @@ test.describe("Phase 3: a playable story (demo mode)", () => {
     await recap.getByRole("button", { name: "Continue the story" }).click();
     await expect(recap).toBeHidden();
 
+    // ---- Save slot at the start of chapter 2 ----
+    await page.getByRole("button", { name: "Saves" }).click();
+    const saves = page.getByTestId("saves");
+    await saves.getByLabel("Save name").fill("Chapter two begins");
+    await saves.getByRole("button", { name: "Save this point" }).click();
+    await expect(saves.getByRole("status")).toContainText("Saved as “Chapter two begins”");
+    await expect(saves.getByTestId("save-slot")).toHaveCount(1);
+    await expect(saves.getByTestId("save-slot")).toContainText("Turn 5");
+    await expect(saves.getByRole("button", { name: "Load Chapter two begins" })).toBeDisabled();
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+
     // ---- Branch: try another path; the original stays at turn 5 ----
     await page.getByRole("button", { name: "Branch" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Branch" }).click();
@@ -208,13 +219,23 @@ test.describe("Phase 3: a playable story (demo mode)", () => {
     await page.goto("/stories");
     await expect(page.getByTestId("ending-badge")).toHaveCount(1);
 
-    // ---- Stories page lists all three; Continue resumes; delete removes them ----
+    // ---- Load the save: a copy from turn 5; the ending stays ----
+    await page.goto(playUrl);
+    await skipToEnd(page);
+    await page.getByTestId("ending-card").getByRole("button", { name: "Load a save" }).click();
+    await page.getByRole("button", { name: "Load Chapter two begins" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("(loaded: Chapter two begins)", { timeout: 15_000 });
+    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "5");
+    await skipToEnd(page);
+    await expect(page.getByTestId("action-panel")).toBeVisible();
+
+    // ---- Stories page lists all four; Continue resumes; delete removes them ----
     await page.goto("/home");
     await page.getByRole("link", { name: "Continue", exact: true }).click();
     await expect(page).toHaveURL(/\/play\//);
     await page.goto("/stories");
-    await expect(page.getByTestId("story-card")).toHaveCount(3);
-    for (const remaining of [2, 1, 0]) {
+    await expect(page.getByTestId("story-card")).toHaveCount(4);
+    for (const remaining of [3, 2, 1, 0]) {
       await page.getByTestId("story-card").first().getByRole("button", { name: "Delete" }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
       await expect(page.getByTestId("story-card")).toHaveCount(remaining);

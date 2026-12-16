@@ -500,6 +500,23 @@ describe("story engine with the demo storyteller", () => {
     await repo.deleteStory(id);
   });
 
+  it("save slots: name the current point, load it as a branch, delete it", async () => {
+    const before = (await repo.getStory(storyId))!;
+    const saveId = await repo.saveStoryPoint(storyId, "  ");
+    await repo.saveStoryPoint(storyId, "Chapter two");
+    let s = (await repo.getStory(storyId))!;
+    expect(s.saves?.map((x) => [x.name, x.turn])).toEqual([["Chapter two", before.session.turn], [`Turn ${before.session.turn}`, before.session.turn]]);
+    expect(s.saves?.[0].preview).not.toBe("");
+    // a branch doesn't take the saves with it
+    const b = await repo.branchStory(storyId, "copy", before.session.turn);
+    expect((await repo.getStory(b))!.saves).toEqual([]);
+    await repo.deleteStory(b);
+    await repo.deleteStorySave(storyId, saveId);
+    s = (await repo.getStory(storyId))!;
+    expect(s.saves?.map((x) => x.name)).toEqual(["Chapter two"]);
+    await expect(repo.deleteStorySave(storyId, saveId)).rejects.toThrow();
+  });
+
   it("reaches an ending, refuses more turns, and can be reopened from an earlier turn", async () => {
     await engine.playTurn(ctx, storyId, { type: "continue", expectedTurn: 5 });
     await engine.playTurn(ctx, storyId, { type: "continue", expectedTurn: 6 });
@@ -510,6 +527,7 @@ describe("story engine with the demo storyteller", () => {
     expect(s.session.pendingChoices).toEqual([]);
     expect(s.messages.some((m) => m.content === "And so, this story comes to its end.")).toBe(true);
     await expect(engine.playTurn(ctx, storyId, { type: "continue", expectedTurn: 8 })).rejects.toThrow(/ended/);
+    await expect(repo.saveStoryPoint(storyId, "after")).rejects.toThrow(/ended/);
     const [summary] = await repo.listSessions();
     expect(summary.ending).toEqual({ title: s.session.ending!.title, kind: s.session.ending!.kind });
     const again = await repo.branchStory(storyId, "Seiran (turn 7)", 7);

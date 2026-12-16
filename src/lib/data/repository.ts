@@ -98,6 +98,9 @@ export interface DataRepository {
    * With `atTurn`, the copy is the story as it was right after that turn.
    */
   branchStory(id: string, title: string, atTurn?: number): Promise<string>;
+  /** Saves the story's current point under a name (blank: "Turn N"). Returns the save id. */
+  saveStoryPoint(id: string, name: string): Promise<string>;
+  deleteStorySave(storyId: string, saveId: string): Promise<void>;
   counts(): Promise<LibraryCounts>;
 }
 

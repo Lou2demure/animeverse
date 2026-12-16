@@ -270,11 +270,38 @@ do $$ begin
   assert false, 'branched from the future';
 exception when raise_exception then null; end $$;
 
+-- Save slots: the current point under a name; the turn comes from the database
+insert into ids select 'sv', public.save_story_point((select v from ids where k='st'), '  ');
+insert into ids select 'sv2', public.save_story_point((select v from ids where k='st'), 'Before the rumor spreads');
+do $$ declare s uuid := (select v from ids where k='st'); begin
+  assert (select name from story_saves where id = (select v from ids where k='sv')) = 'Turn 6', 'blank name becomes the turn';
+  assert (select turn from story_saves where id = (select v from ids where k='sv2')) = 6, 'turn from the story';
+  assert (select preview from story_saves where id = (select v from ids where k='sv2')) <> '', 'preview of the last line';
+  assert (select count(*) from story_saves where session_id = s) = 2, 'two saves';
+end $$;
+do $$ begin
+  perform public.save_story_point((select v from ids where k='br'), 'after the end');
+  assert false, 'saved an ended story';
+exception when raise_exception then null; end $$;
+do $$ declare i int; begin
+  for i in 1..28 loop perform public.save_story_point((select v from ids where k='st'), 'slot ' || i); end loop;
+  begin
+    perform public.save_story_point((select v from ids where k='st'), 'one too many');
+    assert false, 'more than 30 saves';
+  exception when program_limit_exceeded then null; end;
+  delete from story_saves where session_id = (select v from ids where k='st') and name like 'slot %';
+end $$;
+
 -- Another user can't read or write this story
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
 do $$ begin
   assert (select count(*) from story_sessions) = 0, 'B sees no sessions';
   assert (select count(*) from dialogue_messages) = 0, 'B sees no messages';
+  assert (select count(*) from story_saves) = 0, 'B sees no saves';
+  begin
+    perform public.save_story_point((select v from ids where k='st'), 'mine');
+    assert false, 'B saved A story';
+  exception when no_data_found then null; end;
   begin
     perform public.apply_story_turn((select v from ids where k='st'), 6, '{"turn":7}');
     assert false, 'B wrote to A story';

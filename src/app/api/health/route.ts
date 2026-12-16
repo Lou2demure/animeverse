@@ -14,6 +14,7 @@ const SCHEMA_PROBES: { migration: string; table: string; columns?: string }[] = 
   { migration: "20261216000006_asset_packs", table: "asset_packs" },
   { migration: "20261216000010_branch_from_turn", table: "story_turn_states" },
   { migration: "20261216000012_story_endings", table: "story_sessions", columns: "ending" },
+  { migration: "20261216000013_story_saves", table: "story_saves" },
 ];
 
 /**

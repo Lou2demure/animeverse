@@ -5,7 +5,7 @@ import { env } from "@/lib/config/env";
 import { UserFacingError } from "@/lib/utils/errors";
 import { NotFoundError, type AssetUsage, type DataRepository } from "./repository";
 import { applyDeltaToState } from "@/lib/story/delta";
-import { rewindTo, StoryConflictError, takeSnapshot, type StoryInit, type StoryState, type TurnDelta } from "@/lib/story/types";
+import { MAX_SAVES, rewindTo, savePreview, StoryConflictError, takeSnapshot, type StoryInit, type StoryState, type TurnDelta } from "@/lib/story/types";
 import {
   assetPackInputSchema,
   MAX_PACKS,
@@ -597,6 +597,7 @@ export class DemoRepository implements DataRepository {
       messages: rest.messages.slice(-messageLimit),
       consequences: s.consequences.filter((c) => c.status === "pending"),
       events: s.events.slice(0, 20),
+      saves: s.saves ?? [],
     };
   }
 
@@ -628,8 +629,32 @@ export class DemoRepository implements DataRepository {
       for (const m of copy.memories) m.id = crypto.randomUUID();
       for (const e of copy.events) e.id = crypto.randomUUID();
       for (const c of copy.consequences) c.id = crypto.randomUUID();
+      copy.saves = [];
       d.stories.push(copy);
       return newId;
+    });
+  }
+
+  async saveStoryPoint(id: string, name: string) {
+    return this.mutate((d) => {
+      const s = d.stories.find((x) => x.session.id === id);
+      if (!s) throw new NotFoundError("Story");
+      if (s.session.status !== "active") throw new UserFacingError("This story has ended, so there is nothing to save.");
+      if (s.session.turn < 1) throw new UserFacingError("Begin the story before saving.");
+      s.saves ??= [];
+      if (s.saves.length >= MAX_SAVES) throw new UserFacingError(`A story can have up to ${MAX_SAVES} saves. Delete one first.`);
+      const save = { id: crypto.randomUUID(), name: name.trim().slice(0, 80) || `Turn ${s.session.turn}`, turn: s.session.turn, preview: savePreview(s.messages), createdAt: now() };
+      s.saves.unshift(save);
+      return save.id;
+    });
+  }
+
+  async deleteStorySave(storyId: string, saveId: string) {
+    await this.mutate((d) => {
+      const s = d.stories.find((x) => x.session.id === storyId);
+      const before = s?.saves?.length ?? 0;
+      if (s) s.saves = (s.saves ?? []).filter((x) => x.id !== saveId);
+      if (!s || s.saves!.length === before) throw new NotFoundError("Save");
     });
   }
 
