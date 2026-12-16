@@ -2,7 +2,8 @@
 
 import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/panel";
-import { RELATIONSHIP_DIMENSIONS, UNSIGNED_DIMENSIONS, type RelationshipValues } from "@/lib/story/types";
+import { RELATIONSHIP_DIMENSIONS, UNSIGNED_DIMENSIONS } from "@/lib/story/types";
+import { buildRecap, feeling } from "@/lib/story/recap";
 import type { PlayView } from "@/lib/story/view";
 import { cn } from "@/lib/utils/cn";
 
@@ -66,16 +67,6 @@ export function BacklogModal({
 const KNOW_LABEL = { witnessed: "saw it", told: "was told", rumor: "heard a rumour", deduced: "worked it out" } as const;
 
 /** A qualitative read of a relationship, for players who hide the numbers. */
-function feeling(r: RelationshipValues): string {
-  if (r.hostility >= 50) return "Hostile";
-  if (r.romance >= 50) return "Smitten";
-  const warmth = r.friendship + r.affection + r.trust - r.hostility - r.jealousy / 2;
-  if (warmth >= 120) return "Close";
-  if (warmth >= 50) return "Warm";
-  if (warmth >= -20) return r.rivalry >= 40 ? "Competitive" : "Neutral";
-  if (warmth >= -80) return "Wary";
-  return "Cold";
-}
 
 /**
  * The story's saved state: relationships, what each character remembers,
@@ -88,12 +79,14 @@ export function StoryNotesModal({
   view,
   usedMemoryIds,
   showValues,
+  onRecap,
 }: {
   open: boolean;
   onClose: () => void;
   view: PlayView;
   usedMemoryIds: string[];
   showValues: boolean;
+  onRecap?: () => void;
 }) {
   const used = new Set(usedMemoryIds);
   const nameOf = new Map(view.cast.map((c) => [c.characterId, c.name]));
@@ -103,6 +96,11 @@ export function StoryNotesModal({
   return (
     <Modal open={open} onClose={onClose} title="Story notes">
       <div className="grid gap-6 p-5" data-testid="story-notes">
+        {onRecap && view.session.turn >= 2 && (
+          <button type="button" onClick={onRecap} className="justify-self-start rounded-full border border-line px-3 py-1 text-xs text-ink-muted hover:border-accent hover:text-ink">
+            Read the recap (Previously…)
+          </button>
+        )}
         <section>
           <h3 className="mb-2 font-display text-base font-semibold">Relationships</h3>
           <ul className="grid gap-3 sm:grid-cols-2">
@@ -263,5 +261,85 @@ function Bar({ value, unsigned }: { value: number; unsigned: boolean }) {
     <span className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-line">
       <span className={cn("absolute inset-y-0 left-0 rounded-full", value < 0 ? "bg-danger" : "bg-accent")} style={{ width: `${Math.max(2, pct)}%` }} />
     </span>
+  );
+}
+
+/**
+ * "Previously…": a recap of the story so far, built from saved state (no AI
+ * call). Shown when you come back to a story, and from Story notes.
+ */
+export function RecapModal({ open, onClose, view }: { open: boolean; onClose: () => void; view: PlayView }) {
+  const recap = buildRecap(view);
+  if (!recap) return null;
+  return (
+    <Modal open={open} onClose={onClose} title="Previously…" className="w-[min(96vw,640px)]">
+      <div className="grid gap-5 p-6" data-testid="recap">
+        <header>
+          <p className="text-xs uppercase tracking-[0.3em] text-accent">Previously</p>
+          <h2 className="font-display text-2xl font-semibold text-ink">{view.session.title}</h2>
+        </header>
+        {recap.chapters.length > 0 && (
+          <ol className="grid gap-2 text-sm" data-testid="recap-chapters">
+            {recap.chapters.map((c) => (
+              <li key={c.index}>
+                <span className="font-semibold text-ink">
+                  Chapter {c.index}: {c.title}.
+                </span>{" "}
+                <span className="text-ink-muted">{c.summary}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+        {recap.summary && <p className="whitespace-pre-line text-sm leading-relaxed text-ink-muted" data-testid="recap-summary">{recap.summary}</p>}
+        {recap.keyEvents.length > 0 && (
+          <section>
+            <h3 className="mb-1 text-xs uppercase tracking-widest text-ink-faint">What happened</h3>
+            <ul className="grid gap-1 text-sm" data-testid="recap-events">
+              {recap.keyEvents.map((e, i) => (
+                <li key={i}>
+                  <span className="text-ink">{e.title}</span>
+                  {e.description && <span className="text-ink-muted">: {e.description}</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {recap.bonds.length > 0 && (
+          <section>
+            <h3 className="mb-1 text-xs uppercase tracking-widest text-ink-faint">Where you stand</h3>
+            <ul className="flex flex-wrap gap-2 text-sm" data-testid="recap-bonds">
+              {recap.bonds.map((b) => (
+                <li key={b.name} className="rounded-full border border-line px-3 py-1">
+                  {b.name} <Badge tone="accent">{b.feeling}</Badge>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {(recap.lastAction || recap.lastLine) && (
+          <section className="rounded-xl border border-line p-4 text-sm">
+            <h3 className="mb-1 text-xs uppercase tracking-widest text-ink-faint">
+              Last time{recap.location && ` · ${recap.location}`}
+            </h3>
+            {recap.lastAction && (
+              <p className="text-ink-muted">
+                You: <span className="text-ink">{recap.lastAction}</span>
+              </p>
+            )}
+            {recap.lastLine && (
+              <p className="mt-1 text-ink-muted" data-testid="recap-last-line">
+                {recap.lastLine.speaker ? `${recap.lastLine.speaker}: ` : ""}
+                <span className="text-ink">{recap.lastLine.text}</span>
+              </p>
+            )}
+          </section>
+        )}
+        <div className="flex justify-end">
+          <button type="button" onClick={onClose} className="rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white hover:opacity-90" autoFocus>
+            Continue the story
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }

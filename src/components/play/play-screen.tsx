@@ -15,7 +15,7 @@ import type { PlayView } from "@/lib/story/view";
 import { cn } from "@/lib/utils/cn";
 import type { VisualCatalog } from "@/lib/visuals/catalog";
 import { resolveStage, type VisualInstruction } from "@/lib/visuals/resolve";
-import { BacklogModal, StoryNotesModal } from "./story-panels";
+import { BacklogModal, RecapModal, StoryNotesModal } from "./story-panels";
 
 const MAX_FREE_TEXT = 500;
 const NAME_COLORS = [
@@ -39,13 +39,35 @@ type Input =
  * box. Each action is one server round-trip that saves the whole turn; the
  * page then re-renders from the database.
  */
+/** Show the recap when the story was last played longer ago than this. */
+const RECAP_AFTER_MS = 30 * 60 * 1000;
+
 export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalog: VisualCatalog; settings: UserSettings }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<{ message: string; retry: Input | null; conflict: boolean } | null>(null);
   const [usedMemoryIds, setUsedMemoryIds] = useState<string[]>([]);
   const [savedTurn, setSavedTurn] = useState<number | null>(null);
-  const [panel, setPanel] = useState<"backlog" | "notes" | null>(null);
+  const [panel, setPanel] = useState<"backlog" | "notes" | "recap" | null>(null);
+  // A closing dialog reports its close even when another panel replaced it: only clear our own.
+  const closePanel = (which: "backlog" | "notes" | "recap") => setPanel((p) => (p === which ? null : p));
+  // Coming back to a story after a while: show "Previously…" once per browser session.
+  const [arrival] = useState(() => ({ id: view.session.id, turn: view.session.turn, lastPlayedAt: view.session.lastPlayedAt }));
+  const recapFor = arrival.turn >= 2 && view.session.status === "active" ? arrival.id : null;
+  useEffect(() => {
+    if (!recapFor || Date.now() - Date.parse(arrival.lastPlayedAt) < RECAP_AFTER_MS) return;
+    const key = `recap-seen:${recapFor}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+    } catch {
+      return;
+    }
+    const t = setTimeout(() => {
+      sessionStorage.setItem(key, "1");
+      setPanel("recap");
+    }, 0);
+    return () => clearTimeout(t);
+  }, [recapFor, arrival.lastPlayedAt]);
   const [draft, setDraft] = useState("");
   const [auto, setAuto] = useState(false);
 
@@ -292,7 +314,7 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
 
       <BacklogModal
         open={panel === "backlog"}
-        onClose={() => setPanel(null)}
+        onClose={() => closePanel("backlog")}
         view={view}
         branching={pending}
         onBranch={(t) =>
@@ -303,7 +325,15 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
           })
         }
       />
-      <StoryNotesModal open={panel === "notes"} onClose={() => setPanel(null)} view={view} usedMemoryIds={usedMemoryIds} showValues={settings.showRelationshipHud} />
+      <StoryNotesModal
+        open={panel === "notes"}
+        onClose={() => closePanel("notes")}
+        view={view}
+        usedMemoryIds={usedMemoryIds}
+        showValues={settings.showRelationshipHud}
+        onRecap={() => setPanel("recap")}
+      />
+      <RecapModal open={panel === "recap"} onClose={() => closePanel("recap")} view={view} />
     </div>
   );
 }

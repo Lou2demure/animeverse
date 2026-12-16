@@ -149,7 +149,14 @@ test.describe("Phase 3: a playable story (demo mode)", () => {
     await expect(page.getByTestId("play-status")).toContainText("Chapter 2 · Turn 5");
     await page.getByRole("button", { name: "Story notes" }).click();
     await expect(page.getByTestId("chapters")).toContainText("first impressions");
-    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    // "Previously…" recap, built from saved state
+    await page.getByRole("button", { name: "Read the recap (Previously…)" }).click();
+    const recap = page.getByTestId("recap");
+    await expect(recap).toBeVisible();
+    await expect(recap.getByTestId("recap-chapters")).toContainText(/Chapter 1: .*first impressions/i);
+    await expect(recap.getByTestId("recap-bonds")).toContainText("Hikari");
+    await recap.getByRole("button", { name: "Continue the story" }).click();
+    await expect(recap).toBeHidden();
 
     // ---- Branch: try another path; the original stays at turn 5 ----
     await page.getByRole("button", { name: "Branch" }).click();

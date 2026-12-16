@@ -9,6 +9,7 @@ import { mentionedIn, rankMemories } from "@/lib/story/memory";
 import type { TurnOutput } from "@/lib/story/narrate";
 import { initialRelationship, rewindTo, StoryConflictError, takeSnapshot, type StoryMemory, type StoryState } from "@/lib/story/types";
 import { toPlayView } from "@/lib/story/view";
+import { buildRecap } from "@/lib/story/recap";
 import { buildVisualCatalog, type VisualCatalog } from "@/lib/visuals/catalog";
 
 process.env.AI_PROVIDER = "mock";
@@ -324,6 +325,43 @@ describe("applyDeltaToState", () => {
     expect(next.flags.helped_hikari).toBe("true");
     // input state untouched
     expect(state.session.turn).toBe(2);
+  });
+});
+
+describe("buildRecap", () => {
+  it("has nothing to recap before turn 2", () => {
+    const st = baseState();
+    st.session.turn = 1;
+    expect(buildRecap(toPlayView(st))).toBeNull();
+  });
+  it("recaps closed chapters, key events, bonds and the last exchange, without AI", () => {
+    const st = baseState();
+    st.session.turn = 7;
+    st.session.runningSummary = "Aoi and Hikari keep clashing.";
+    st.chapters = [
+      { index: 1, title: "First impressions", summary: "They met.", status: "completed", startedTurn: 1 },
+      { index: 2, title: "", summary: "", status: "active", startedTurn: 6 },
+    ];
+    const ev = (title: string, importance: StoryState["events"][number]["importance"], turn: number) => ({ id: title, title, description: "", importance, turn, witnessIds: [], knowledge: [] });
+    st.events = [ev("Tiny", "minor", 6), ev("Rooftop", "major", 2), ev("Gate", "moderate", 1), ev("Letter", "critical", 5), ev("Rain", "moderate", 3), ev("Bell", "moderate", 4)];
+    st.relationships[0].trust = -30;
+    st.messages = [
+      { seq: 1, turn: 6, kind: "player", speakerId: null, speakerName: null, content: "Apologise", expression: null },
+      { seq: 2, turn: 7, kind: "dialogue", speakerId: A, speakerName: "Hikari", content: "Hmph.", expression: null },
+      { seq: 3, turn: 7, kind: "thought", speakerId: null, speakerName: null, content: "(thinking)", expression: null },
+    ];
+    const r = buildRecap(toPlayView(st))!;
+    expect(r.chapters).toEqual([{ index: 1, title: "First impressions", summary: "They met." }]);
+    expect(r.summary).toBe("Aoi and Hikari keep clashing.");
+    // top 4 by importance, then recency (Gate is the oldest moderate; Tiny is minor), shown in story order
+    expect(r.keyEvents.map((e) => e.title)).toEqual(["Rooftop", "Rain", "Bell", "Letter"]);
+    expect(r.bonds).toEqual([
+      { name: "Hikari", feeling: expect.any(String), label: "Rivals" },
+      { name: "Ren", feeling: expect.any(String), label: "Friends" },
+    ]);
+    expect(r.lastAction).toBe("Apologise");
+    expect(r.lastLine).toEqual({ speaker: "Hikari", text: "Hmph." });
+    expect(r.location).toBe("Rooftop");
   });
 });
 
