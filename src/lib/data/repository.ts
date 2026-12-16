@@ -49,7 +49,8 @@ export interface DataRepository {
 
   // character images (metadata only; bytes live in storage)
   /** Every character's images, keyed by character id (asset manager). */
-  listAllCharacterImages(): Promise<Record<string, CharacterImage[]>>;
+  /** Images by character. Pass ids to load only those characters (cheaper for big libraries). */
+  listAllCharacterImages(characterIds?: string[]): Promise<Record<string, CharacterImage[]>>;
   addCharacterImage(characterId: string, file: StoredImageFile, meta: ImageMeta): Promise<CharacterImage>;
   updateCharacterImage(characterId: string, imageId: string, meta: Partial<ImageMeta>): Promise<void>;
   /** Points the image at a new file. Returns the previous file so it can be removed. */

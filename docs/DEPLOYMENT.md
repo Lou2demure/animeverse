@@ -25,6 +25,8 @@ This is the checklist for the first real deployment (Supabase + Anthropic + Verc
    | `…0012_story_endings` | Story endings (`story_sessions.ending`) |
    | `…0013_story_saves` | Save slots (`story_saves`, `save_story_point`) |
    | `…0014_memory_consolidation` | Merging old minor memories (`character_memories.superseded_turn`) |
+   | `…0015_character_agendas` | Character goals and whereabouts (`character_states.whereabouts`) |
+   | `…0016_ai_usage` | Usage summary and quota counting (`ai_usage_summary`) |
 3. **Auth** → URL configuration: set **Site URL** to the app's URL and add `<app-url>/auth/callback` to **Redirect URLs** (add the Vercel preview pattern too if you use previews, e.g. `https://*-<team>.vercel.app/auth/callback`).
 4. **Auth** → Providers: email is on by default. Decide whether to require email confirmation; the app handles both.
 5. Storage needs no manual setup: the migrations create the private buckets `character-images` and `scene-assets` (10 MB per file, PNG/JPEG/WebP/GIF).
@@ -33,7 +35,7 @@ This is the checklist for the first real deployment (Supabase + Anthropic + Verc
 
 1. Create an API key in the Claude Console.
 2. Defaults: every task uses `AI_MODEL` (`claude-opus-5-5`). Override one task with `AI_MODEL_<TASK>`, e.g. `AI_MODEL_NARRATE_TURN`.
-3. `AI_RATE_LIMIT_PER_MINUTE` (default 30) limits AI calls per user per minute. Each story turn is one call.
+3. `AI_RATE_LIMIT_PER_MINUTE` (default 30) limits AI calls per user per minute. Each story turn is one call (plus an occasional memory-upkeep call). `AI_DAILY_LIMIT_PER_USER` (default 400) caps calls per user per 24 hours, counted from `ai_requests` so it holds across instances. Users see their usage in Settings.
 4. Latency: `narrate_turn` runs at high effort with up to 16k output tokens (`src/lib/ai/model-config.ts`). If turns feel slow, try `medium` effort there first.
 
 ## 3. Vercel

@@ -252,9 +252,10 @@ export class DemoRepository implements DataRepository {
     return c;
   }
 
-  async listAllCharacterImages() {
+  async listAllCharacterImages(characterIds?: string[]) {
     const d = await this.read();
-    return Object.fromEntries(d.characters.map((c) => [c.id, c.images]));
+    const only = characterIds ? new Set(characterIds) : null;
+    return Object.fromEntries(d.characters.filter((c) => !only || only.has(c.id)).map((c) => [c.id, c.images]));
   }
 
   async addCharacterImage(characterId: string, file: StoredImageFile, meta: ImageMeta) {

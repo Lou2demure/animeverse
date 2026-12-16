@@ -165,7 +165,7 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
         <Link href="/stories" className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm text-ink-muted hover:bg-accent-soft hover:text-ink">
           <ArrowLeft className="h-4 w-4" /> Stories
         </Link>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-[calc(100%-8rem)] sm:basis-0">
           <h1 className="truncate font-display text-lg font-semibold text-ink">{view.session.title}</h1>
           <p className="text-xs text-ink-faint" data-testid="play-status">
             {chapter && `Chapter ${chapter.index} · `}Turn {turn}
@@ -183,44 +183,46 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
             )}
           </p>
         </div>
-        <Button
-          variant={auto ? "primary" : "secondary"}
-          size="sm"
-          icon={<Play className="h-4 w-4" />}
-          onClick={() => setAuto((a) => !a)}
-          aria-pressed={auto}
-          aria-label="Auto"
-        >
-          <span className="hidden sm:inline">Auto</span>
-        </Button>
-        <Button variant="secondary" size="sm" icon={<FastForward className="h-4 w-4" />} onClick={skip} disabled={atEnd} aria-label="Skip to choices">
-          <span className="hidden sm:inline">Skip</span>
-        </Button>
-        <ConfirmButton
-          variant="secondary"
-          icon={<GitBranch className="h-4 w-4" />}
-          title="Branch this story?"
-          body="This saves a copy of the story exactly as it is now, with every memory, relationship and choice, and continues in the copy. The original stays at this point, so you can come back and choose differently."
-          confirmLabel="Branch"
-          confirmVariant="primary"
-          ariaLabel="Branch"
-          disabled={pending || turn === 0 || ended}
-          onConfirm={async () => {
-            const res = await branchStoryAction(view.session.id);
-            if (res && !res.ok) setError({ message: res.error, retry: null, conflict: false });
-          }}
-        >
-          <span className="hidden sm:inline">Branch</span>
-        </ConfirmButton>
-        <Button variant="secondary" size="sm" icon={<Bookmark className="h-4 w-4" />} onClick={() => setPanel("saves")} aria-label="Saves">
-          <span className="hidden sm:inline">Saves</span>
-        </Button>
-        <Button variant="secondary" size="sm" icon={<History className="h-4 w-4" />} onClick={() => setPanel("backlog")} aria-label="Backlog">
-          <span className="hidden sm:inline">Backlog</span>
-        </Button>
-        <Button variant="secondary" size="sm" icon={<BookOpen className="h-4 w-4" />} onClick={() => setPanel("notes")} aria-label="Story notes">
-          <span className="hidden sm:inline">Story notes</span>
-        </Button>
+        <div className="flex w-full flex-wrap justify-end gap-2 sm:w-auto" data-testid="play-toolbar">
+          <Button
+            variant={auto ? "primary" : "secondary"}
+            size="sm"
+            icon={<Play className="h-4 w-4" />}
+            onClick={() => setAuto((a) => !a)}
+            aria-pressed={auto}
+            aria-label="Auto"
+          >
+            <span className="hidden sm:inline">Auto</span>
+          </Button>
+          <Button variant="secondary" size="sm" icon={<FastForward className="h-4 w-4" />} onClick={skip} disabled={atEnd} aria-label="Skip to choices">
+            <span className="hidden sm:inline">Skip</span>
+          </Button>
+          <ConfirmButton
+            variant="secondary"
+            icon={<GitBranch className="h-4 w-4" />}
+            title="Branch this story?"
+            body="This saves a copy of the story exactly as it is now, with every memory, relationship and choice, and continues in the copy. The original stays at this point, so you can come back and choose differently."
+            confirmLabel="Branch"
+            confirmVariant="primary"
+            ariaLabel="Branch"
+            disabled={pending || turn === 0 || ended}
+            onConfirm={async () => {
+              const res = await branchStoryAction(view.session.id);
+              if (res && !res.ok) setError({ message: res.error, retry: null, conflict: false });
+            }}
+          >
+            <span className="hidden sm:inline">Branch</span>
+          </ConfirmButton>
+          <Button variant="secondary" size="sm" icon={<Bookmark className="h-4 w-4" />} onClick={() => setPanel("saves")} aria-label="Saves">
+            <span className="hidden sm:inline">Saves</span>
+          </Button>
+          <Button variant="secondary" size="sm" icon={<History className="h-4 w-4" />} onClick={() => setPanel("backlog")} aria-label="Backlog">
+            <span className="hidden sm:inline">Backlog</span>
+          </Button>
+          <Button variant="secondary" size="sm" icon={<BookOpen className="h-4 w-4" />} onClick={() => setPanel("notes")} aria-label="Story notes">
+            <span className="hidden sm:inline">Story notes</span>
+          </Button>
+        </div>
       </header>
 
       <div className="relative">

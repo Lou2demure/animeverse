@@ -119,7 +119,7 @@ export async function startStory(ctx: Ctx, scenarioId: string): Promise<string> 
 /** The visual catalog for a story: its snapshot plus the user's current art. */
 export async function loadStoryCatalog(repo: DataRepository, state: StoryState): Promise<VisualCatalog> {
   const [images, backgrounds, illustrations] = await Promise.all([
-    repo.listAllCharacterImages(),
+    repo.listAllCharacterImages(state.snapshot.cast.map((c) => c.characterId)),
     repo.listLibraryAssets("background"),
     repo.listLibraryAssets("illustration"),
   ]);

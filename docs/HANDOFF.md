@@ -23,7 +23,7 @@ These came directly from the product owner. Every phase must keep them.
 | 4. Narrative intelligence (chapters, branching saves, richer consequences, multi-character scenes) | ✅ Chapters, branching (any turn), relationships between characters (`phase-4`, `phase-5`); endings, save slots, recap (`phase-6`). Deeper multi-character direction still open |
 | 5. Deep memory (embeddings retrieval, memory consolidation, beliefs vs truth, character knowledge) | ✅ Who knows what (`phase-5`); consolidation and a swappable retriever with a local stemmed ranker (`phase-6`). Embedding retrieval waits for Louis's OK on a provider |
 | 6. Visual asset packs and stage polish (transitions, sprite animation) | ✅ Asset packs (`phase-4`), stage polish (`phase-5`) |
-| 7. Polish and deployment | Deployment prep ✅ (docs, deep health check, smoke script); first live deploy waits for credentials |
+| 7. Polish and deployment | ✅ On `phase-7`: error pages, daily AI quota + usage page, security review (docs/SECURITY.md), phone layout checks. First live deploy waits for credentials |
 
 The old Phase 6 ("visual generation") was removed at Louis's request.
 
@@ -202,6 +202,16 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 - **Retrieval interface.** `MemoryRetriever` with the `local` retriever (now with light stemming, so "promised" finds "promise"). `MEMORY_RETRIEVER=local` is the only option; no paid service was added.
 - `/api/health?deep=1` probes the new migrations (it can now probe a column, not only a table).
 
+### Phase 7: multi-character scenes, autonomy, hardening (branch `phase-7`)
+
+- **Characters come and go on purpose.** The storyteller returns `entering`/`leaving` with a reason; validation turns real presence changes into short system lines ("Ren arrives: looking for Hikari"), arrivals first and departures last. Someone who speaks and then leaves ends the turn off stage. The Backlog shows these lines.
+- **Character autonomy.** Each character has a current goal and, when off stage, whereabouts (`agendas`; SQL migration `0015`, `character_states.current_goals[0]` and `whereabouts`). The context lists them under AGENDAS and ELSEWHERE, and the prompt tells characters to pursue their goals, talk to each other, and arrive on their own when it makes sense (at most one unprompted move per turn). The demo storyteller has an off-stage lead arrive "looking for you", and a bystander walk out when you're cold to someone.
+- **Errors.** Error pages use Next 16's `retry()`; the play page has its own error page and loading skeleton; `global-error.tsx` covers root layout failures; a stage error boundary keeps the dialogue usable if drawing the stage fails.
+- **Limits and usage.** Daily AI quota (`AI_DAILY_LIMIT_PER_USER`), counted durably from `ai_requests` (migration `0016`; rate-limited attempts don't count). Settings shows calls and tokens this month by task. Uploads are limited to 60 per minute per user. Provider error text is never shown to users.
+- **Security review**: see [SECURITY.md](SECURITY.md). Fixed the demo-cookie default secret in production and the AI error leak; `rls_test.sql` now fails on any table without RLS, any policy open to anonymous users, or a definer function without a fixed search path.
+- **Performance**: a story turn now loads art only for the story's cast, not the whole library.
+- **Phones**: new `responsive.spec.ts` (Pixel 7) checks that every main page and the play screen fit without sideways scrolling and that a story plays by tapping. It caught the play header squeezing the title to one letter; the toolbar now wraps under the title.
+
 ### Deployment prep
 
 - `docs/DEPLOYMENT.md`: Supabase setup with migration order, auth URLs, Anthropic and Vercel settings, an env var table, and a smoke test checklist.
@@ -212,13 +222,13 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 ### Tests (all passing at handoff)
 
 - `npm run typecheck`, `npm run lint`: clean.
-- `npm test`: 80 Vitest unit tests (packs, chapters, branching from any turn, character-to-character relationships, who-knows-what, recall by name, endings, save slots, recap, memory consolidation and stemmed retrieval included), including 14 for the visual resolver and 13 for the story engine (memory ranking, turn validation and clamping, state application, no secrets in the play view, and a full demo playthrough: opening → cold choice → free text that triggers a recalled memory → consequence firing → stale-turn rejection).
-- `npm run test:db`: five suites (`story_test.sql` also covers chapters, branching, endings, save slots and memory consolidation) on a real local Postgres 16 with a Supabase shim:
+- `npm test`: 85 Vitest unit tests (character movements and goals, daily quota, friendly AI errors and the production demo secret added in Phase 7) (packs, chapters, branching from any turn, character-to-character relationships, who-knows-what, recall by name, endings, save slots, recap, memory consolidation and stemmed retrieval included), including 14 for the visual resolver and 13 for the story engine (memory ranking, turn validation and clamping, state application, no secrets in the play view, and a full demo playthrough: opening → cold choice → free text that triggers a recalled memory → consequence firing → stale-turn rejection).
+- `npm run test:db`: six suites (`ai_usage_test.sql` added; `rls_test.sql` checks RLS coverage) (`story_test.sql` also covers chapters, branching, endings, save slots and memory consolidation) on a real local Postgres 16 with a Supabase shim:
   - `rls_test.sql`: cross-user isolation for every table and storage policies;
   - `authoring_test.sql`: save/duplicate functions for characters and scenarios;
   - `story_test.sql`: `start_story` and `apply_story_turn` (scene change on new location, clamped relationship steps with reasons, memory importance clamp, decision memory and keywords, flag upsert, witnesses, consequences scheduled and fired, stale turn rejected, another user can't read or write the story);
   - `visuals_test.sql`: locations, backgrounds, illustration triggers, stable location ids, duplicate remapping, delete behaviour, and that user B cannot attach user A's backgrounds, illustrations or locations.
-- `npm run test:e2e`: 14 Playwright tests, including the play loop (upload art → ready scenario → Start story → choice → free text → the character remembers → story notes → reload resumes → skip/auto → consequence fires → chapter closes → recap → save slot → branch, play the branch, back to the original → branch from turn 2 → play on to an ending → endings on the scenario page and story cards → load the save → delete all) and asset packs (build, add to a scenario, add again is a no-op, edit, delete), and a draft scenario explaining why it can't start. Earlier tests: (desktop; foundation also on mobile), including the full asset flow (upload art into slots, custom expression, backgrounds, illustrations, attach to a scenario, stage preview fallbacks, reload persistence, usage list, replace, delete with fallback, no broken images) and upload security (wrong type rejected, other users get 404 on your files, forged uploads rejected).
+- `npm run test:e2e`: 15 Playwright tests (`responsive.spec.ts` added for phones), including the play loop (upload art → ready scenario → Start story → choice → free text → the character remembers → story notes → reload resumes → skip/auto → consequence fires → chapter closes → recap → save slot → branch, play the branch, back to the original → branch from turn 2 → play on to an ending → endings on the scenario page and story cards → load the save → delete all) and asset packs (build, add to a scenario, add again is a no-op, edit, delete), and a draft scenario explaining why it can't start. Earlier tests: (desktop; foundation also on mobile), including the full asset flow (upload art into slots, custom expression, backgrounds, illustrations, attach to a scenario, stage preview fallbacks, reload persistence, usage list, replace, delete with fallback, no broken images) and upload security (wrong type rejected, other users get 404 on your files, forged uploads rejected).
 
 ### Known gaps and risks
 

@@ -304,13 +304,11 @@ export class SupabaseRepository implements DataRepository {
     if (!data?.length) throw new NotFoundError("Character");
   }
 
-  async listAllCharacterImages() {
-    const { data, error } = await this.db
-      .from("character_images")
-      .select(`character_id, ${IMAGE_COLS}`)
-      .eq("owner_id", this.userId)
-      .order("sort_order")
-      .limit(5000);
+  async listAllCharacterImages(characterIds?: string[]) {
+    if (characterIds && !characterIds.length) return {};
+    let q = this.db.from("character_images").select(`character_id, ${IMAGE_COLS}`).eq("owner_id", this.userId);
+    if (characterIds) q = q.in("character_id", characterIds);
+    const { data, error } = await q.order("sort_order").limit(5000);
     if (error) fail("List character images", error);
     const out: Record<string, CharacterImage[]> = {};
     for (const row of (data ?? []) as unknown as (ImageRow & { character_id: string })[]) {
