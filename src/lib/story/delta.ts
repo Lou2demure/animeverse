@@ -145,6 +145,22 @@ export function validateTurn(
     npcRelationshipChanges.push({ fromId: from, toId: to, dimension: r.dimension as RelationshipDimension, amount: allowed, reason: text(r.reason, 300) || "Unspecified" });
   }
 
+  // ---- knowledge -----------------------------------------------------------
+  const knowledgeUpdates: TurnDelta["knowledgeUpdates"] = [];
+  const recentEvents = state.events.slice(0, 8);
+  for (const k of (out.state.knowledge ?? []).slice(0, 6)) {
+    const characterId = charId(k.character);
+    const ref = k.event.trim().toLowerCase();
+    const eventId = ref === "new" ? null : (recentEvents[Number(/^e(\d+)$/.exec(ref)?.[1] ?? 0) - 1]?.id ?? undefined);
+    if (!characterId || eventId === undefined || (eventId === null && !out.state.event) || !["told", "rumor", "deduced"].includes(k.how)) {
+      warnings.push(`Ignored knowledge "${k.event}" for "${k.character}".`);
+      continue;
+    }
+    const existing = eventId ? recentEvents.find((e) => e.id === eventId)?.knowledge?.find((x) => x.characterId === characterId) : undefined;
+    if (existing?.how === "witnessed") continue; // seeing it beats hearing about it
+    knowledgeUpdates.push({ eventId, characterId, how: k.how, believedVersion: k.believedVersion ? text(k.believedVersion, 300) || null : null });
+  }
+
   // ---- memories, event, flags, consequences --------------------------------
   const memories: TurnDelta["memories"] = [];
   for (const m of out.state.memories.slice(0, 6)) {
@@ -228,6 +244,7 @@ export function validateTurn(
       moods,
       relationshipChanges,
       npcRelationshipChanges,
+      knowledgeUpdates,
       memories,
       event,
       flags,
@@ -285,7 +302,26 @@ export function applyDeltaToState(state: StoryState, delta: TurnDelta, ids: () =
       turn: delta.turn,
     });
   }
-  if (delta.event) s.events.unshift({ ...delta.event, id: ids(), turn: delta.turn });
+  let newEvent: StoryState["events"][number] | null = null;
+  if (delta.event) {
+    newEvent = {
+      ...delta.event,
+      id: ids(),
+      turn: delta.turn,
+      knowledge: delta.event.witnessIds.map((c) => ({ characterId: c, how: "witnessed" as const, believedVersion: null, turn: delta.turn })),
+    };
+    s.events.unshift(newEvent);
+  }
+  for (const k of delta.knowledgeUpdates ?? []) {
+    const ev = k.eventId ? s.events.find((e) => e.id === k.eventId) : newEvent;
+    if (!ev) continue;
+    ev.knowledge ??= [];
+    const cur = ev.knowledge.find((x) => x.characterId === k.characterId);
+    if (cur?.how === "witnessed") continue;
+    const entry = { characterId: k.characterId, how: k.how, believedVersion: k.believedVersion, turn: delta.turn };
+    if (cur) Object.assign(cur, entry);
+    else ev.knowledge.push(entry);
+  }
   for (const f of delta.flags) s.flags[f.key] = f.value;
   for (const c of s.consequences) if (delta.firedConsequenceIds.includes(c.id)) c.status = "fired";
   for (const c of delta.newConsequences) s.consequences.push({ ...c, id: ids(), status: "pending" });

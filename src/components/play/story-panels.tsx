@@ -63,6 +63,8 @@ export function BacklogModal({
   );
 }
 
+const KNOW_LABEL = { witnessed: "saw it", told: "was told", rumor: "heard a rumour", deduced: "worked it out" } as const;
+
 /** A qualitative read of a relationship, for players who hide the numbers. */
 function feeling(r: RelationshipValues): string {
   if (r.hostility >= 50) return "Hostile";
@@ -192,6 +194,14 @@ export function StoryNotesModal({
                   <span className="font-semibold text-ink">{e.title}</span>
                   <span className="text-ink-faint"> · turn {e.turn}</span>
                   {e.description && <p className="text-ink-muted">{e.description}</p>}
+                  {e.knowledge?.length > 0 && (
+                    <p className="text-xs text-ink-faint" data-testid="event-knowledge">
+                      Known by:{" "}
+                      {e.knowledge
+                        .map((k) => `${nameOf.get(k.characterId) ?? "someone"} (${KNOW_LABEL[k.how]}${k.believedVersion ? ", believes another version" : ""})`)
+                        .join(", ")}
+                    </p>
+                  )}
                 </li>
               ))}
               {!view.events.length && <li className="text-ink-muted">Nothing major yet.</li>}

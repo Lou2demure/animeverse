@@ -48,3 +48,13 @@ export function rankMemories(
   }
   return out;
 }
+
+/** Cast members the text names (any part of their name, whole word, case-insensitive). */
+export function mentionedIn(text: string, cast: { characterId: string; name: string }[]): string[] {
+  const t = text.toLowerCase();
+  if (!t) return [];
+  const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return cast
+    .filter((c) => c.name.toLowerCase().split(/\s+/).some((part) => part.length >= 2 && new RegExp(`(^|[^\\p{L}])${esc(part)}($|[^\\p{L}])`, "u").test(t)))
+    .map((c) => c.characterId);
+}

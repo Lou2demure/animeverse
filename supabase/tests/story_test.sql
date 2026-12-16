@@ -144,11 +144,30 @@ do $$ declare s uuid := (select v from ids where k='st'); begin
   assert (select count(*) from relationship_events where session_id = s and reason = 'saw them together') = 1, 'reason saved';
 end $$;
 
+-- Turn 6: Ren hears a slanted version of the first meeting; Hikari's witnessing can't be downgraded
+select public.apply_story_turn((select v from ids where k='st'), 5, jsonb_build_object(
+  'turn', 6, 'locationId', (select v from ids where k='l2'),
+  'beats', jsonb_build_array(jsonb_build_object('kind', 'narration', 'content', 'Whispers.')),
+  'choices', jsonb_build_array('a', 'b'),
+  'knowledgeUpdates', jsonb_build_array(
+    jsonb_build_object('eventId', (select id from story_events where session_id = (select v from ids where k='st') and title = 'First meeting'),
+      'characterId', (select v from ids where k='c2'), 'how', 'rumor', 'believedVersion', 'Aoi insulted Hikari'),
+    jsonb_build_object('eventId', (select id from story_events where session_id = (select v from ids where k='st') and title = 'First meeting'),
+      'characterId', (select v from ids where k='c1'), 'how', 'told', 'believedVersion', 'nope'),
+    jsonb_build_object('eventId', gen_random_uuid(), 'characterId', (select v from ids where k='c2'), 'how', 'told'))));
+do $$ declare s uuid := (select v from ids where k='st'); begin
+  assert (select believed_version from event_knowledge k join story_events e on e.id = k.event_id
+          where e.session_id = s and k.character_id = (select v from ids where k='c2')) = 'Aoi insulted Hikari', 'rumor stored';
+  assert (select how from event_knowledge k join story_events e on e.id = k.event_id
+          where e.session_id = s and k.character_id = (select v from ids where k='c1')) = 'witnessed', 'witness kept';
+  assert (select count(*) from event_knowledge k join story_events e on e.id = k.event_id where e.session_id = s) = 2, 'unknown event ignored';
+end $$;
+
 -- Branch: an exact copy that then evolves independently
 insert into ids select 'br', public.branch_story((select v from ids where k='st'), 'Seiran (branch)');
 do $$ declare a uuid := (select v from ids where k='st'); b uuid := (select v from ids where k='br'); begin
   assert (select parent_session_id from story_sessions where id = b) = a, 'parent recorded';
-  assert (select turn from story_sessions where id = b) = 5, 'same turn';
+  assert (select turn from story_sessions where id = b) = 6, 'same turn';
   assert (select pending_choices from story_sessions where id = b) = (select pending_choices from story_sessions where id = a), 'same choices';
   assert (select count(*) from dialogue_messages where session_id = b) = (select count(*) from dialogue_messages where session_id = a), 'messages copied';
   assert (select count(*) from chapters where session_id = b) = 2, 'chapters copied';
@@ -158,19 +177,19 @@ do $$ declare a uuid := (select v from ids where k='st'); b uuid := (select v fr
   assert (select trust from relationship_states where session_id = b and target_character_id is null) = -15, 'relationship copied';
   assert (select jealousy from relationship_states where session_id = b and target_character_id is not null) = 15, 'pair copied';
   assert (select count(*) from relationship_events re join relationship_states rs on rs.id = re.relationship_id where re.session_id = b and rs.session_id = b) = 4, 'reasons copied and remapped';
-  assert (select count(*) from event_knowledge k join story_events e on e.id = k.event_id where e.session_id = b) = 1, 'witnesses copied';
+  assert (select count(*) from event_knowledge k join story_events e on e.id = k.event_id where e.session_id = b) = 2, 'knowledge copied';
   assert (select count(*) from character_memories where session_id = b) = (select count(*) from character_memories where session_id = a), 'character memories copied';
   assert (select count(*) from story_memories where session_id = b) = (select count(*) from story_memories where session_id = a), 'story memories copied';
   assert (select count(*) from story_flags where session_id = b) = 1, 'flags copied';
   assert (select status from pending_consequences where session_id = b) = 'fired', 'consequences copied';
 end $$;
-select public.apply_story_turn((select v from ids where k='br'), 5, jsonb_build_object(
-  'turn', 6, 'locationId', (select v from ids where k='l1'),
+select public.apply_story_turn((select v from ids where k='br'), 6, jsonb_build_object(
+  'turn', 7, 'locationId', (select v from ids where k='l1'),
   'beats', jsonb_build_array(jsonb_build_object('kind', 'narration', 'content', 'A different path.')),
   'choices', jsonb_build_array('x', 'y'),
   'relationshipChanges', jsonb_build_array(jsonb_build_object('characterId', (select v from ids where k='c1'), 'dimension', 'trust', 'amount', 10, 'reason', 'branch'))));
 do $$ begin
-  assert (select turn from story_sessions where id = (select v from ids where k='st')) = 5, 'original untouched by branch turn';
+  assert (select turn from story_sessions where id = (select v from ids where k='st')) = 6, 'original untouched by branch turn';
   assert (select trust from relationship_states where session_id = (select v from ids where k='st') and target_character_id is null) = -15, 'original relationship untouched';
   assert (select trust from relationship_states where session_id = (select v from ids where k='br') and target_character_id is null) = -5, 'branch moved on';
 end $$;
@@ -197,7 +216,8 @@ do $$ declare a uuid := (select v from ids where k='st'); b uuid := (select v fr
   assert (select count(*) from story_memories where session_id = b and kind = 'decision') = 1, 'decision kept';
   assert (select value from story_flags where session_id = b and key = 'met_hikari') = '"twice"'::jsonb, 'turn 2 flags';
   assert (select max(turn) from story_turn_states where session_id = b) = 2, 'snapshots up to turn 2';
-  assert (select turn from story_sessions where id = a) = 5, 'original untouched';
+  assert (select turn from story_sessions where id = a) = 6, 'original untouched';
+  assert (select count(*) from event_knowledge k join story_events e on e.id = k.event_id where e.session_id = b) = 1, 'later rumor not in the turn-2 branch';
 end $$;
 -- and it plays on from there
 select public.apply_story_turn((select v from ids where k='b2'), 2, jsonb_build_object(
@@ -220,7 +240,7 @@ do $$ begin
   assert (select count(*) from story_sessions) = 0, 'B sees no sessions';
   assert (select count(*) from dialogue_messages) = 0, 'B sees no messages';
   begin
-    perform public.apply_story_turn((select v from ids where k='st'), 5, '{"turn":6}');
+    perform public.apply_story_turn((select v from ids where k='st'), 6, '{"turn":7}');
     assert false, 'B wrote to A story';
   exception when no_data_found then null; end;
   begin
@@ -231,7 +251,7 @@ end $$;
 
 set role postgres;
 do $$ begin
-  assert (select turn from story_sessions where id = (select v from ids where k='st')) = 5, 'A story untouched';
+  assert (select turn from story_sessions where id = (select v from ids where k='st')) = 6, 'A story untouched';
 end $$;
 
 \echo 'Story tests passed'

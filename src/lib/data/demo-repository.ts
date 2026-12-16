@@ -141,6 +141,7 @@ export class DemoRepository implements DataRepository {
     for (const st of (doc as DemoDocument).stories ?? []) {
       st.chapters ??= [{ index: 1, title: "", summary: "", status: "active", startedTurn: 1 }];
       st.npcRelationships ??= [];
+      for (const e of st.events) e.knowledge ??= e.witnessIds.map((c) => ({ characterId: c, how: "witnessed" as const, believedVersion: null }));
     }
     doc.profile.settings = userSettingsSchema.parse(doc.profile.settings ?? {});
     return doc as DemoDocument;

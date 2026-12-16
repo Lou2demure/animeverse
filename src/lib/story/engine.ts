@@ -6,7 +6,7 @@ import type { AppUser } from "@/lib/data/types";
 import { UserFacingError } from "@/lib/utils/errors";
 import { buildVisualCatalog, type VisualCatalog } from "@/lib/visuals/catalog";
 import { validateTurn } from "./delta";
-import { rankMemories } from "./memory";
+import { mentionedIn, rankMemories } from "./memory";
 import { NARRATE_SYSTEM, buildTurnContext, turnOutputSchema } from "./narrate";
 import { initialRelationship, StoryConflictError, type StorySnapshot, type StoryState, type TurnDelta } from "./types";
 
@@ -162,7 +162,10 @@ export async function playTurn(ctx: Ctx, storyId: string, input: TurnInput): Pro
   }
 
   const catalog = await loadStoryCatalog(ctx.repo, state);
-  const presentIds = state.characters.filter((c) => c.isPresent).map((c) => c.characterId);
+  // Present characters, plus anyone the player mentions by name: talking
+  // about someone brings back what they (and others) remember of them.
+  const mentioned = mentionedIn(playerInput?.text ?? "", state.snapshot.cast);
+  const presentIds = [...new Set([...state.characters.filter((c) => c.isPresent).map((c) => c.characterId), ...mentioned])];
   const memories = rankMemories(state.memories, { turn: state.session.turn + 1, presentIds, input: playerInput?.text ?? "" });
 
   const result = await getAI().run(

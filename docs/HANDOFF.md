@@ -179,10 +179,18 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 - UI: the Backlog groups lines by turn, with "Branch from here" at the end of each earlier turn.
 - Stories started before this migration have no snapshots for their old turns, so they can only be branched from the current point (the error says so).
 
+### Phase 5 so far: who knows what, and recall by name
+
+- Events now record **who knows them and how**: witnessed, told, heard a rumour, or worked it out, with the version they believe when it differs from the truth. The storyteller sees each recent event as E1…E8, with "Known by" and "Not known to", and is told characters act only on what they know. It can return `state.knowledge` updates; validation maps refs, drops unknown events or characters, and never downgrades a witness. SQL: migration `20261216000011_event_knowledge.sql` (wrapper upserts `event_knowledge`). Demo events carry `knowledge` with the turn it was learned, so branching from an earlier turn forgets later rumours (SQL filters by time).
+- **Recall by name:** if the player mentions a cast member (any part of the name, whole word), that character's memories are ranked as if they were present (`mentionedIn` in `memory.ts`).
+- Story notes shows, for each key event, who knows it and how (not the false versions themselves).
+- The demo storyteller spreads a slanted rumour of the latest event to another cast member when a consequence fires.
+- Still open for deeper memory: embedding-based retrieval (pgvector), consolidating old minor memories into summaries, and NPCs proactively passing on information between scenes.
+
 ### Tests (all passing at handoff)
 
 - `npm run typecheck`, `npm run lint`: clean.
-- `npm test`: 66 Vitest unit tests (packs, chapters, branching and character-to-character relationships included), including 14 for the visual resolver and 13 for the story engine (memory ranking, turn validation and clamping, state application, no secrets in the play view, and a full demo playthrough: opening → cold choice → free text that triggers a recalled memory → consequence firing → stale-turn rejection).
+- `npm test`: 68 Vitest unit tests (packs, chapters, branching from any turn, character-to-character relationships, who-knows-what and recall by name included), including 14 for the visual resolver and 13 for the story engine (memory ranking, turn validation and clamping, state application, no secrets in the play view, and a full demo playthrough: opening → cold choice → free text that triggers a recalled memory → consequence firing → stale-turn rejection).
 - `npm run test:db`: five suites (`packs_test.sql` added; `story_test.sql` also covers chapters and branching) on a real local Postgres 16 with a Supabase shim:
   - `rls_test.sql`: cross-user isolation for every table and storage policies;
   - `authoring_test.sql`: save/duplicate functions for characters and scenarios;

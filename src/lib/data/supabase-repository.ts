@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { UserFacingError } from "@/lib/utils/errors";
 import { NotFoundError, type AssetUsage, type DataRepository } from "./repository";
 import { keywordsOf } from "@/lib/story/memory";
-import { StoryConflictError, type StoryInit, type StorySnapshot, type StoryState, type TurnDelta } from "@/lib/story/types";
+import { StoryConflictError, type KnowledgeHow, type StoryInit, type StorySnapshot, type StoryState, type TurnDelta } from "@/lib/story/types";
 import {
   backgroundSchema,
   behaviorSchema,
@@ -737,7 +737,7 @@ export class SupabaseRepository implements DataRepository {
       this.db.from("pending_consequences").select("id, description, trigger_condition, earliest_scene_index, status").eq("session_id", id).eq("status", "pending").order("created_at"),
       this.db.from("character_memories").select("id, character_id, memory_type, content, importance, epistemic_status, about_protagonist, keywords, scene_index").eq("session_id", id).eq("is_active", true).order("importance", { ascending: false }).order("created_at", { ascending: false }).limit(300),
       this.db.from("story_memories").select("id, kind, content, importance, keywords, turn").eq("session_id", id).eq("is_active", true).order("created_at", { ascending: false }).limit(100),
-      this.db.from("story_events").select("id, title, description, importance, turn, event_knowledge(character_id)").eq("session_id", id).order("created_at", { ascending: false }).limit(20),
+      this.db.from("story_events").select("id, title, description, importance, turn, event_knowledge(character_id, how, believed_version, created_at)").eq("session_id", id).order("created_at", { ascending: false }).limit(20),
       this.db.from("chapters").select("index, title, summary, status, started_turn").eq("session_id", id).order("index"),
       this.db
         .from("relationship_states")
@@ -832,7 +832,12 @@ export class SupabaseRepository implements DataRepository {
         description: e.description,
         importance: e.importance,
         turn: e.turn,
-        witnessIds: ((e.event_knowledge as { character_id: string }[] | null) ?? []).map((k) => k.character_id),
+        witnessIds: ((e.event_knowledge as { character_id: string; how: string }[] | null) ?? []).filter((k) => k.how === "witnessed").map((k) => k.character_id),
+        knowledge: ((e.event_knowledge as { character_id: string; how: KnowledgeHow; believed_version: string | null }[] | null) ?? []).map((k) => ({
+          characterId: k.character_id,
+          how: k.how,
+          believedVersion: k.believed_version,
+        })),
       })),
     };
   }

@@ -259,7 +259,7 @@ begin
   insert into event_knowledge (event_id, character_id, owner_id, how, believed_version, learned_from_character_id, created_at)
   select (v_ev ->> k.event_id::text)::uuid, k.character_id, v_uid, k.how, k.believed_version, k.learned_from_character_id, k.created_at
   from event_knowledge k join story_events e on e.id = k.event_id
-  where e.session_id = p_session and e.turn <= v_t;
+  where e.session_id = p_session and e.turn <= v_t and k.created_at <= v_cut;
 
   insert into character_memories (session_id, character_id, owner_id, memory_type, content, epistemic_status,
                                   about_character_id, about_protagonist, source_event_id, importance, emotional_weight,

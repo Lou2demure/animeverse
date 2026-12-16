@@ -70,7 +70,19 @@ export type StoryMemory = {
   turn: number;
 };
 
-export type StoryEvent = { id: string; title: string; description: string; importance: Importance; turn: number; witnessIds: string[] };
+export const KNOWLEDGE_HOW = ["witnessed", "told", "rumor", "deduced"] as const;
+export type KnowledgeHow = (typeof KNOWLEDGE_HOW)[number];
+/** Who knows about an event, how they learned it, and the version they believe (null = the truth). */
+export type EventKnowledge = { characterId: string; how: KnowledgeHow; believedVersion: string | null; turn?: number };
+export type StoryEvent = {
+  id: string;
+  title: string;
+  description: string;
+  importance: Importance;
+  turn: number;
+  witnessIds: string[];
+  knowledge: EventKnowledge[];
+};
 export type Consequence = { id: string; description: string; triggerCondition: string; earliestTurn: number; status: "pending" | "fired" | "expired" };
 export type RelationshipState = RelationshipValues & { characterId: string; label: string };
 /** How one cast member feels about another (directed). Only pairs that have changed are stored. */
@@ -126,7 +138,9 @@ export type TurnDelta = {
   relationshipChanges: { characterId: string; dimension: RelationshipDimension; amount: number; reason: string }[];
   npcRelationshipChanges: { fromId: string; toId: string; dimension: RelationshipDimension; amount: number; reason: string }[];
   memories: Omit<StoryMemory, "id" | "turn">[];
-  event: Omit<StoryEvent, "id" | "turn"> | null;
+  event: Omit<StoryEvent, "id" | "turn" | "knowledge"> | null;
+  /** eventId null = this turn's new event. */
+  knowledgeUpdates: { eventId: string | null; characterId: string; how: Exclude<KnowledgeHow, "witnessed">; believedVersion: string | null }[];
   flags: { key: string; value: string }[];
   newConsequences: { description: string; triggerCondition: string; earliestTurn: number }[];
   firedConsequenceIds: string[];
@@ -186,6 +200,7 @@ export function rewindTo(s: StoryState, snap: TurnSnapshot): StoryState {
   c.messages = c.messages.filter((m) => m.turn <= t);
   c.memories = c.memories.filter((m) => m.turn <= t);
   c.events = c.events.filter((e) => e.turn <= t);
+  for (const e of c.events) e.knowledge = (e.knowledge ?? []).filter((k) => (k.turn ?? e.turn) <= t);
   c.characters = structuredClone(snap.characters);
   c.relationships = structuredClone(snap.relationships);
   c.npcRelationships = structuredClone(snap.npcRelationships);

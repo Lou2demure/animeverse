@@ -5,9 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DemoRepository } from "@/lib/data/demo-repository";
 import { characterInputSchema, scenarioInputSchema } from "@/lib/data/schemas";
 import { applyDeltaToState, MAX_RELATIONSHIP_STEP, validateTurn } from "@/lib/story/delta";
-import { rankMemories } from "@/lib/story/memory";
+import { mentionedIn, rankMemories } from "@/lib/story/memory";
 import type { TurnOutput } from "@/lib/story/narrate";
-import { initialRelationship, StoryConflictError, type StoryMemory, type StoryState } from "@/lib/story/types";
+import { initialRelationship, rewindTo, StoryConflictError, takeSnapshot, type StoryMemory, type StoryState } from "@/lib/story/types";
 import { toPlayView } from "@/lib/story/view";
 import { buildVisualCatalog, type VisualCatalog } from "@/lib/visuals/catalog";
 
@@ -91,6 +91,7 @@ function output(p: Partial<Omit<TurnOutput, "state">> & { state?: Partial<TurnOu
     state: {
       relationshipChanges: [],
       npcRelationshipChanges: [],
+      knowledge: [],
       memories: [],
       event: null,
       flags: [],
@@ -213,6 +214,43 @@ describe("relationships between characters", () => {
     expect(warnings.filter((w) => w.includes("between"))).toHaveLength(2);
     const next = applyDeltaToState(state, delta, () => "x", "2026-01-01T00:00:00Z");
     expect(next.npcRelationships[0]).toMatchObject({ fromId: B, toId: A, label: "old friends", jealousy: 15, trust: 0 });
+  });
+});
+
+describe("who knows what", () => {
+  it("maps event refs, never downgrades a witness, and rewinds with the story", () => {
+    const state = baseState();
+    state.events = [{ id: "e1", title: "Fight", description: "They argued.", importance: "major", turn: 2, witnessIds: [A], knowledge: [{ characterId: A, how: "witnessed", believedVersion: null, turn: 2 }] }];
+    const { delta } = validateTurn(
+      output({
+        state: {
+          knowledge: [
+            { event: "E1", character: "Ren", how: "rumor", believedVersion: "Aoi started it" },
+            { event: "E1", character: "C1", how: "told", believedVersion: null },
+            { event: "E7", character: "C2", how: "told", believedVersion: null },
+            { event: "new", character: "C2", how: "told", believedVersion: null },
+          ],
+        },
+      }),
+      { state, catalog: catalogFor(state), playerInput: null },
+    );
+    // E7 doesn't exist, "new" without a new event, and C1 already witnessed it
+    expect(delta.knowledgeUpdates).toEqual([{ eventId: "e1", characterId: B, how: "rumor", believedVersion: "Aoi started it" }]);
+    const snap = takeSnapshot(state);
+    const next = applyDeltaToState(state, delta, () => "x", "2026-01-01T00:00:00Z");
+    expect(next.events[0].knowledge.find((k) => k.characterId === B)).toMatchObject({ how: "rumor", believedVersion: "Aoi started it", turn: 3 });
+    // branching back to turn 2 forgets the rumour
+    expect(rewindTo(next, snap).events[0].knowledge.map((k) => k.characterId)).toEqual([A]);
+  });
+
+  it("finds characters mentioned by name", () => {
+    const cast = [
+      { characterId: A, name: "Hikari Tsukishiro" },
+      { characterId: B, name: "Ren" },
+    ];
+    expect(mentionedIn("Have you seen tsukishiro-san?", cast)).toEqual([A]);
+    expect(mentionedIn("I'll tell REN.", cast)).toEqual([B]);
+    expect(mentionedIn("The rent is due", cast)).toEqual([]);
   });
 });
 

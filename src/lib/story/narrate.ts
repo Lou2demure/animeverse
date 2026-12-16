@@ -76,6 +76,16 @@ export const turnOutputSchema = z.object({
       .object({ title: z.string(), description: z.string(), importance: z.enum(IMPORTANCE), witnesses: z.array(z.string()) })
       .nullable()
       .describe("Only for something that actually happened and matters later"),
+    knowledge: z
+      .array(
+        z.object({
+          event: z.string().describe('Event ref (E1…) or "new" for this turn\'s event'),
+          character: z.string().describe("Ref of the character who now knows"),
+          how: z.enum(["told", "rumor", "deduced"]),
+          believedVersion: z.string().nullable().describe("What they believe happened, if it differs from the truth; else null"),
+        }),
+      )
+      .describe("Characters who learn about an event without witnessing it"),
     flags: z.array(z.object({ key: z.string(), value: z.string() })),
     scheduleConsequences: z.array(z.object({ description: z.string(), triggerCondition: z.string(), afterTurns: z.number().int() })),
     firedConsequences: z.array(z.string()).describe("Refs (Q1…) of pending consequences that happened this turn"),
@@ -97,6 +107,7 @@ Rules:
 - The player controls the protagonist. Never write the protagonist's dialogue, thoughts or decisions beyond what the player just did. Address the protagonist as "you".
 - Keep every character consistent with their sheet: personality, speech style, goals and secrets. Characters only know what they witnessed, were told or remember. They may lie or hide things, but stay in character.
 - Characters' behaviour must follow their relationship with the protagonist and their memories. If they remember a promise, a slight or a kindness, let it show.
+- Knowledge is real: a character only knows events listed as known to them, and acts on the version they believe. When someone learns of an event (told, rumour, deduction), record it in state.knowledge, with believedVersion when what they heard is distorted.
 - Pending consequences are real. When one's trigger condition is met, make it happen and list its ref in firedConsequences.
 - Choices: 2 to 4 short, distinct actions or lines the protagonist could take. Never reveal hidden numbers, flags or outcomes in choice text.
 - Characters also have feelings about each other (npcRelationshipChanges): jealousy, rivalry, friendship between cast members should shift when the story gives them reason.
@@ -189,7 +200,19 @@ export function buildTurnContext(opts: {
     }
   }
   const events = state.events.slice(0, 8);
-  if (events.length) out.push("\nRECENT EVENTS:\n" + events.map((e) => `- (turn ${e.turn}, ${e.importance}) ${e.title}: ${e.description}`).join("\n"));
+  if (events.length) {
+    out.push("\nRECENT EVENTS (ground truth; characters only know what is listed for them):");
+    events.forEach((e, i) => {
+      const known = (e.knowledge ?? []).map(
+        (k) => `${ref(k.characterId)} ${nameOf.get(k.characterId)} (${k.how}${k.believedVersion ? `, believes: "${k.believedVersion}"` : ""})`,
+      );
+      const unknown = s.cast.filter((c) => !(e.knowledge ?? []).some((k) => k.characterId === c.characterId)).map((c) => `${ref(c.characterId)} ${c.name}`);
+      out.push(
+        `- E${i + 1} (turn ${e.turn}, ${e.importance}) ${e.title}: ${e.description}` +
+          `\n  Known by: ${known.join(", ") || "only the protagonist"}${unknown.length ? `. Not known to: ${unknown.join(", ")}` : ""}`,
+      );
+    });
+  }
   const flags = Object.entries(state.flags);
   if (flags.length) out.push("\nSTORY FLAGS: " + flags.map(([k, v]) => `${k}=${v}`).join(", "));
   const pending = state.consequences.filter((c) => c.status === "pending");
@@ -255,6 +278,7 @@ registerMockResponder("narrate_turn", (req) => {
   const state: TurnOutput["state"] = {
     relationshipChanges: [],
     npcRelationshipChanges: [],
+    knowledge: [],
     memories: [],
     event: null,
     flags: [],
@@ -291,6 +315,11 @@ registerMockResponder("narrate_turn", (req) => {
       if (q) {
         beats.push({ kind: "narration", speaker: null, text: `Something from earlier catches up with you: ${q[2]}`, expression: null });
         state.firedConsequences.push(q[1]);
+        // The story spreads: someone else hears a slanted version of the latest event.
+        const listener = cast.find((c) => lead && c.ref !== lead.ref);
+        if (listener && /^- E1 /m.test(ctx)) {
+          state.knowledge.push({ event: "E1", character: listener.ref, how: "rumor", believedVersion: `${protagonist} was cruel for no reason.` });
+        }
       }
     }
     if (lead) {
