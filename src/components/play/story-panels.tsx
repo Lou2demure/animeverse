@@ -161,6 +161,24 @@ export function StoryNotesModal({
           </div>
         </section>
 
+        {view.chapters.some((c) => c.status === "completed") && (
+          <section>
+            <h3 className="mb-2 font-display text-base font-semibold">Chapters</h3>
+            <ol className="grid gap-2 text-sm" data-testid="chapters">
+              {view.chapters
+                .filter((c) => c.status === "completed")
+                .map((c) => (
+                  <li key={c.index}>
+                    <span className="font-semibold text-ink">
+                      {c.index}. {c.title}
+                    </span>
+                    {c.summary && <p className="text-ink-muted">{c.summary}</p>}
+                  </li>
+                ))}
+            </ol>
+          </section>
+        )}
+
         {view.session.runningSummary && (
           <section>
             <h3 className="mb-2 font-display text-base font-semibold">Story so far</h3>

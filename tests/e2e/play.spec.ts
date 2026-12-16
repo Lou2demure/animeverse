@@ -134,6 +134,16 @@ test.describe("Phase 3: a playable story (demo mode)", () => {
     expect(texts.join("\n")).toMatch(/catches up with you: Hikari tells others/);
     expect(await turnOf(page)).toBe(4);
 
+    // ---- Turn 5: chapter 1 closes ----
+    await page.getByRole("button", { name: "Stay quiet and let the scene continue" }).click();
+    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "5", { timeout: 15_000 });
+    await page.getByRole("button", { name: "Skip to choices" }).click();
+    await expect(page.getByTestId("chapter-card")).toContainText("Chapter 1 complete");
+    await expect(page.getByTestId("play-status")).toContainText("Chapter 2 · Turn 5");
+    await page.getByRole("button", { name: "Story notes" }).click();
+    await expect(page.getByTestId("chapters")).toContainText("first impressions");
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+
     // ---- Stories page lists it; Continue resumes; delete removes it ----
     await page.goto("/home");
     await page.getByRole("link", { name: "Continue", exact: true }).click();

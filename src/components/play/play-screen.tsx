@@ -129,6 +129,9 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
   }, [auto, beat, revealed, index, beats.length, panel, settings.autoAdvanceDelayMs]);
 
   const location = view.locations.find((l) => l.id === view.session.locationId);
+  const chapter = view.chapters.at(-1);
+  // The chapter that this turn just closed, if any.
+  const justClosed = chapter && chapter.startedTurn === turn + 1 ? view.chapters.at(-2) : undefined;
   const ended = view.session.status !== "active";
 
   return (
@@ -140,7 +143,7 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
         <div className="min-w-0 flex-1">
           <h1 className="truncate font-display text-lg font-semibold text-ink">{view.session.title}</h1>
           <p className="text-xs text-ink-faint" data-testid="play-status">
-            Turn {turn}
+            {chapter && `Chapter ${chapter.index} · `}Turn {turn}
             {location && ` · ${location.name}`}
             {savedTurn === turn && (
               <span className="ml-2 inline-flex items-center gap-1 text-success">
@@ -240,14 +243,24 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
           </Button>
         </div>
       ) : atEnd ? (
-        <ActionPanel
+        <>
+          {justClosed && (
+            <div className="vn-panel rounded-2xl px-6 py-5 text-center" data-testid="chapter-card" role="status">
+              <p className="text-xs uppercase tracking-[0.3em] text-accent">Chapter {justClosed.index} complete</p>
+              <p className="mt-1 font-display text-2xl font-semibold text-ink">{justClosed.title}</p>
+              {justClosed.summary && <p className="mx-auto mt-2 max-w-2xl text-sm text-ink-muted">{justClosed.summary}</p>}
+              <p className="mt-3 text-xs text-ink-faint">Chapter {justClosed.index + 1} begins with your next move.</p>
+            </div>
+          )}
+          <ActionPanel
           choices={view.session.pendingChoices}
           draft={draft}
           setDraft={setDraft}
           onChoice={(i) => send({ type: "choice", index: i, expectedTurn: turn })}
           onFree={(text) => send({ type: "free", text, expectedTurn: turn })}
           onContinue={() => send({ type: "continue", expectedTurn: turn })}
-        />
+          />
+        </>
       ) : (
         <p className="py-2 text-center text-xs text-ink-faint">Click the dialogue or press Space to continue</p>
       )}

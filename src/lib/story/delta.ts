@@ -3,7 +3,7 @@ import type { VisualCatalog } from "@/lib/visuals/catalog";
 import { resolveStage, type VisualInstruction } from "@/lib/visuals/resolve";
 import type { TurnOutput } from "./narrate";
 import { keywordsOf } from "./memory";
-import { clampDimension, RELATIONSHIP_DIMENSIONS, type RelationshipDimension, type StoryState, type TurnDelta } from "./types";
+import { clampDimension, currentChapter, MIN_CHAPTER_TURNS, RELATIONSHIP_DIMENSIONS, type RelationshipDimension, type StoryState, type TurnDelta } from "./types";
 
 /**
  * Turns the model's proposal into a safe, id-based delta. Every reference is
@@ -190,6 +190,15 @@ export function validateTurn(
     return id ? [{ characterId: id, mood: text(m.mood, 40) }] : [];
   });
 
+  // ---- chapter --------------------------------------------------------------
+  let chapterEnd: TurnDelta["chapterEnd"] = null;
+  const ce = out.state.chapterEnd;
+  if (ce && text(ce.title, 80)) {
+    const chapter = currentChapter(state);
+    if (turn - chapter.startedTurn + 1 < MIN_CHAPTER_TURNS) warnings.push("Chapter end ignored: the chapter has only just begun.");
+    else chapterEnd = { title: text(ce.title, 80), summary: text(ce.summary ?? "", 1000) };
+  }
+
   return {
     delta: {
       turn,
@@ -208,6 +217,7 @@ export function validateTurn(
       newConsequences,
       firedConsequenceIds,
       summary: out.state.summary ? text(out.state.summary, 2000) : null,
+      chapterEnd,
     },
     warnings,
   };
@@ -259,6 +269,27 @@ export function applyDeltaToState(state: StoryState, delta: TurnDelta, ids: () =
   if (delta.shownIllustrationId) s.session.shownIllustrationIds = [...new Set([...s.session.shownIllustrationIds, delta.shownIllustrationId])];
   s.session.pendingChoices = delta.choices;
   if (delta.summary) s.session.runningSummary = delta.summary;
+  if (delta.chapterEnd) {
+    if (!s.chapters.length) s.chapters.push({ index: 1, title: "", summary: "", status: "active", startedTurn: 1 });
+    const ch = s.chapters.at(-1)!;
+    Object.assign(ch, { title: delta.chapterEnd.title, summary: delta.chapterEnd.summary, status: "completed" });
+    s.chapters.push({ index: ch.index + 1, title: "", summary: "", status: "active", startedTurn: delta.turn + 1 });
+    s.memories.push({
+      id: ids(),
+      characterId: null,
+      type: "milestone",
+      content: chapterMemory(ch.index, delta.chapterEnd),
+      importance: 8,
+      epistemic: "witnessed",
+      aboutProtagonist: true,
+      keywords: keywordsOf(delta.chapterEnd.title),
+      turn: delta.turn,
+    });
+  }
   s.session.lastPlayedAt = now;
   return s;
+}
+
+export function chapterMemory(index: number, end: { title: string; summary: string }) {
+  return `Chapter ${index}, "${end.title}", ended: ${end.summary}`.slice(0, 1200);
 }

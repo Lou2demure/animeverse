@@ -16,6 +16,7 @@ export type PlayView = {
   memories: StoryState["memories"];
   events: StoryState["events"];
   flags: StoryState["flags"];
+  chapters: StoryState["chapters"];
   pendingThreads: number;
 };
 
@@ -31,6 +32,7 @@ export function toPlayView(state: StoryState): PlayView {
     memories: state.memories,
     events: state.events,
     flags: state.flags,
+    chapters: state.chapters,
     pendingThreads: state.consequences.filter((c) => c.status === "pending").length,
   };
 }

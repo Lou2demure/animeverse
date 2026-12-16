@@ -152,6 +152,14 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 - Data: `asset_packs` + `asset_pack_items` (one of `character_id` / `background_id` / `illustration_id` per row, composite FKs to the owner's assets, cascade on delete); `save_asset_pack(p_id, p)` replaces a pack atomically. Demo store v5 adds `packs`. Code: `src/lib/services/packs.ts`, `src/components/assets/pack-manager.tsx`.
 - Not yet: sharing packs between users (needs community features), "save this scenario as a pack".
 
+### Phase 4 so far: chapters
+
+- `narrate_turn` may return `state.chapterEnd` (title, summary) at a natural turning point; the context tells the model which chapter it is in, how many turns in, and the summaries of earlier chapters.
+- Validation ignores a chapter end before the chapter has run `MIN_CHAPTER_TURNS` (4) turns.
+- Saving closes the chapter (title, summary, completed), opens the next one from the following turn with a fresh scene, and stores a milestone memory (importance 8) so the summary keeps feeding later turns. SQL: migration `20261216000007_story_chapters.sql` wraps `apply_story_turn` (the original is now `apply_story_turn_core`) and adds `chapters.started_turn`.
+- Play screen: "Chapter N · Turn T" in the header, a "Chapter N complete" card after the closing turn, chapter summaries in Story notes; the Stories list shows the current chapter.
+- The demo storyteller closes a chapter after 5 turns in it.
+
 ### Tests (all passing at handoff)
 
 - `npm run typecheck`, `npm run lint`: clean.
@@ -176,7 +184,7 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 ## Phase 4 plan (next): narrative intelligence
 
 1. **Multi-character scenes:** let the storyteller bring characters in and out deliberately (presence is already stored); lead-character rotation is only in the demo storyteller.
-2. **Chapters:** a chapter-end signal in `narrate_turn` (with a title and summary), new `chapters` row, a chapter card on the play screen.
+2. ~~Chapters~~: done (see "Phase 4 so far").
 3. **Save slots and branching:** `save_checkpoints` exists in the schema; add "Save to slot" and "Branch from here" (copy the session up to a turn, using `parent_session_id`).
 4. **NPC↔NPC relationships** in play (the table supports directed pairs; the turn delta only changes protagonist relationships today).
 5. **Live Supabase verification** of `start_story` / `apply_story_turn` and `getStory` (embedded `event_knowledge`).

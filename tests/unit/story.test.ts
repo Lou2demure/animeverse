@@ -69,6 +69,7 @@ function baseState(): StoryState {
     consequences: [{ id: "q1", description: "Ren hears about it", triggerCondition: "", earliestTurn: 3, status: "pending" }],
     memories: [],
     events: [],
+    chapters: [{ index: 1, title: "", summary: "", status: "active", startedTurn: 1 }],
   };
 }
 
@@ -97,6 +98,7 @@ function output(p: Partial<Omit<TurnOutput, "state">> & { state?: Partial<TurnOu
       leaving: [],
       moods: [],
       summary: null,
+      chapterEnd: null,
       ...p.state,
     },
   };
@@ -186,6 +188,24 @@ describe("validateTurn", () => {
   it("rejects an unknown location and keeps the current one", () => {
     const { delta } = validateTurn(output({ visual: { location: "L9", background: null, characters: [], illustration: null } }), { state, catalog, playerInput: null });
     expect(delta.locationId).toBe(L);
+  });
+});
+
+describe("chapters", () => {
+  it("ignores a chapter end that comes too early, accepts it later", () => {
+    const early = baseState(); // turn 3 would be the chapter's 3rd turn
+    expect(validateTurn(output({ state: { chapterEnd: { title: "Too soon", summary: "" } } }), { state: early, catalog: catalogFor(early), playerInput: null }).delta.chapterEnd).toBeNull();
+    const later = baseState();
+    later.session.turn = 5;
+    const { delta } = validateTurn(output({ state: { chapterEnd: { title: "  First impressions  ", summary: "They met." } } }), { state: later, catalog: catalogFor(later), playerInput: null });
+    expect(delta.chapterEnd).toEqual({ title: "First impressions", summary: "They met." });
+    let n = 0;
+    const next = applyDeltaToState(later, delta, () => `c${n++}`, "2026-01-01T00:00:00Z");
+    expect(next.chapters).toEqual([
+      { index: 1, title: "First impressions", summary: "They met.", status: "completed", startedTurn: 1 },
+      { index: 2, title: "", summary: "", status: "active", startedTurn: 7 },
+    ]);
+    expect(next.memories.find((m) => m.type === "milestone")).toMatchObject({ importance: 8, content: expect.stringContaining('Chapter 1, "First impressions"') });
   });
 });
 
@@ -285,6 +305,13 @@ describe("story engine with the demo storyteller", () => {
     s = (await repo.getStory(storyId))!;
     expect(s.messages.filter((m) => m.turn === 4).some((m) => /catches up with you/.test(m.content))).toBe(true);
     expect(s.consequences.filter((c) => c.status === "pending")).toHaveLength(0);
+
+    // Turn 5: the demo storyteller closes chapter 1; it's remembered.
+    await engine.playTurn(ctx, storyId, { type: "continue", expectedTurn: 4 });
+    s = (await repo.getStory(storyId))!;
+    expect(s.chapters.map((c) => [c.index, c.status])).toEqual([[1, "completed"], [2, "active"]]);
+    expect(s.memories.some((m) => m.type === "milestone" && m.content.startsWith("Chapter 1"))).toBe(true);
+    expect((await repo.listSessions())[0].chapterIndex).toBe(2);
   });
 
   it("rejects a stale turn instead of overwriting", async () => {

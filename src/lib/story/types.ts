@@ -73,6 +73,7 @@ export type StoryMemory = {
 export type StoryEvent = { id: string; title: string; description: string; importance: Importance; turn: number; witnessIds: string[] };
 export type Consequence = { id: string; description: string; triggerCondition: string; earliestTurn: number; status: "pending" | "fired" | "expired" };
 export type RelationshipState = RelationshipValues & { characterId: string; label: string };
+export type StoryChapter = { index: number; title: string; summary: string; status: "active" | "completed"; startedTurn: number };
 export type CharacterPlayState = { characterId: string; isPresent: boolean; mood: string; outfit: string | null };
 
 export type StorySessionInfo = {
@@ -100,6 +101,8 @@ export type StoryState = {
   consequences: Consequence[];
   memories: StoryMemory[];
   events: StoryEvent[];
+  /** Oldest first; the last one is the current chapter. */
+  chapters: StoryChapter[];
 };
 
 /** Everything a turn changes, already validated against the current state. */
@@ -120,6 +123,8 @@ export type TurnDelta = {
   newConsequences: { description: string; triggerCondition: string; earliestTurn: number }[];
   firedConsequenceIds: string[];
   summary: string | null;
+  /** Closes the current chapter; the next one starts on the following turn. */
+  chapterEnd: { title: string; summary: string } | null;
 };
 
 export type StoryInit = {
@@ -135,6 +140,13 @@ export class StoryConflictError extends Error {
     super("This story moved on in another tab. Reload to continue.");
     this.name = "StoryConflictError";
   }
+}
+
+/** A chapter must run at least this many turns before the storyteller may close it. */
+export const MIN_CHAPTER_TURNS = 4;
+
+export function currentChapter(state: Pick<StoryState, "chapters">): StoryChapter {
+  return state.chapters.at(-1) ?? { index: 1, title: "", summary: "", status: "active", startedTurn: 1 };
 }
 
 /** Starting relationship values for each relationship type. */

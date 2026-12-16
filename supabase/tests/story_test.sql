@@ -109,20 +109,37 @@ do $$ declare s uuid := (select v from ids where k='st'); begin
   assert (select count(*) from scenes where session_id = s) = 2, 'same location, same scene';
 end $$;
 
+-- Turn 4 closes chapter 1: new chapter and scene, milestone memory
+select public.apply_story_turn((select v from ids where k='st'), 3, jsonb_build_object(
+  'turn', 4, 'locationId', (select v from ids where k='l2'),
+  'beats', jsonb_build_array(jsonb_build_object('kind', 'narration', 'content', 'Night falls.')),
+  'choices', jsonb_build_array('a', 'b'),
+  'chapterEnd', jsonb_build_object('title', 'First impressions', 'summary', 'They met and clashed.'),
+  'chapterKeywords', jsonb_build_array('first', 'impressions')));
+do $$ declare s uuid := (select v from ids where k='st'); begin
+  assert (select count(*) from chapters where session_id = s) = 2, 'second chapter';
+  assert (select status from chapters where session_id = s and index = 1) = 'completed', 'chapter 1 closed';
+  assert (select title from chapters where session_id = s and index = 1) = 'First impressions', 'title saved';
+  assert (select started_turn from chapters where session_id = s and index = 2) = 5, 'chapter 2 starts next turn';
+  assert (select c.index from story_sessions ss join chapters c on c.id = ss.current_chapter_id where ss.id = s) = 2, 'current chapter moved';
+  assert (select ch.index from story_sessions ss join scenes sc on sc.id = ss.current_scene_id join chapters ch on ch.id = sc.chapter_id where ss.id = s) = 2, 'new scene in chapter 2';
+  assert (select count(*) from story_memories where session_id = s and kind = 'milestone' and content like 'Chapter 1, "First impressions"%') = 1, 'milestone memory';
+end $$;
+
 -- Another user can't read or write this story
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
 do $$ begin
   assert (select count(*) from story_sessions) = 0, 'B sees no sessions';
   assert (select count(*) from dialogue_messages) = 0, 'B sees no messages';
   begin
-    perform public.apply_story_turn((select v from ids where k='st'), 3, '{"turn":4}');
+    perform public.apply_story_turn((select v from ids where k='st'), 4, '{"turn":5}');
     assert false, 'B wrote to A story';
   exception when no_data_found then null; end;
 end $$;
 
 set role postgres;
 do $$ begin
-  assert (select turn from story_sessions where id = (select v from ids where k='st')) = 3, 'A story untouched';
+  assert (select turn from story_sessions where id = (select v from ids where k='st')) = 4, 'A story untouched';
 end $$;
 
 \echo 'Story tests passed'

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { registerMockResponder } from "@/lib/ai/providers/mock";
 import { STAGE_POSITIONS } from "@/lib/visuals/resolve";
 import { describeCatalogForPrompt, type VisualCatalog } from "@/lib/visuals/catalog";
-import { EPISTEMIC, IMPORTANCE, MEMORY_TYPES, RELATIONSHIP_DIMENSIONS, type StoryMemory, type StoryState } from "./types";
+import { currentChapter, EPISTEMIC, IMPORTANCE, MEMORY_TYPES, RELATIONSHIP_DIMENSIONS, type StoryMemory, type StoryState } from "./types";
 
 /**
  * narrate_turn: one structured call per turn. The model writes the scene
@@ -72,6 +72,10 @@ export const turnOutputSchema = z.object({
     leaving: z.array(z.string()),
     moods: z.array(z.object({ character: z.string(), mood: z.string() })),
     summary: z.string().nullable().describe("Updated story-so-far summary when asked, else null"),
+    chapterEnd: z
+      .object({ title: z.string().describe("Short evocative chapter title"), summary: z.string().describe("2 to 3 sentences: what happened and what changed") })
+      .nullable()
+      .describe("Only when this chapter's arc reaches a natural turning point; else null"),
   }),
 });
 export type TurnOutput = z.infer<typeof turnOutputSchema>;
@@ -88,6 +92,7 @@ Rules:
 - Memories: record what characters would genuinely remember from this turn (promises, revelations, arguments, kindnesses), from their own perspective, with an honest epistemic status. 0 to 4 per turn.
 - Visuals: use only refs listed in the visual catalog. Pick expressions each character actually has; if unsure, use neutral. Show an illustration only when its condition has just been met.
 - Writing: vivid but concise visual novel prose. Each beat is one narration paragraph or one character line. 2 to 8 beats per turn. Match the scenario's tone and pacing.
+- Chapters: when the current chapter's arc reaches a natural turning point (usually after 6 to 15 turns), close it with state.chapterEnd (title and summary). The next turn opens a new chapter; let it feel like one. Otherwise chapterEnd is null.
 - Content: keep it suitable for a general audience unless the scenario clearly sets otherwise; no sexual content involving minors under any circumstances.`;
 
 const DIM_WORDS = (v: number) => (v >= 60 ? "very high" : v >= 30 ? "high" : v >= 10 ? "some" : v > -10 ? "neutral" : v > -30 ? "low" : "very low");
@@ -135,6 +140,10 @@ export function buildTurnContext(opts: {
 
   // ---- volatile state below ----
   out.push(`\nTURN: ${state.session.turn + 1}`);
+  const chapter = currentChapter(state);
+  out.push(`CHAPTER: ${chapter.index} (started turn ${chapter.startedTurn}; this is turn ${state.session.turn + 2 - chapter.startedTurn} of the chapter)`);
+  const earlier = state.chapters.filter((c) => c.status === "completed");
+  if (earlier.length) out.push("EARLIER CHAPTERS:\n" + earlier.map((c) => `- ${c.index}. ${c.title}: ${c.summary}`).join("\n"));
   const loc = s.locations.find((l) => l.id === state.session.locationId);
   const locRef = catalog.locations.find((l) => l.id === state.session.locationId)?.ref;
   out.push(`CURRENT LOCATION: ${loc ? `${locRef} ${loc.name}` : "unspecified"}`);
@@ -228,6 +237,7 @@ registerMockResponder("narrate_turn", (req) => {
     leaving: [],
     moods: [],
     summary: null,
+    chapterEnd: null,
   };
 
   if (opening) {
@@ -292,6 +302,15 @@ registerMockResponder("narrate_turn", (req) => {
       }
       state.flags.push({ key: "last_tone", value: tone });
     }
+  }
+  const chapterTurn = Number(/^CHAPTER: \d+ \(started turn \d+; this is turn (\d+) of the chapter\)/m.exec(ctx)?.[1] ?? 1);
+  const chapterNo = Number(/^CHAPTER: (\d+)/m.exec(ctx)?.[1] ?? 1);
+  if (!opening && chapterTurn >= 5) {
+    state.chapterEnd = {
+      title: lead ? `${lead.name}'s first impressions` : "First steps",
+      summary: `[Demo] Chapter ${chapterNo} closes after ${chapterTurn} turns${lead ? `; ${protagonist} and ${lead.name} know where they stand` : ""}.`,
+    };
+    beats.push({ kind: "narration", speaker: null, text: "The day draws to a close. Whatever comes next, today has changed something.", expression: null });
   }
   const illustration = !opening && turn >= 4 && illustrations.length && !ctx.includes("illustration_shown") ? illustrations[0] : null;
   if (illustration) state.flags.push({ key: "illustration_shown", value: "true" });
