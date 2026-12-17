@@ -17,6 +17,7 @@ const formSchema = z.object({
   dialogueFontScale: z.coerce.number(),
   reduceMotion: z.literal("on").optional(),
   showRelationshipHud: z.literal("on").optional(),
+  storyteller: z.enum(["default", "claude", "local"]).optional(),
 });
 
 export async function saveSettingsAction(_prev: SettingsState, form: FormData): Promise<SettingsState> {
@@ -33,6 +34,7 @@ export async function saveSettingsAction(_prev: SettingsState, form: FormData): 
       dialogueFontScale: raw.data.dialogueFontScale,
       reduceMotion: raw.data.reduceMotion === "on",
       showRelationshipHud: raw.data.showRelationshipHud === "on",
+      ...(raw.data.storyteller ? { storyteller: raw.data.storyteller } : {}),
     },
   });
   if (!update.success) return { error: update.error.issues[0]?.message ?? "Invalid settings." };

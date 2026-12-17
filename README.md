@@ -30,6 +30,10 @@ The full checklist, including migration order, Vercel settings and a post-deploy
 3. Copy `.env.example` to `.env.local`. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `ANTHROPIC_API_KEY`.
 4. Run `npm run dev`. The Settings page shows which engines are live and includes a "Test AI connection" button.
 
+### Play free with a local model
+
+Don't want to pay for API credits? Install [Ollama](https://ollama.com), run `ollama pull qwen3:8b`, set `LOCAL_AI_MODEL=qwen3:8b` in `.env.local`, and pick **Local model, free** under Settings → Storyteller. Claude stays available as an option. Full steps and model picks for your hardware: [docs/LOCAL_AI.md](docs/LOCAL_AI.md).
+
 ### Deploy to Vercel
 
 1. Import the GitHub repo into Vercel. The framework preset is Next.js, and no build settings are needed.

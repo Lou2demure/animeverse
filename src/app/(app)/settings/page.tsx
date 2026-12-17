@@ -5,7 +5,7 @@ import { SettingsForm } from "@/components/settings/settings-form";
 import { Badge, Panel, SectionHeader } from "@/components/ui/panel";
 import { requireSession } from "@/lib/auth/session";
 import { env, runtimeModeSummary } from "@/lib/config/env";
-import { usageStore } from "@/lib/ai";
+import { storytellerFor, storytellerOptions, usageStore } from "@/lib/ai";
 import { ONE_DAY_MS } from "@/lib/ai/usage";
 
 const TASK_LABEL: Record<string, string> = {
@@ -29,12 +29,14 @@ export default async function SettingsPage() {
     usageStore().countSince(user.id, ONE_DAY_MS).catch(() => null),
   ]);
   const dailyLimit = env().AI_DAILY_LIMIT_PER_USER;
+  const storytellers = storytellerOptions();
+  const active = storytellerFor(profile.settings);
 
   return (
     <>
       <PageHeader kicker="Account" title="Settings" description="Your profile, reading preferences and system status." />
       <div className="grid gap-8 lg:grid-cols-[1fr_320px]">
-        <SettingsForm displayName={profile.displayName} settings={profile.settings} />
+        <SettingsForm displayName={profile.displayName} settings={profile.settings} storytellers={storytellers} />
 
         <aside className="space-y-6">
           <Panel className="p-6">
@@ -58,10 +60,16 @@ export default async function SettingsPage() {
                 {mode.demoMode ? <Badge tone="gold">Demo store</Badge> : <Badge tone="success">Supabase</Badge>}
               </Row>
               <Row label="Story AI">
-                {mode.aiProvider === "mock" ? (
+                {active === "mock" ? (
                   <Badge tone="gold">Demo storyteller</Badge>
+                ) : active === "local" ? (
+                  <Badge tone={storytellers.local.available ? "success" : "danger"}>
+                    {storytellers.local.available ? `Local · ${storytellers.local.model} · free` : "Local (not set up)"}
+                  </Badge>
                 ) : (
-                  <Badge tone="success">{mode.aiModel}</Badge>
+                  <Badge tone={storytellers.claude.available ? "success" : "danger"}>
+                    {storytellers.claude.available ? storytellers.claude.model : "Claude (not set up)"}
+                  </Badge>
                 )}
               </Row>
               <Row label="Artwork">
@@ -78,8 +86,9 @@ export default async function SettingsPage() {
             ) : (
               <>
                 <p className="mb-3 text-sm text-ink-muted">
-                  Last 24 hours: <span className="text-ink">{today ?? "?"}</span> of {dailyLimit} AI calls
+                  Last 24 hours: <span className="text-ink">{today ?? "?"}</span> of {dailyLimit} paid AI calls
                 </p>
+                <p className="mb-3 text-xs text-ink-faint">Calls to a local model are free and don&rsquo;t count toward the limit.</p>
                 {usage.length ? (
                   <table className="w-full text-sm">
                     <thead>

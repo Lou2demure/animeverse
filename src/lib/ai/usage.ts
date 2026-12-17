@@ -8,7 +8,7 @@ import type { AIRequestLog } from "./orchestrator";
 export type UsageRow = { task: string; calls: number; failures: number; inputTokens: number; outputTokens: number };
 
 export interface UsageStore {
-  /** Model calls (not rate-limited attempts) by this user since `sinceMs` ago. */
+  /** Paid model calls (not rate-limited attempts, not free local calls) by this user since `sinceMs` ago. */
   countSince(userId: string, sinceMs: number): Promise<number>;
   summary(userId: string, since: Date): Promise<UsageRow[]>;
 }
@@ -30,7 +30,7 @@ export class MemoryUsageStore implements UsageStore {
 
   async countSince(userId: string, sinceMs: number) {
     const t = this.now();
-    return (this.entries.get(userId) ?? []).filter((e) => t - e.at < sinceMs).length;
+    return (this.entries.get(userId) ?? []).filter((e) => t - e.at < sinceMs && e.log.provider !== "local").length;
   }
 
   async summary(userId: string, since: Date) {

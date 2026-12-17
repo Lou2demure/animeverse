@@ -2,7 +2,7 @@ import { toActionError } from "@/lib/utils/action-result";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSession } from "@/lib/auth/session";
-import { AIError, getAI } from "@/lib/ai";
+import { AIError, getAIForPlayer } from "@/lib/ai";
 
 const body = z.object({ message: z.string().trim().min(1).max(200) });
 const output = z.object({
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
 
   try {
-    const ai = getAI();
+    const ai = await getAIForPlayer(session.repo);
     const result = await ai.run(
       { task: "ping", system: SYSTEM, messages: [{ role: "user", content: parsed.data.message }], schema: output },
       { userId: session.user.id },
