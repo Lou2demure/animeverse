@@ -60,6 +60,8 @@ const schema = z.object({
   LOCAL_AI_CONTEXT_TOKENS: z.coerce.number().int().min(2048).default(16384),
   /** Optional bearer token, for a local model reached through a protected tunnel. */
   LOCAL_AI_API_KEY: z.string().min(1).optional(),
+  /** How long to wait for one local-model reply, in ms. CPU-only computers can need well over 5 minutes. */
+  LOCAL_AI_TIMEOUT_MS: z.coerce.number().int().min(10_000).default(300_000),
 
   /** Which memory retriever picks the memories for each turn. Only "local" (free, built in) exists today. */
   MEMORY_RETRIEVER: z.enum(["local"]).default("local"),

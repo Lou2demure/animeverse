@@ -44,6 +44,7 @@ describe("LocalProvider (Ollama)", () => {
     expect(calls[0].url).toBe("http://localhost:11434/api/chat");
     expect(calls[0].body.model).toBe("qwen3:8b");
     expect(calls[0].body.stream).toBe(false);
+    expect(calls[0].body.think).toBe(false);
     expect(calls[0].body.format).toMatchObject({ type: "object" });
     expect(calls[0].body.options).toEqual({ num_ctx: 16384, num_predict: 500 });
     // A left-out nullable field is filled with null.

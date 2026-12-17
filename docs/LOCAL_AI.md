@@ -51,12 +51,14 @@ by pulling another one and updating `LOCAL_AI_MODEL`, then restarting the game.
 | `LOCAL_AI_MODEL` | (unset) | The Ollama model name. Setting it turns the local storyteller on. |
 | `LOCAL_AI_URL` | `http://localhost:11434` | Where Ollama is. |
 | `LOCAL_AI_CONTEXT_TOKENS` | `16384` | How much story the model reads per turn. Lower it (e.g. `8192`) if turns fail with out-of-memory errors; raise it on a big GPU for better memory of long stories. |
+| `LOCAL_AI_TIMEOUT_MS` | `300000` (5 min) | How long to wait for one reply. On an 8 GB computer with no graphics card a story turn can take about 4 minutes, so set e.g. `1200000` (20 min). |
 | `LOCAL_AI_API_KEY` | (unset) | Sent as a bearer token, only for a protected tunnel (below). |
 
 ## Troubleshooting
 
 - **"didn't respond … Is Ollama running?"**: start the Ollama app, or run `ollama serve`.
 - **"isn't installed. Run: ollama pull …"**: the model name in `LOCAL_AI_MODEL` hasn't been downloaded.
+- **"didn't respond (it took too long to answer)"** on a slow computer: raise `LOCAL_AI_TIMEOUT_MS`.
 - **Turns are very slow**: try a smaller model, or lower `LOCAL_AI_CONTEXT_TOKENS`. The first turn after starting also loads the model into memory.
 - **"didn't match the required schema" errors**: small models sometimes get the story format wrong. The game retries once automatically; if it keeps happening, use a bigger model.
 - **Image analysis** (describing uploaded character art) needs a vision model such as `gemma3:12b` or `qwen2.5vl:7b`. With a text-only model, use Claude for that step or skip it.
