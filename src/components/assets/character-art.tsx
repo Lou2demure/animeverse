@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRightLeft, ImagePlus, Loader2, Plus, RefreshCw, ScanSearch, Star, Trash2, Upload } from "lucide-react";
+import { ArrowRightLeft, ImagePlus, Loader2, Plus, RefreshCw, ScanSearch, Star, Trash2 } from "lucide-react";
 import { AssetImage } from "@/components/ui/asset-image";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm-button";
@@ -10,6 +10,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { ListInput } from "@/components/ui/list-input";
 import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/panel";
+import { ImageImporter, UploadProgress, type UploadItem } from "@/components/assets/image-importer";
 import { pickFiles, uploadAsset } from "@/lib/assets/client-upload";
 import { analyzeImageAction, deleteImageAction, moveImageAction, setPrimaryImageAction, updateImageMetaAction } from "@/lib/characters/actions";
 import {
@@ -22,12 +23,10 @@ import {
   type ImageMeta,
   type VisualTraits,
 } from "@/lib/data/schemas";
-import { cn } from "@/lib/utils/cn";
 import { formatBytes } from "@/lib/utils/format";
 import { thumbUrl, assetUrl } from "@/lib/visuals/urls";
 
 type Slot = Partial<Pick<ImageMeta, "category" | "expression" | "pose" | "outfit">>;
-type UploadItem = { name: string; status: "uploading" | "done" | "error"; error?: string };
 
 /**
  * Character art organised the way the story engine uses it: main portrait,
@@ -49,7 +48,6 @@ export function CharacterArt({
 }) {
   const router = useRouter();
   const [uploads, setUploads] = useState<UploadItem[]>([]);
-  const [dragging, setDragging] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [naming, setNaming] = useState<"expression" | "pose" | "outfit" | null>(null);
   const remaining = MAX_IMAGES_PER_CHARACTER - images.length;
@@ -91,45 +89,20 @@ export function CharacterArt({
       </div>
 
       {remaining > 0 && (
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragging(false);
-            upload(Array.from(e.dataTransfer.files));
-          }}
-          className={cn(
-            "flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-6 text-center transition",
-            dragging ? "border-accent bg-accent-soft" : "border-line-strong",
-          )}
-        >
-          <Upload className="mb-2 h-6 w-6 text-accent" />
-          <p className="text-sm text-ink">Drop images here to add them, then sort them into slots</p>
-          <Button variant="secondary" size="sm" className="mt-2" onClick={() => pickInto({}, true)}>
-            Choose files
-          </Button>
-          <p className="mt-2 text-xs text-ink-faint">PNG (transparent sprites welcome), JPEG, WebP or GIF · up to 10 MB each</p>
-        </div>
+        <ImageImporter
+          testId="character-importer"
+          dropLabel="Drop images here to add them, then sort them into slots"
+          buttonLabel="Choose files"
+          hint="PNG (transparent sprites welcome), JPEG, WebP or GIF · up to 10 MB each"
+          destination={characterName ? `${characterName}'s art` : "this character's art"}
+          limit={remaining}
+          limitMessage={`A character can have up to ${MAX_IMAGES_PER_CHARACTER} images, so only ${remaining} more can be added.`}
+          uploadOne={(file) => uploadAsset({ file, target: "character", characterId, meta: {} })}
+          onFinished={() => router.refresh()}
+        />
       )}
 
-      {uploads.length > 0 && (
-        <ul className="space-y-1 text-sm" aria-live="polite">
-          {uploads.map((u, i) => (
-            <li key={i} className="flex items-center gap-2">
-              {u.status === "uploading" && <Loader2 className="h-4 w-4 animate-spin text-ink-muted" />}
-              <span className={cn(u.status === "error" ? "text-danger" : u.status === "done" ? "text-success" : "text-ink-muted")}>
-                {u.name}
-                {u.status === "done" && " uploaded"}
-                {u.status === "error" && `: ${u.error}`}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <UploadProgress items={uploads} />
 
       <Group title="Main portrait" hint="The default look. Used whenever nothing more specific exists.">
         {main.map((img) => (
