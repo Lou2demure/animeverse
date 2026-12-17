@@ -104,6 +104,7 @@ function createProvider(id: AIProviderId): LLMProvider {
       model: e.LOCAL_AI_MODEL,
       contextTokens: e.LOCAL_AI_CONTEXT_TOKENS,
       apiKey: e.LOCAL_AI_API_KEY,
+      timeoutMs: e.LOCAL_AI_TIMEOUT_MS,
     });
   }
   return new MockProvider();

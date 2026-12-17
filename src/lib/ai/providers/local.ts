@@ -93,6 +93,9 @@ export class LocalProvider implements LLMProvider {
       stream: false,
       messages: [{ role: "system", content: system }, ...req.messages.map(toOllama)],
       format: big ? "json" : schema,
+      // Thinking models (e.g. qwen3) otherwise spend the whole output budget
+      // reasoning before the JSON, which is slow and runs out of tokens.
+      think: false,
       options: { num_ctx: this.opts.contextTokens, num_predict: req.config.maxTokens },
       keep_alive: "30m",
     };
