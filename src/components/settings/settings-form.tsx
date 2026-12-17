@@ -18,7 +18,23 @@ function SaveButton() {
   );
 }
 
-export function SettingsForm({ displayName, settings }: { displayName: string; settings: UserSettings }) {
+export type StorytellerOptions = {
+  serverDefault: "anthropic" | "local" | "mock";
+  claude: { available: boolean; model: string };
+  local: { available: boolean; model: string };
+};
+
+const PROVIDER_NAME = { anthropic: "Claude", local: "Local model", mock: "Demo storyteller" } as const;
+
+export function SettingsForm({
+  displayName,
+  settings,
+  storytellers,
+}: {
+  displayName: string;
+  settings: UserSettings;
+  storytellers: StorytellerOptions;
+}) {
   const [state, action] = useActionState(saveSettingsAction, undefined);
   const [textSpeed, setTextSpeed] = useState(settings.textSpeed);
   const [delay, setDelay] = useState(settings.autoAdvanceDelayMs);
@@ -52,6 +68,31 @@ export function SettingsForm({ displayName, settings }: { displayName: string; s
             />
           </div>
         </div>
+      </Panel>
+
+      <Panel className="p-6" data-testid="storyteller-settings">
+        <SectionHeader kicker="Story AI" title="Storyteller" />
+        <Field
+          label="Who tells your stories"
+          htmlFor="storyteller"
+          hint="A local model runs free on your own computer, with no limit on turns. Claude writes richer stories but uses paid API credits."
+        >
+          <Select id="storyteller" name="storyteller" defaultValue={settings.storyteller}>
+            <option value="default">Server default ({PROVIDER_NAME[storytellers.serverDefault]})</option>
+            <option value="local" disabled={!storytellers.local.available && settings.storyteller !== "local"}>
+              Local model, free{storytellers.local.available ? ` (${storytellers.local.model})` : " (not set up)"}
+            </option>
+            <option value="claude" disabled={!storytellers.claude.available && settings.storyteller !== "claude"}>
+              Claude, paid{storytellers.claude.available ? ` (${storytellers.claude.model})` : " (not set up)"}
+            </option>
+          </Select>
+        </Field>
+        {!storytellers.local.available && (
+          <p className="mt-3 text-sm text-ink-muted">
+            To play free and unlimited, install Ollama and set <code>LOCAL_AI_MODEL</code> in <code>.env.local</code>.
+            The steps are in <code>docs/LOCAL_AI.md</code>.
+          </p>
+        )}
       </Panel>
 
       <Panel className="p-6">

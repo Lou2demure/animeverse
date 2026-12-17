@@ -1,5 +1,5 @@
 import "server-only";
-import { getAI } from "@/lib/ai";
+import { getAIForPlayer } from "@/lib/ai";
 import { NotFoundError, type DataRepository } from "@/lib/data/repository";
 import type { Character } from "@/lib/data/schemas";
 import type { AppUser } from "@/lib/data/types";
@@ -177,7 +177,7 @@ export async function playTurn(ctx: Ctx, storyId: string, input: TurnInput): Pro
   const presentIds = [...new Set([...state.characters.filter((c) => c.isPresent).map((c) => c.characterId), ...mentioned])];
   const memories = await retrieveMemories(state.memories, { turn: state.session.turn + 1, presentIds, input: playerInput?.text ?? "" });
 
-  const result = await getAI().run(
+  const result = await (await getAIForPlayer(ctx.repo)).run(
     {
       task: "narrate_turn",
       system: NARRATE_SYSTEM,
@@ -213,7 +213,7 @@ async function consolidateOldMemories(ctx: Ctx, storyId: string, state: StorySta
   let summary = fallbackSummary(name, pick.memories);
   let keywords: string[] = [];
   try {
-    const r = await getAI().run(
+    const r = await (await getAIForPlayer(ctx.repo)).run(
       {
         task: "consolidate_memories",
         system: CONSOLIDATE_SYSTEM,

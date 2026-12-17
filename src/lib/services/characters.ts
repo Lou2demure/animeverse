@@ -1,5 +1,5 @@
 import "server-only";
-import { getAI } from "@/lib/ai";
+import { getAIForPlayer } from "@/lib/ai";
 import { ANALYZE_REFERENCE_SYSTEM, analyzeReferenceMessages, referenceAnalysisSchema, type ReferenceAnalysis } from "@/lib/ai/tasks";
 import { NotFoundError, type DataRepository } from "@/lib/data/repository";
 import type { AppUser } from "@/lib/data/types";
@@ -45,7 +45,7 @@ export async function analyzeCharacterImage(ctx: Ctx, characterId: string, image
   const kind = sniffImage(file.bytes);
   if (!kind) throw new UserFacingError("This image format can't be analysed.");
 
-  const result = await getAI().run(
+  const result = await (await getAIForPlayer(ctx.repo)).run(
     {
       task: "analyze_reference_image",
       system: ANALYZE_REFERENCE_SYSTEM,

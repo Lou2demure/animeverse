@@ -1,8 +1,10 @@
 import "server-only";
-import { env, isDemoMode, resolvedAIProvider } from "@/lib/config/env";
+import { aiModelLabel, availableAIProviders, env, isDemoMode, resolvedAIProvider, type AIProviderId } from "@/lib/config/env";
+import type { UserSettings } from "@/lib/data/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { AIOrchestrator, type AIRequestLog, type AIRequestLogger } from "./orchestrator";
 import { AnthropicProvider } from "./providers/anthropic";
+import { LocalProvider } from "./providers/local";
 import { MockProvider } from "./providers/mock";
 import { SlidingWindowLimiter } from "./rate-limit";
 import { MemoryUsageStore, type UsageStore } from "./usage";
@@ -76,27 +78,80 @@ export function usageStore(): UsageStore {
   return isDemoMode() ? memoryUsage : supabaseUsage;
 }
 
-function createProvider(): LLMProvider {
+function createProvider(id: AIProviderId): LLMProvider {
   const e = env();
-  if (resolvedAIProvider(e) === "anthropic") {
-    if (!e.ANTHROPIC_API_KEY) throw new AIError("AI_PROVIDER=anthropic but ANTHROPIC_API_KEY is not set.", "not_configured");
+  if (id === "anthropic") {
+    if (!e.ANTHROPIC_API_KEY) {
+      throw new AIError("The Claude storyteller isn't set up: ANTHROPIC_API_KEY is not set. Pick another storyteller in Settings.", "not_configured");
+    }
     return new AnthropicProvider(e.ANTHROPIC_API_KEY);
+  }
+  if (id === "local") {
+    if (!e.LOCAL_AI_MODEL) {
+      throw new AIError("The local storyteller isn't set up: LOCAL_AI_MODEL is not set. See docs/LOCAL_AI.md.", "not_configured");
+    }
+    return new LocalProvider({
+      baseUrl: e.LOCAL_AI_URL,
+      model: e.LOCAL_AI_MODEL,
+      contextTokens: e.LOCAL_AI_CONTEXT_TOKENS,
+      apiKey: e.LOCAL_AI_API_KEY,
+    });
   }
   return new MockProvider();
 }
 
-let instance: AIOrchestrator | null = null;
+/** Which storyteller a player's setting points at. */
+export function storytellerFor(settings: Pick<UserSettings, "storyteller"> | null | undefined): AIProviderId {
+  switch (settings?.storyteller) {
+    case "claude":
+      return "anthropic";
+    case "local":
+      return "local";
+    default:
+      return resolvedAIProvider();
+  }
+}
 
-/** Process-wide orchestrator (provider clients are reusable). */
-export function getAI(): AIOrchestrator {
+/** What Settings shows about each storyteller. */
+export function storytellerOptions() {
+  const available = availableAIProviders();
+  return {
+    serverDefault: resolvedAIProvider(),
+    claude: { available: available.anthropic, model: aiModelLabel("anthropic") },
+    local: { available: available.local, model: aiModelLabel("local") },
+  };
+}
+
+// One orchestrator per storyteller. They share the per-minute limiter, the
+// usage counts and the logger, so limits hold whichever one a player uses.
+const instances = new Map<AIProviderId, AIOrchestrator>();
+let limiter: SlidingWindowLimiter | null = null;
+
+/** Orchestrator for one storyteller (the server default when none is given). */
+export function getAI(id: AIProviderId = resolvedAIProvider()): AIOrchestrator {
+  let instance = instances.get(id);
   if (!instance) {
+    limiter ??= new SlidingWindowLimiter(env().AI_RATE_LIMIT_PER_MINUTE, 60_000);
     instance = new AIOrchestrator({
-      provider: createProvider(),
-      limiter: new SlidingWindowLimiter(env().AI_RATE_LIMIT_PER_MINUTE, 60_000),
+      provider: createProvider(id),
+      limiter,
       usage: usageStore(),
       dailyLimit: env().AI_DAILY_LIMIT_PER_USER,
       logger: isDemoMode() ? memoryLogger : supabaseLogger,
     });
+    instances.set(id, instance);
   }
   return instance;
+}
+
+/** Orchestrator for the storyteller this player picked in Settings. */
+export async function getAIForPlayer(repo: { getProfile(): Promise<{ settings: UserSettings }> }): Promise<AIOrchestrator> {
+  let settings: UserSettings | null = null;
+  try {
+    settings = (await repo.getProfile()).settings;
+  } catch (err) {
+    // A missing profile shouldn't stop play: use the server's default storyteller.
+    console.error("[ai] couldn't read the player's storyteller setting", err);
+  }
+  return getAI(storytellerFor(settings));
 }

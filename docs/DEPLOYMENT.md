@@ -29,6 +29,8 @@ This is the checklist for the first real deployment (Supabase + Anthropic + Verc
    | `…0016_ai_usage` | Usage summary and quota counting (`ai_usage_summary`) |
    | `…0017_security_hardening` | Fixes from Supabase's security advisor |
    | `…0018_branch_keeps_new_chapter` | Branching right after a chapter ended keeps the new chapter |
+   | `…0019_character_display` | Visual novel display settings |
+   | `…0020_free_local_ai` | Free local-model calls don't count toward the daily AI limit |
 3. **Auth** → URL configuration: set **Site URL** to the app's URL and add `<app-url>/auth/callback` to **Redirect URLs** (add the Vercel preview pattern too if you use previews, e.g. `https://*-<team>.vercel.app/auth/callback`).
 4. **Auth** → Providers: email is on by default. Decide whether to require email confirmation; the app handles both.
 5. Storage needs no manual setup: the migrations create the private buckets `character-images` and `scene-assets` (10 MB per file, PNG/JPEG/WebP/GIF).

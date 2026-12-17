@@ -71,6 +71,10 @@ export interface LLMProvider {
   readonly id: string;
   /** Mock providers are labelled in the UI as demo content. */
   readonly isMock: boolean;
+  /** Calls cost nothing (e.g. a model on the player's computer): the daily cost guard is skipped. */
+  readonly isFree?: boolean;
+  /** One model for every task (local models), instead of AI_MODEL / AI_MODEL_<TASK>. */
+  readonly fixedModel?: string;
   generateStructured<T>(
     req: StructuredRequest<T> & { config: TaskModelConfig },
   ): Promise<ProviderResult>;

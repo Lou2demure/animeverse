@@ -67,6 +67,7 @@ export class AIOrchestrator {
     const { provider, limiter, logger } = this.deps;
     const maxRetries = this.deps.maxValidationRetries ?? 1;
     const config = taskConfig(req.task, req.config);
+    if (provider.fixedModel) config.model = provider.fixedModel;
     const started = Date.now();
     const base = {
       ownerId: ctx.userId,
@@ -76,7 +77,7 @@ export class AIOrchestrator {
       model: provider.isMock ? "mock-narrator" : config.model,
     };
 
-    if (this.deps.usage && this.deps.dailyLimit && ctx.userId) {
+    if (this.deps.usage && this.deps.dailyLimit && ctx.userId && !provider.isFree) {
       let used = 0;
       try {
         used = await this.deps.usage.countSince(ctx.userId, ONE_DAY_MS);

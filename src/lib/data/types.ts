@@ -12,6 +12,11 @@ export const userSettingsSchema = z.object({
   /** Relationship values are hidden by default (spec §11). */
   showRelationshipHud: z.boolean().default(false),
   dialogueFontScale: z.number().min(0.8).max(1.5).default(1),
+  /**
+   * Who tells the story: "default" (the server's choice), "claude" (paid, via
+   * the Claude API) or "local" (a free model on the player's own computer).
+   */
+  storyteller: z.enum(["default", "claude", "local"]).default("default"),
 });
 export type UserSettings = z.infer<typeof userSettingsSchema>;
 export const defaultSettings: UserSettings = userSettingsSchema.parse({});
