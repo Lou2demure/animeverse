@@ -1,3 +1,4 @@
+import { EMPTY_LOCATION_AUDIO } from "@/lib/audio/schemas";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -53,7 +54,7 @@ function baseState(): StoryState {
       pacing: "balanced",
       genres: [],
       worldFacts: [],
-      locations: [{ id: L, name: "Rooftop", description: "", backgroundId: null, isDefault: true, characterDisplay: {} }],
+      locations: [{ id: L, name: "Rooftop", description: "", backgroundId: null, isDefault: true, characterDisplay: {}, audio: EMPTY_LOCATION_AUDIO }],
       illustrationLinks: [],
       protagonist: { mode: "self", name: "Aoi", pronouns: "", age: null, appearance: "", personality: "", backstory: "" } as never,
       cast: [

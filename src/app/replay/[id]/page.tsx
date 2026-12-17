@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
 import { ReplayScreen } from "@/components/replay/replay-screen";
+import { AudioRoot } from "@/components/audio/audio-root";
 import { ButtonLink } from "@/components/ui/button";
 import { requireSession } from "@/lib/auth/session";
 import { loadReplay } from "@/lib/replay/load";
@@ -38,12 +39,15 @@ export default async function ReplayPage({ params, searchParams }: PageProps<"/r
     );
   }
   return (
-    <ReplayScreen
+    <>
+      <AudioRoot settings={profile.settings.audio} />
+      <ReplayScreen
       key={`${id}:${sp.from === "start" ? "start" : "continue"}`}
       recording={loaded.recording}
       problems={loaded.problems}
       settings={profile.settings}
       fromStart={sp.from === "start"}
-    />
+      />
+    </>
   );
 }

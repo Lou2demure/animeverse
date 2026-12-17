@@ -1,3 +1,4 @@
+import type { SceneAudioCatalog } from "@/lib/audio/schemas";
 import type { Background, Character, CharacterImage, Illustration, Scenario } from "@/lib/data/schemas";
 import { assetKeyLabel } from "@/lib/data/asset-schemas";
 import { assetUrl, thumbUrl } from "./urls";
@@ -71,13 +72,15 @@ export type VisualCatalog = {
     src: string;
     thumb: string;
   }[];
+  /** Scene audio (music and environmental sounds per location). Only the game screens and the recorder load it. */
+  audio?: SceneAudioCatalog;
 };
 
 export const EMPTY_CATALOG: VisualCatalog = { locations: [], backgrounds: [], characters: [], illustrations: [], theme: null };
 
 export function buildVisualCatalog(input: {
   scenario: Pick<Scenario, "illustrationLinks" | "cast"> & {
-    locations: (Omit<Scenario["locations"][number], "characterDisplay"> & { characterDisplay?: unknown })[];
+    locations: (Omit<Scenario["locations"][number], "characterDisplay" | "audio"> & { characterDisplay?: unknown; audio?: unknown })[];
     dialogueTheme?: DialogueTheme | null;
   };
   characters: (Pick<Character, "id" | "name" | "images"> & { display?: unknown })[];
@@ -85,6 +88,7 @@ export function buildVisualCatalog(input: {
   illustrations: Illustration[];
   /** Live display settings; when given they win over what the scenario/characters carry. */
   display?: StageDisplay;
+  audio?: SceneAudioCatalog;
 }): VisualCatalog {
   const { scenario } = input;
   const charById = new Map(input.characters.map((c) => [c.id, c]));
@@ -139,6 +143,7 @@ export function buildVisualCatalog(input: {
         };
       }),
     theme: input.display?.theme ?? input.scenario.dialogueTheme ?? null,
+    ...(input.audio ? { audio: input.audio } : {}),
     illustrations: scenario.illustrationLinks
       .map((link) => ({ link, ill: illById.get(link.illustrationId) }))
       .filter((x): x is { link: (typeof scenario.illustrationLinks)[number]; ill: Illustration } => !!x.ill)

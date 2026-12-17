@@ -216,6 +216,10 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 
 Every AI playthrough is recorded scene by scene and can be replayed with no AI calls. A finished story (or one saved with "To script" while playing) appears under Stories → Completed Playthroughs. Replay Mode (`/replay/[id]`) is a separate route that only reads the recording; a unit test fails if its imports ever reach the AI. Migration `0022`. Details: [REPLAY.md](REPLAY.md).
 
+### Audio (music, environmental sounds, interface sounds)
+
+Assets → Audio holds the user's own music and sound effects (MP3, WAV, OGG, M4A; three categories). Each scenario location can play a music track (or keep the previous scene's music, or go silent) plus up to six environmental sounds; the player and replays fade between them as the story moves. Settings → Sound and music (and the player's Audio menu) hold the player's own volumes, mute, per-channel switches and interface sound choices. Migration `0023`. Details: [AUDIO.md](AUDIO.md).
+
 ### Deployment prep
 
 - `docs/DEPLOYMENT.md`: Supabase setup with migration order, auth URLs, Anthropic and Vercel settings, an env var table, and a smoke test checklist.

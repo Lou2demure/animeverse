@@ -19,6 +19,8 @@ const SCHEMA_PROBES: { migration: string; table: string; columns?: string }[] = 
   { migration: "20261216000015_character_agendas", table: "character_states", columns: "whereabouts" },
   { migration: "20261217000021_ai_cost_controls", table: "ai_settings", columns: "platform_paused" },
   { migration: "20261217000022_playthrough_recordings", table: "story_recording_frames" },
+  { migration: "20261217000023_audio", table: "audio_assets" },
+  { migration: "20261217000023_audio", table: "scenario_locations", columns: "audio" },
 ];
 
 /**

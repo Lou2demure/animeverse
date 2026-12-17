@@ -7,6 +7,15 @@ import { parseCharacterDisplay, parseLocationDisplay, type StageDisplay } from "
 import { NotFoundError, type AssetUsage, type DataRepository, type TurnStage } from "./repository";
 import { RECORDING_FORMAT_VERSION, type NewRecording, type RecordingPatch, type StoredRecording } from "@/lib/replay/format";
 import { applyDeltaToState } from "@/lib/story/delta";
+import {
+  audioMetaSchema,
+  parseLocationAudio,
+  type AudioAsset,
+  type AudioCategory,
+  type AudioMeta,
+  type SceneAudioCatalog,
+  type StoredAudioFile,
+} from "@/lib/audio/schemas";
 import { MAX_SAVES, rewindTo, savePreview, StoryConflictError, takeSnapshot, type StoryInit, type StoryState, type TurnDelta } from "@/lib/story/types";
 import {
   assetPackInputSchema,
@@ -56,6 +65,8 @@ export type DemoDocument = {
   packs: AssetPack[];
   /** Playthrough recordings (added without a version bump: missing = none). */
   recordings?: StoredRecording[];
+  /** Audio library (added without a version bump: missing = none). */
+  audio?: AudioAsset[];
 };
 
 export function demoDataDir() {
@@ -409,6 +420,66 @@ export class DemoRepository implements DataRepository {
     });
   }
 
+  // ---- audio library -------------------------------------------------------
+  async listAudioAssets(category?: AudioCategory) {
+    const d = await this.read();
+    return [...(d.audio ?? [])].filter((a) => !category || a.category === category).sort(byUpdatedDesc);
+  }
+
+  async getAudioAsset(id: string) {
+    const d = await this.read();
+    return d.audio?.find((a) => a.id === id) ?? null;
+  }
+
+  async findAudioAssetByHash(contentHash: string) {
+    const d = await this.read();
+    return d.audio?.find((a) => a.contentHash === contentHash) ?? null;
+  }
+
+  async addAudioAsset(file: StoredAudioFile, meta: AudioMeta) {
+    const m = audioMetaSchema.parse(meta);
+    return this.mutate((d) => {
+      const asset: AudioAsset = { ...m, ...file, id: crypto.randomUUID(), createdAt: now(), updatedAt: now() };
+      (d.audio ??= []).push(asset);
+      return asset;
+    });
+  }
+
+  async updateAudioAsset(id: string, meta: Partial<AudioMeta>) {
+    const m = audioMetaSchema.partial().parse(meta);
+    await this.mutate((d) => {
+      const a = d.audio?.find((x) => x.id === id);
+      if (!a) throw new NotFoundError("Sound");
+      Object.assign(a, Object.fromEntries(Object.entries(m).filter(([, v]) => v !== undefined)), { updatedAt: now() });
+    });
+  }
+
+  async replaceAudioAssetFile(id: string, file: StoredAudioFile) {
+    return this.mutate((d) => {
+      const a = d.audio?.find((x) => x.id === id);
+      if (!a) throw new NotFoundError("Sound");
+      const previous: StoredAudioFile = { storagePath: a.storagePath, contentType: a.contentType, byteSize: a.byteSize, durationMs: a.durationMs, contentHash: a.contentHash };
+      Object.assign(a, file, { updatedAt: now() });
+      return previous;
+    });
+  }
+
+  async deleteAudioAsset(id: string) {
+    await this.mutate((d) => {
+      if (!d.audio?.some((a) => a.id === id)) throw new NotFoundError("Sound");
+      d.audio = d.audio.filter((a) => a.id !== id);
+    });
+  }
+
+  async getSceneAudio(scenarioId: string | null): Promise<SceneAudioCatalog> {
+    const d = await this.read();
+    const s = scenarioId ? d.scenarios.find((x) => x.id === scenarioId) : undefined;
+    return {
+      locations: Object.fromEntries((s?.locations ?? []).map((l) => [l.id, parseLocationAudio(l.audio)])),
+      assets: Object.fromEntries((d.audio ?? []).map((a) => [a.id, { id: a.id, name: a.name, storagePath: a.storagePath }])),
+    };
+  }
+
   async listAssetPacks() {
     const d = await this.read();
     return [...d.packs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -494,7 +565,7 @@ export class DemoRepository implements DataRepository {
     return {
       ...s,
       dialogueTheme: s.dialogueTheme ?? null,
-      locations: s.locations.map((l) => ({ ...l, characterDisplay: parseLocationDisplay(l.characterDisplay) })),
+      locations: s.locations.map((l) => ({ ...l, characterDisplay: parseLocationDisplay(l.characterDisplay), audio: parseLocationAudio(l.audio) })),
     };
   }
 

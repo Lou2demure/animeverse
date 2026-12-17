@@ -42,6 +42,7 @@ export function ChoiceList({
           <button
             key={`${i}-${c}`}
             type="button"
+            data-sfx="choice"
             onClick={() => onChoice(i)}
             disabled={busy}
             aria-pressed={isPicked || undefined}

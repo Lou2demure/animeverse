@@ -10,7 +10,9 @@ import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/panel";
 import type { UserSettings } from "@/lib/data/types";
 import { resetReplayAction, saveReplayPositionAction } from "@/lib/replay/actions";
-import { PLAYBACK_SPEEDS, stageForLine, type Recording, type ReplayPosition } from "@/lib/replay/format";
+import { PLAYBACK_SPEEDS, frameAudio, stageForLine, type Recording, type ReplayPosition } from "@/lib/replay/format";
+import { AudioMenuButton } from "@/components/audio/audio-menu-button";
+import { SceneAudio } from "@/components/audio/scene-audio";
 import { buildPlaylist, findPosition, lineFor, nextSceneIndex } from "@/lib/replay/playlist";
 import { ENDING_LABEL } from "@/lib/story/types";
 import { cn } from "@/lib/utils/cn";
@@ -132,6 +134,8 @@ export function ReplayScreen({
   }, [position, recording.id]);
 
   const sceneNo = frames.indexOf(frame) + 1;
+  // The music and environmental sounds that were recorded with this scene.
+  const sceneAudio = useMemo(() => frameAudio(frames, sceneNo - 1), [frames, sceneNo]);
   const ending = recording.ending;
 
   return (
@@ -187,6 +191,7 @@ export function ReplayScreen({
               ))}
             </select>
           </label>
+          <AudioMenuButton />
           <Button variant="secondary" size="sm" icon={<History className="h-4 w-4" />} onClick={() => setBacklog(true)} aria-label="Backlog">
             <span className="hidden sm:inline">Backlog</span>
           </Button>
@@ -241,6 +246,8 @@ export function ReplayScreen({
         onAdvance={advance}
         onReveal={reveal}
       />
+
+      <SceneAudio audio={sceneAudio} sceneKey={stage.locationId ?? `scene-${sceneNo}`} />
 
       <div className="mx-auto grid w-full gap-3 sm:w-[min(100%,calc((100dvh-9rem)*16/9))]" data-testid="below-scene">
         {item.type === "chapter" && frame.changes.chapterEnd ? (

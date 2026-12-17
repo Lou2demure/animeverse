@@ -38,7 +38,7 @@ export function ConfirmButton({
   const [busy, setBusy] = useState(false);
   return (
     <>
-      <Button variant={variant} size={size} icon={icon} className={className} disabled={disabled || busy} onClick={() => ref.current?.showModal()} aria-label={ariaLabel}>
+      <Button variant={variant} size={size} icon={icon} className={className} disabled={disabled || busy} onClick={() => ref.current?.showModal()} aria-label={ariaLabel} data-sfx="open">
         {children}
       </Button>
       <dialog
@@ -50,13 +50,14 @@ export function ConfirmButton({
           <h2 className="font-display text-xl font-semibold">{title}</h2>
           <p className="mt-2 text-sm text-ink-muted">{body}</p>
           <div className="mt-6 flex justify-end gap-2">
-            <Button variant="ghost" size="sm" onClick={() => ref.current?.close()}>
+            <Button variant="ghost" size="sm" onClick={() => ref.current?.close()} data-sfx="close">
               Cancel
             </Button>
             <Button
               variant={confirmVariant}
               size="sm"
               disabled={busy}
+              data-sfx="confirm"
               onClick={async () => {
                 setBusy(true);
                 try {

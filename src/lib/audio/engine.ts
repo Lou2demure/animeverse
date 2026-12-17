@@ -1,0 +1,533 @@
+import { playBuiltinSound } from "./builtin-sounds";
+import {
+  DEFAULT_AUDIO_SETTINGS,
+  audioSettingsSchema,
+  channelVolume,
+  clamp01,
+  uiSoundFor,
+  type AudioChannel,
+  type AudioSettings,
+  type PlayableSound,
+  type ResolvedSceneAudio,
+  type UiSoundEvent,
+} from "./schemas";
+
+/**
+ * The audio engine: one per browser tab (a singleton), so a sound can never
+ * play twice. Browser only.
+ *
+ *   music      one track at a time. Same track again: it just carries on.
+ *              Another track: the old one fades out while the new one fades in.
+ *   ambience   any number of environmental sounds per scene. Looping ones
+ *              fade in and out as scenes change; one-shots (a door, a phone)
+ *              play once when the scene starts.
+ *   interface  short sounds for clicks, menus, choices, saving and loading,
+ *              rate-limited so they never pile up.
+ *   preview    one sound at a time, for the library and settings.
+ *
+ * Volumes follow the player's settings immediately. A channel whose volume is
+ * 0 (muted, turned off) is paused and resumes where it was.
+ *
+ * Autoplay: browsers only allow sound after the user has interacted with the
+ * page. Until then requests are remembered, not retried; the first click,
+ * tap or key press starts them. If the browser still refuses, the status
+ * becomes "blocked" and the player shows an "Enable sound" button. Nothing
+ * retries on its own.
+ */
+
+export type AudioStatus = "locked" | "ready" | "blocked";
+
+export type AudioSnapshot = {
+  settings: AudioSettings;
+  status: AudioStatus;
+  /** What is audible now (for the player's status and tests). */
+  musicId: string | null;
+  ambienceIds: string[];
+  /** Sounds that couldn't be loaded (deleted or damaged files), by id. */
+  failed: string[];
+  previewSrc: string | null;
+};
+
+type Voice = {
+  key: string;
+  sound: PlayableSound;
+  channel: "music" | "ambience";
+  el: HTMLAudioElement;
+  /** 0–1, animated for fades. */
+  level: number;
+  target: number;
+  fadeTimer: ReturnType<typeof setInterval> | null;
+  leaving: boolean;
+  failed: boolean;
+};
+
+const MUSIC_FADE_IN_MS = 1500;
+const MUSIC_FADE_OUT_MS = 1200;
+const AMBIENCE_FADE_MS = 900;
+const STOP_FADE_MS = 700;
+const FADE_STEP_MS = 40;
+const UI_MIN_GAP_MS = 70;
+const UI_MAX_AT_ONCE = 3;
+const SETTINGS_CACHE_KEY = "av_audio_settings";
+
+const isBrowser = () => typeof window !== "undefined" && typeof Audio !== "undefined";
+
+export class AudioEngine {
+  private settings: AudioSettings = DEFAULT_AUDIO_SETTINGS;
+  private status: AudioStatus = "locked";
+  private music: Voice | null = null;
+  private ambience = new Map<string, Voice>();
+  private leaving = new Set<Voice>();
+  private failed = new Set<string>();
+  private sceneKey: string | null = null;
+  private pending: { audio: ResolvedSceneAudio; sceneKey: string | null } | null = null;
+  private ctx: AudioContext | null = null;
+  private uiLast = new Map<string, number>();
+  private uiPlaying = 0;
+  private uiPool = new Map<string, HTMLAudioElement[]>();
+  /** The last interface sounds actually played, newest last (for diagnostics and tests). */
+  private uiLog: string[] = [];
+  /** How many music/ambience voices have been started (each start is a fresh play from the top). */
+  private started = 0;
+  private preview: { el: HTMLAudioElement; src: string; channel: AudioChannel; onEnd?: () => void } | null = null;
+  private listeners = new Set<() => void>();
+  private snap: AudioSnapshot;
+  private unlockInstalled = false;
+
+  constructor() {
+    if (isBrowser()) {
+      try {
+        const cached = localStorage.getItem(SETTINGS_CACHE_KEY);
+        if (cached) this.settings = audioSettingsSchema.parse(JSON.parse(cached));
+      } catch {
+        // ignore a damaged cache
+      }
+      const ua = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation;
+      if (ua?.hasBeenActive) this.status = "ready";
+    }
+    this.snap = this.makeSnapshot();
+  }
+
+  // ---- store (for React's useSyncExternalStore) ---------------------------
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+  getSnapshot = () => this.snap;
+
+  private makeSnapshot(): AudioSnapshot {
+    const audible = (v: Voice) => !v.leaving && !v.failed;
+    return {
+      settings: this.settings,
+      status: this.status,
+      musicId: this.music && audible(this.music) ? this.music.sound.id : null,
+      ambienceIds: [...this.ambience.values()].filter(audible).map((v) => v.sound.id),
+      failed: [...this.failed],
+      previewSrc: this.preview?.src ?? null,
+    };
+  }
+  private emit() {
+    this.snap = this.makeSnapshot();
+    for (const fn of this.listeners) fn();
+  }
+
+  // ---- settings ------------------------------------------------------------
+  /** Applies new settings at once (volumes, toggles, mute). */
+  setSettings(next: AudioSettings) {
+    this.settings = audioSettingsSchema.parse(next);
+    try {
+      localStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify(this.settings));
+    } catch {
+      // private mode: settings still apply for this page
+    }
+    this.applyVolumes();
+    this.emit();
+  }
+  getSettings() {
+    return this.settings;
+  }
+
+  // ---- autoplay unlock -----------------------------------------------------
+  /** Listens for the first interaction; safe to call many times. */
+  installUnlock() {
+    if (!isBrowser() || this.unlockInstalled) return;
+    this.unlockInstalled = true;
+    const onGesture = () => this.unlock();
+    for (const ev of ["pointerdown", "keydown", "touchend"] as const) window.addEventListener(ev, onGesture, { capture: true, passive: true });
+  }
+
+  /** Called on a user gesture (also by the "Enable sound" button). Starts anything that was waiting. */
+  unlock() {
+    if (!isBrowser()) return;
+    try {
+      this.ctx ??= new AudioContext();
+      if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => undefined);
+    } catch {
+      this.ctx = null;
+    }
+    if (this.status === "ready" && !this.pending) return;
+    this.status = "ready";
+    const waiting = this.pending;
+    this.pending = null;
+    if (waiting) this.setScene(waiting.audio, waiting.sceneKey);
+    else this.resumeAll();
+    this.emit();
+  }
+
+  private resumeAll() {
+    for (const v of this.voices()) if (!v.leaving) this.applyVolume(v);
+  }
+
+  private refused(err: unknown) {
+    if ((err as DOMException)?.name === "NotAllowedError" && this.status !== "blocked") {
+      this.status = "blocked";
+      // Remember what should be playing; the next gesture (or Enable sound) starts it once.
+      this.pending = { audio: this.currentAudio(), sceneKey: this.sceneKey };
+      this.emit();
+    }
+  }
+
+  private currentAudio(): ResolvedSceneAudio {
+    const live = (v: Voice | null) => (v && !v.leaving ? v.sound : null);
+    const track = live(this.music);
+    return { music: track ? { mode: "track", track } : { mode: "keep", track: null }, ambience: [...this.ambience.values()].filter((v) => !v.leaving).map((v) => v.sound) };
+  }
+
+  // ---- scenes --------------------------------------------------------------
+  /**
+   * What the current scene should sound like. Calling it again with the same
+   * audio changes nothing (no restart). `sceneKey` identifies the scene
+   * (e.g. its location): one-shot sounds play only when it changes.
+   */
+  setScene(audio: ResolvedSceneAudio, sceneKey: string | null) {
+    if (!isBrowser()) return;
+    const sceneChanged = sceneKey !== this.sceneKey;
+    this.sceneKey = sceneKey;
+    if (this.status !== "ready") {
+      this.pending = { audio: mergePending(this.pending?.audio, audio), sceneKey };
+      return;
+    }
+
+    // Music
+    const m = audio.music;
+    if (m.mode === "silence") this.fadeOutMusic(MUSIC_FADE_OUT_MS);
+    else if (m.mode === "track" && m.track) {
+      const cur = this.music;
+      if (cur && !cur.leaving && cur.sound.id === m.track.id && cur.sound.src === m.track.src) {
+        cur.sound = m.track;
+        cur.el.loop = m.track.loop;
+        this.applyVolume(cur);
+      } else {
+        const revived = [...this.leaving].find((v) => v.channel === "music" && v.sound.id === m.track!.id && v.sound.src === m.track!.src);
+        this.fadeOutMusic(MUSIC_FADE_OUT_MS);
+        if (revived) {
+          this.leaving.delete(revived);
+          revived.leaving = false;
+          revived.sound = m.track;
+          revived.el.loop = m.track.loop;
+          this.music = revived;
+          this.fade(revived, 1, MUSIC_FADE_IN_MS);
+        } else {
+          this.music = this.start(m.track, "music", MUSIC_FADE_IN_MS);
+        }
+      }
+    }
+
+    // Environmental sounds
+    const loops = audio.ambience.filter((a) => a.loop);
+    const wanted = new Set(loops.map((a) => a.id));
+    for (const [id, v] of this.ambience) {
+      if (!wanted.has(id)) {
+        this.ambience.delete(id);
+        this.retire(v, AMBIENCE_FADE_MS);
+      }
+    }
+    for (const a of loops) {
+      const cur = this.ambience.get(a.id);
+      if (cur && cur.sound.src === a.src) {
+        cur.sound = a;
+        this.applyVolume(cur);
+        continue;
+      }
+      if (cur) this.retire(cur, AMBIENCE_FADE_MS);
+      const revived = [...this.leaving].find((v) => v.channel === "ambience" && v.sound.id === a.id && v.sound.src === a.src);
+      if (revived) {
+        this.leaving.delete(revived);
+        revived.leaving = false;
+        revived.sound = a;
+        this.ambience.set(a.id, revived);
+        this.fade(revived, 1, AMBIENCE_FADE_MS);
+      } else {
+        this.ambience.set(a.id, this.start(a, "ambience", AMBIENCE_FADE_MS));
+      }
+    }
+    if (sceneChanged) for (const a of audio.ambience.filter((x) => !x.loop)) this.oneShot(a);
+    this.emit();
+  }
+
+  /** Leaving the player: everything fades out and is released. */
+  stopScene(fadeMs = STOP_FADE_MS) {
+    this.pending = null;
+    this.sceneKey = null;
+    this.fadeOutMusic(fadeMs);
+    for (const v of this.ambience.values()) this.retire(v, fadeMs);
+    this.ambience.clear();
+    this.emit();
+  }
+
+  private fadeOutMusic(ms: number) {
+    if (!this.music) return;
+    this.retire(this.music, ms);
+    this.music = null;
+  }
+
+  private start(sound: PlayableSound, channel: "music" | "ambience", fadeMs: number): Voice {
+    this.started++;
+    const el = new Audio();
+    el.preload = "auto";
+    el.loop = sound.loop;
+    el.src = sound.src;
+    const v: Voice = { key: `${channel}:${sound.id}`, sound, channel, el, level: 0, target: 1, fadeTimer: null, leaving: false, failed: false };
+    el.volume = 0;
+    el.onerror = () => {
+      v.failed = true;
+      this.failed.add(sound.id);
+      this.release(v);
+      if (this.music === v) this.music = null;
+      if (this.ambience.get(sound.id) === v) this.ambience.delete(sound.id);
+      this.emit();
+    };
+    el.onended = () => {
+      if (!el.loop && this.music === v) {
+        this.music = null;
+        this.release(v);
+        this.emit();
+      }
+    };
+    this.applyVolume(v);
+    this.fade(v, 1, fadeMs);
+    return v;
+  }
+
+  private oneShot(sound: PlayableSound) {
+    const vol = channelVolume(this.settings, "ambience") * sound.volume;
+    if (vol <= 0) return;
+    const el = new Audio(sound.src);
+    el.volume = clamp01(vol);
+    const done = () => {
+      el.removeAttribute("src");
+      el.load();
+    };
+    el.onended = done;
+    el.onerror = () => {
+      this.failed.add(sound.id);
+      done();
+      this.emit();
+    };
+    el.play().catch((e) => this.refused(e));
+  }
+
+  private retire(v: Voice, ms: number) {
+    if (v.leaving) return;
+    v.leaving = true;
+    this.leaving.add(v);
+    this.fade(v, 0, ms, () => {
+      if (v.leaving) {
+        this.leaving.delete(v);
+        this.release(v);
+      }
+    });
+  }
+
+  private release(v: Voice) {
+    if (v.fadeTimer) clearInterval(v.fadeTimer);
+    v.fadeTimer = null;
+    v.el.onerror = null;
+    v.el.onended = null;
+    v.el.pause();
+    v.el.removeAttribute("src");
+    v.el.load();
+  }
+
+  private fade(v: Voice, to: number, ms: number, done?: () => void) {
+    if (v.fadeTimer) clearInterval(v.fadeTimer);
+    v.target = to;
+    const from = v.level;
+    const steps = Math.max(1, Math.round(ms / FADE_STEP_MS));
+    let i = 0;
+    const tick = () => {
+      i++;
+      v.level = from + (to - from) * Math.min(1, i / steps);
+      this.applyVolume(v);
+      if (i >= steps) {
+        if (v.fadeTimer) clearInterval(v.fadeTimer);
+        v.fadeTimer = null;
+        done?.();
+      }
+    };
+    if (ms <= 0) {
+      i = steps - 1;
+      tick();
+    } else {
+      v.fadeTimer = setInterval(tick, FADE_STEP_MS);
+    }
+  }
+
+  private voices() {
+    return [...(this.music ? [this.music] : []), ...this.ambience.values(), ...this.leaving];
+  }
+
+  private applyVolumes() {
+    for (const v of this.voices()) this.applyVolume(v);
+    if (this.preview) {
+      this.preview.el.volume = clamp01(channelVolume(this.settings, this.preview.channel));
+    }
+  }
+
+  /** Sets the element's volume; pauses it while its channel is silent, resumes when it isn't. */
+  private applyVolume(v: Voice) {
+    if (v.failed) return;
+    const channel = channelVolume(this.settings, v.channel);
+    v.el.volume = clamp01(channel * v.sound.volume * v.level);
+    const silent = channel <= 0 || (v.leaving && v.level <= 0.001);
+    if (silent) {
+      if (!v.el.paused) v.el.pause();
+    } else if (v.el.paused && this.status === "ready" && !(v.el.ended && !v.el.loop)) {
+      v.el.play().catch((e) => this.refused(e));
+    }
+  }
+
+  // ---- interface sounds -----------------------------------------------------
+  playUi(event: UiSoundEvent) {
+    if (!isBrowser()) return;
+    const vol = channelVolume(this.settings, "sfx");
+    if (vol <= 0) return;
+    const choice = uiSoundFor(this.settings, event);
+    if (choice.kind === "off") return;
+    const now = performance.now();
+    if (now - (this.uiLast.get(event) ?? -Infinity) < UI_MIN_GAP_MS) return;
+    if (this.uiPlaying >= UI_MAX_AT_ONCE) return;
+    this.uiLast.set(event, now);
+    this.uiLog = [...this.uiLog.slice(-19), `${event}:${choice.kind === "asset" ? "file" : choice.set}`];
+    if (choice.kind === "asset") return this.playUiFile(choice.src, vol, event);
+    this.playBuiltin(event, choice.set, vol);
+  }
+
+  private playBuiltin(event: UiSoundEvent, set: "soft" | "crystal", vol: number) {
+    try {
+      this.ctx ??= new AudioContext();
+    } catch {
+      return;
+    }
+    if (this.ctx.state !== "running") {
+      void this.ctx.resume().catch(() => undefined);
+      if ((this.ctx.state as AudioContextState) !== "running") return;
+    }
+    this.uiPlaying++;
+    playBuiltinSound(this.ctx, event, set, vol);
+    setTimeout(() => this.uiPlaying--, 250);
+  }
+
+  private playUiFile(src: string, vol: number, event: UiSoundEvent) {
+    const pool = this.uiPool.get(src) ?? [];
+    this.uiPool.set(src, pool);
+    let el = pool.find((e) => e.paused || e.ended);
+    if (!el) {
+      if (pool.length >= UI_MAX_AT_ONCE) return;
+      el = new Audio(src);
+      el.preload = "auto";
+      pool.push(el);
+    }
+    const audio = el;
+    audio.volume = clamp01(vol);
+    audio.currentTime = 0;
+    this.uiPlaying++;
+    const done = () => {
+      this.uiPlaying = Math.max(0, this.uiPlaying - 1);
+    };
+    audio.onended = done;
+    audio.onerror = () => {
+      done();
+      // A deleted file: drop it and use the built-in sound instead.
+      this.uiPool.delete(src);
+      this.playBuiltin(event, "soft", vol);
+    };
+    audio.play().catch(() => done());
+  }
+
+  /**
+   * A read-only view of what is playing right now: each voice's file, loop
+   * flag, element volume and paused state. Used by the browser tests (it is
+   * exposed as window.__animeverseAudio) and handy when debugging.
+   */
+  inspect() {
+    const voice = (v: Voice) => ({
+      id: v.sound.id,
+      src: v.sound.src,
+      channel: v.channel,
+      loop: v.el.loop,
+      volume: Math.round(v.el.volume * 1000) / 1000,
+      paused: v.el.paused,
+      leaving: v.leaving,
+      failed: v.failed,
+    });
+    return {
+      status: this.status,
+      sceneKey: this.sceneKey,
+      started: this.started,
+      music: this.music ? voice(this.music) : null,
+      ambience: [...this.ambience.values()].map(voice),
+      leaving: [...this.leaving].map(voice),
+      ui: [...this.uiLog],
+      preview: this.preview ? { src: this.preview.src, volume: this.preview.el.volume, paused: this.preview.el.paused } : null,
+    };
+  }
+
+  // ---- previews -------------------------------------------------------------
+  /** Plays one sound for previewing (stops any other preview). Uses the channel's volume, so sliders apply live. */
+  playPreview(src: string, channel: AudioChannel, onEnd?: () => void) {
+    if (!isBrowser()) return;
+    this.stopPreview();
+    const el = new Audio(src);
+    el.volume = clamp01(channelVolume(this.settings, channel));
+    this.preview = { el, src, channel, onEnd };
+    const end = () => {
+      if (this.preview?.el === el) this.stopPreview();
+    };
+    el.onended = end;
+    el.onerror = end;
+    this.unlock();
+    el.play().catch(end);
+    this.emit();
+  }
+
+  stopPreview() {
+    const p = this.preview;
+    if (!p) return;
+    this.preview = null;
+    p.el.onended = null;
+    p.el.onerror = null;
+    p.el.pause();
+    p.el.removeAttribute("src");
+    p.el.load();
+    p.onEnd?.();
+    this.emit();
+  }
+}
+
+function mergePending(prev: ResolvedSceneAudio | undefined, next: ResolvedSceneAudio): ResolvedSceneAudio {
+  // "keep" while waiting means: whatever was going to play still should.
+  if (next.music.mode === "keep" && prev) return { music: prev.music, ambience: next.ambience };
+  return next;
+}
+
+let engine: AudioEngine | null = null;
+
+/** The tab's audio engine (created on first use in the browser). */
+export function getAudioEngine(): AudioEngine {
+  if (!engine) {
+    engine = new AudioEngine();
+    if (isBrowser()) (window as Window & { __animeverseAudio?: AudioEngine }).__animeverseAudio = engine;
+  }
+  return engine;
+}

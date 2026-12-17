@@ -5,6 +5,15 @@ import { NotFoundError, type AssetUsage, type DataRepository, type TurnStage } f
 import { RECORDING_FORMAT_VERSION, type NewRecording, type RecordingPatch, type RecordingSummary, type StoredRecording } from "@/lib/replay/format";
 import type { VisualInstruction } from "@/lib/visuals/resolve";
 import { keywordsOf } from "@/lib/story/memory";
+import {
+  audioMetaSchema,
+  parseLocationAudio,
+  type AudioAsset,
+  type AudioCategory,
+  type AudioMeta,
+  type SceneAudioCatalog,
+  type StoredAudioFile,
+} from "@/lib/audio/schemas";
 import { dialogueThemeSchema, parseCharacterDisplay, parseLocationDisplay, type StageDisplay } from "@/lib/visuals/display";
 import { StoryConflictError, type EndingKind, type KnowledgeHow, type StoryInit, type StorySnapshot, type StoryState, type TurnDelta } from "@/lib/story/types";
 import {
@@ -105,6 +114,28 @@ const LIBRARY_COLS = {
   illustration: `id, name, description, tags, character_ids, created_at, updated_at, ${FILE_COLS}`,
 } as const;
 const LIBRARY_TABLE = { background: "backgrounds", illustration: "illustrations" } as const;
+const AUDIO_COLS = "id, name, category, tags, storage_path, content_type, byte_size, duration_ms, content_hash, created_at, updated_at";
+
+function toAudioAsset(row: unknown): AudioAsset {
+  const r = row as Record<string, unknown>;
+  return {
+    id: r.id as string,
+    name: r.name as string,
+    category: (["music", "ui", "ambience"].includes(r.category as string) ? r.category : "music") as AudioCategory,
+    tags: (r.tags as string[]) ?? [],
+    storagePath: r.storage_path as string,
+    contentType: r.content_type as string,
+    byteSize: Number(r.byte_size) || 0,
+    durationMs: r.duration_ms == null ? null : Number(r.duration_ms),
+    contentHash: r.content_hash as string,
+    createdAt: r.created_at as string,
+    updatedAt: r.updated_at as string,
+  };
+}
+
+function audioFileRow(f: StoredAudioFile) {
+  return { storage_path: f.storagePath, content_type: f.contentType, byte_size: f.byteSize, duration_ms: f.durationMs, content_hash: f.contentHash };
+}
 
 type FileRow = {
   storage_path: string;
@@ -576,7 +607,10 @@ export class SupabaseRepository implements DataRepository {
 
   // ---- scenarios -----------------------------------------------------------
   async getScenario(id: string): Promise<Scenario | null> {
-    const { data, error } = await this.db.from("scenarios").select(SCENARIO_SELECT).eq("id", id).eq("owner_id", this.userId).maybeSingle();
+    const [{ data, error }, audioByLocation] = await Promise.all([
+      this.db.from("scenarios").select(SCENARIO_SELECT).eq("id", id).eq("owner_id", this.userId).maybeSingle(),
+      this.locationAudio(id),
+    ]);
     if (error) fail("Load scenario", error);
     if (!data) return null;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -639,6 +673,7 @@ export class SupabaseRepository implements DataRepository {
           backgroundId: l.background_id,
           isDefault: l.is_default,
           characterDisplay: parseLocationDisplay(l.character_display),
+          audio: audioByLocation[l.id as string] ?? parseLocationAudio({}),
         })),
       dialogueTheme: dialogueThemeSchema.safeParse(r.dialogue_theme).success ? r.dialogue_theme : null,
       illustrationLinks: ((r.scenario_illustrations ?? []) as Record<string, unknown>[])
@@ -661,6 +696,89 @@ export class SupabaseRepository implements DataRepository {
       protagonistId: r.protagonist_id,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
+    };
+  }
+
+  /**
+   * Scene audio per location. Read separately from the scenario so a database
+   * without the audio migration yet still loads scenarios (with no audio).
+   */
+  private async locationAudio(scenarioId: string): Promise<Record<string, ReturnType<typeof parseLocationAudio>>> {
+    const { data, error } = await this.db.from("scenario_locations").select("id, audio").eq("scenario_id", scenarioId).eq("owner_id", this.userId);
+    if (error) {
+      console.warn("[audio] scene audio unavailable (has migration 0023 been applied?)", error.message);
+      return {};
+    }
+    return Object.fromEntries(((data ?? []) as { id: string; audio: unknown }[]).map((l) => [l.id, parseLocationAudio(l.audio)]));
+  }
+
+  // ---- audio library -------------------------------------------------------
+  async listAudioAssets(category?: AudioCategory) {
+    let q = this.db.from("audio_assets").select(AUDIO_COLS).eq("owner_id", this.userId);
+    if (category) q = q.eq("category", category);
+    const { data, error } = await q.order("updated_at", { ascending: false }).limit(500);
+    if (error) fail("List sounds", error);
+    return (data ?? []).map(toAudioAsset);
+  }
+
+  async getAudioAsset(id: string) {
+    const { data, error } = await this.db.from("audio_assets").select(AUDIO_COLS).eq("id", id).eq("owner_id", this.userId).maybeSingle();
+    if (error) fail("Load sound", error);
+    return data ? toAudioAsset(data) : null;
+  }
+
+  async findAudioAssetByHash(contentHash: string) {
+    const { data, error } = await this.db.from("audio_assets").select(AUDIO_COLS).eq("owner_id", this.userId).eq("content_hash", contentHash).limit(1).maybeSingle();
+    if (error) fail("Load sound", error);
+    return data ? toAudioAsset(data) : null;
+  }
+
+  async addAudioAsset(file: StoredAudioFile, meta: AudioMeta) {
+    const m = audioMetaSchema.parse(meta);
+    const { data, error } = await this.db
+      .from("audio_assets")
+      .insert({ owner_id: this.userId, ...audioFileRow(file), name: m.name, category: m.category, tags: m.tags })
+      .select(AUDIO_COLS)
+      .single();
+    if (error || !data) fail("Add sound", error);
+    return toAudioAsset(data);
+  }
+
+  async updateAudioAsset(id: string, meta: Partial<AudioMeta>) {
+    const m = audioMetaSchema.partial().parse(meta);
+    const patch = Object.fromEntries(Object.entries({ name: m.name, category: m.category, tags: m.tags }).filter(([, v]) => v !== undefined));
+    const { data, error } = await this.db.from("audio_assets").update(patch).eq("id", id).eq("owner_id", this.userId).select("id");
+    if (error) fail("Update sound", error);
+    if (!data?.length) throw new NotFoundError("Sound");
+  }
+
+  async replaceAudioAssetFile(id: string, file: StoredAudioFile) {
+    const prev = await this.getAudioAsset(id);
+    if (!prev) throw new NotFoundError("Sound");
+    const { error } = await this.db.from("audio_assets").update(audioFileRow(file)).eq("id", id).eq("owner_id", this.userId);
+    if (error) fail("Replace sound", error);
+    return { storagePath: prev.storagePath, contentType: prev.contentType, byteSize: prev.byteSize, durationMs: prev.durationMs, contentHash: prev.contentHash };
+  }
+
+  async deleteAudioAsset(id: string) {
+    const { data, error } = await this.db.from("audio_assets").delete().eq("id", id).eq("owner_id", this.userId).select("id");
+    if (error) fail("Delete sound", error);
+    if (!data?.length) throw new NotFoundError("Sound");
+  }
+
+  async getSceneAudio(scenarioId: string | null): Promise<SceneAudioCatalog> {
+    if (!scenarioId) return { locations: {}, assets: {} };
+    const [locations, assets] = await Promise.all([
+      this.locationAudio(scenarioId),
+      this.db.from("audio_assets").select("id, name, storage_path").eq("owner_id", this.userId).limit(500),
+    ]);
+    if (assets.error) {
+      console.warn("[audio] audio library unavailable", assets.error.message);
+      return { locations: {}, assets: {} };
+    }
+    return {
+      locations,
+      assets: Object.fromEntries(((assets.data ?? []) as { id: string; name: string; storage_path: string }[]).map((a) => [a.id, { id: a.id, name: a.name, storagePath: a.storage_path }])),
     };
   }
 

@@ -1,6 +1,7 @@
 import type { StoryState, TurnDelta } from "@/lib/story/types";
 import type { VisualCatalog } from "@/lib/visuals/catalog";
 import { resolveStage, type VisualInstruction } from "@/lib/visuals/resolve";
+import { resolveSceneAudio } from "@/lib/audio/schemas";
 import { toRecordedStage, type RecordedFrame, type RecordedLine, type RecordingHeader } from "./format";
 
 /**
@@ -62,6 +63,8 @@ export function buildFrame(
       chapterEnd: d ? d.chapterEnd : closed ? { title: closed.title, summary: closed.summary } : null,
     },
     ending: ending ? { title: ending.title, kind: ending.kind, epilogue: ending.epilogue } : null,
+    // Only when the catalog has scene audio loaded (the recorder always loads it).
+    ...(catalog.audio ? { audio: resolveSceneAudio(catalog.audio, resolved.locationId) } : {}),
   };
 }
 

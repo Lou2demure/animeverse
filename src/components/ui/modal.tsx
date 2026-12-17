@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { playUiSound } from "@/components/audio/audio-root";
 
 /** Styled native <dialog>. Open state is controlled by the parent. */
 export function Modal({
@@ -22,8 +23,14 @@ export function Modal({
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
+    if (open && !d.open) {
+      d.showModal();
+      playUiSound("open");
+    }
+    if (!open && d.open) {
+      d.close();
+      playUiSound("close");
+    }
   }, [open]);
   return (
     <dialog
@@ -40,7 +47,7 @@ export function Modal({
         <div className="relative">
           <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-surface-strong px-5 py-3">
             <h2 className="font-display text-lg font-semibold">{title}</h2>
-            <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-ink-muted hover:bg-line hover:text-ink" aria-label="Close">
+            <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-ink-muted hover:bg-line hover:text-ink" aria-label="Close" data-sfx="none">
               <X className="h-5 w-5" />
             </button>
           </div>
