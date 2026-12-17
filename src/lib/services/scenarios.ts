@@ -23,10 +23,15 @@ export async function getCastOptions(repo: DataRepository): Promise<CastOption[]
 
 /** The user's uploaded art, for the scenario builder's Visuals step. */
 export async function getVisualLibrary(repo: DataRepository): Promise<VisualLibrary> {
-  const [backgrounds, illustrations, characterImages] = await Promise.all([
+  const [backgrounds, illustrations, characterImages, audio] = await Promise.all([
     repo.listLibraryAssets("background"),
     repo.listLibraryAssets("illustration"),
     repo.listAllCharacterImages(),
+    // null until the audio migration is applied: the editor then says so instead of failing.
+    repo.listAudioAssets().catch((err) => {
+      console.error("[scenarios] audio library unavailable", err);
+      return null;
+    }),
   ]);
-  return { backgrounds, illustrations, characterImages };
+  return { backgrounds, illustrations, characterImages, audio };
 }

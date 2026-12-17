@@ -312,7 +312,15 @@ registerMockResponder("narrate_turn", (req) => {
   const action = /^PLAYER ACTION: (.*)$/m.exec(ctx)?.[1] ?? "";
   const opening = /^Begin the story/.test(action);
   const said = /"(.*)"/.exec(action)?.[1] ?? action;
-  const locRef = /^CURRENT LOCATION: (L\d+)/m.exec(ctx)?.[1] ?? /^- (L\d+): .*\[default\]/m.exec(ctx)?.[1] ?? null;
+  const hereRef = /^CURRENT LOCATION: (L\d+)/m.exec(ctx)?.[1] ?? /^- (L\d+): .*\[default\]/m.exec(ctx)?.[1] ?? null;
+  // "go to <place>" moves the scene to a listed location with that name.
+  const goto = /\bgo to (?:the )?([^.!?"]+)/i.exec(said)?.[1]?.trim().toLowerCase();
+  const movedRef = goto
+    ? section("LOCATIONS (set `location` to one ref):")
+        .map((l) => /^- (L\d+): ([^[—]+?)(?: \[default\])?(?: — .*)?$/.exec(l))
+        .find((m) => m && m[2].trim().toLowerCase() === goto)?.[1]
+    : undefined;
+  const locRef = movedRef ?? hereRef;
   // Alternate who takes the lead so every cast member builds up memories.
   const lead = cast.length ? cast[(turn - 1) % cast.length] : null;
   const present: string[] = (/^PRESENT: (.*)$/m.exec(ctx)?.[1] ?? "").match(/\bC\d+\b/g) ?? [];

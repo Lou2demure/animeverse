@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { locationDisplaySchema } from "@/lib/visuals/display";
+import { locationAudioSchema } from "@/lib/audio/schemas";
 
 /**
  * Visual assets. All artwork is uploaded by the user; the platform stores,
@@ -167,6 +168,8 @@ export const scenarioLocationSchema = z.object({
   isDefault: z.boolean().default(false),
   /** Scene-specific sprite placement, by character id (overrides the character's defaults here). */
   characterDisplay: locationDisplaySchema,
+  /** Music and environmental sounds for scenes here ({} = none; whatever plays keeps playing). */
+  audio: locationAudioSchema,
 });
 export type ScenarioLocation = z.infer<typeof scenarioLocationSchema>;
 

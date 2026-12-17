@@ -1,4 +1,5 @@
 import type { StageDisplay } from "@/lib/visuals/display";
+import type { AudioAsset, AudioCategory, AudioMeta, SceneAudioCatalog, StoredAudioFile } from "@/lib/audio/schemas";
 import type {
   AssetPack,
   AssetPackInput,
@@ -79,6 +80,24 @@ export interface DataRepository {
   /** Where each background and illustration is used, across the user's scenarios. */
   listAssetUsage(): Promise<AssetUsage>;
   setLocationBackground(scenarioId: string, locationId: string, backgroundId: string | null): Promise<void>;
+
+  // audio library (metadata only; bytes live in the audio-assets bucket)
+  listAudioAssets(category?: AudioCategory): Promise<AudioAsset[]>;
+  getAudioAsset(id: string): Promise<AudioAsset | null>;
+  /** The user's asset with exactly these bytes (sha-256), so a file is never stored twice. */
+  findAudioAssetByHash(contentHash: string): Promise<AudioAsset | null>;
+  addAudioAsset(file: StoredAudioFile, meta: AudioMeta): Promise<AudioAsset>;
+  updateAudioAsset(id: string, meta: Partial<AudioMeta>): Promise<void>;
+  /** Points the asset at a new file. Returns the previous file so it can be removed. */
+  replaceAudioAssetFile(id: string, file: StoredAudioFile): Promise<StoredAudioFile>;
+  /** Scenes that used it simply skip it from then on. */
+  deleteAudioAsset(id: string): Promise<void>;
+  /**
+   * Live scene audio for a story: each location's music and environmental
+   * sounds, and the files they use. Missing rows give no audio (a deleted
+   * scenario or file never breaks playback).
+   */
+  getSceneAudio(scenarioId: string | null): Promise<SceneAudioCatalog>;
 
   // asset packs (reusable bundles; items reference the user's own assets)
   listAssetPacks(): Promise<AssetPack[]>;

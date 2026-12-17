@@ -3,6 +3,7 @@ import { dialogueThemeSchema } from "@/lib/visuals/display";
 import { STAGE_POSITIONS, type ResolvedStage } from "@/lib/visuals/resolve";
 import type { CatalogImage } from "@/lib/visuals/catalog";
 import { ENDING_KINDS, RELATIONSHIP_DIMENSIONS } from "@/lib/story/types";
+import { NO_SCENE_AUDIO, resolvedSceneAudioSchema, type ResolvedSceneAudio } from "@/lib/audio/schemas";
 
 /**
  * The saved recording of one playthrough: a structured, ordered list of
@@ -98,6 +99,12 @@ export const recordedFrameSchema = z.object({
     })
     .catch({ relationships: [], npcRelationships: [], event: null, flags: [], movements: [], chapterEnd: null }),
   ending: z.object({ title: str(300), kind: z.enum(ENDING_KINDS), epilogue: str() }).nullable().catch(null),
+  /**
+   * The scene's music and environmental sounds, as files (added after format 1
+   * shipped, so optional: older recordings have none and replay silently).
+   * Music mode "keep" means the previous scene's music carries on.
+   */
+  audio: resolvedSceneAudioSchema.optional().catch(undefined),
 });
 export type RecordedFrame = z.infer<typeof recordedFrameSchema>;
 
@@ -300,4 +307,19 @@ export function playDurationSeconds(recordedAt: (string | null)[]): number | nul
   let ms = 60 * 1000; // reading the first scene
   for (let i = 1; i < times.length; i++) ms += Math.min(CAP, times[i] - times[i - 1]);
   return Math.round(ms / 1000);
+}
+
+/**
+ * What a replay should sound like at scene `index`: that scene's sounds, with
+ * "keep" turned into the music of the latest earlier scene that chose some
+ * (so skipping ahead or continuing part-way plays the right music).
+ */
+export function frameAudio(frames: RecordedFrame[], index: number): ResolvedSceneAudio {
+  const own = frames[index]?.audio ?? NO_SCENE_AUDIO;
+  if (own.music.mode !== "keep") return own;
+  for (let i = index - 1; i >= 0; i--) {
+    const m = frames[i]?.audio?.music;
+    if (m && m.mode !== "keep") return { ...own, music: m };
+  }
+  return own;
 }

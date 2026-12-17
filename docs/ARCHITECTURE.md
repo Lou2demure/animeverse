@@ -140,3 +140,5 @@ The SQL turn function is a chain of wrappers, one per feature migration: `apply_
 **Save slots** (`story_saves`) store a name and a turn; loading one branches from that turn, so it never overwrites anything.
 
 **Recordings and Replay Mode**: after every turn the engine records a frame (the turn's lines, the resolved stage and the art each line showed) into a recording (`src/lib/replay`, migration 0022). Replay Mode (`/replay/[id]`) plays recordings in the same `VnScene` as the AI player, with no path to the AI. See [REPLAY.md](REPLAY.md).
+
+**Audio** (`src/lib/audio`, `src/components/audio`, migration 0023): an owner-only audio library (`audio_assets` + private bucket `audio-assets`), per-location scene audio stored on `scenario_locations.audio`, and one client-side `AudioEngine` singleton that plays music, ambience and interface sounds. The player's volume settings live in `profiles.settings.audio`, never in a story. Replay frames carry the resolved scene audio. See [AUDIO.md](AUDIO.md).

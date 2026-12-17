@@ -1,5 +1,6 @@
 import type { EndingKind } from "@/lib/story/types";
 import { z } from "zod";
+import { audioSettingsSchema, DEFAULT_AUDIO_SETTINGS } from "@/lib/audio/schemas";
 
 /** Player-facing preferences, stored in profiles.settings (jsonb). */
 export const userSettingsSchema = z.object({
@@ -18,6 +19,8 @@ export const userSettingsSchema = z.object({
    * player's own API key) or "local" (a free model on the player's computer).
    */
   storyteller: z.enum(["default", "claude", "byok", "local"]).default("default"),
+  /** Audio preferences (volumes, toggles, mute, interface sounds). Separate from any story's audio. */
+  audio: audioSettingsSchema.default(DEFAULT_AUDIO_SETTINGS),
 });
 export type UserSettings = z.infer<typeof userSettingsSchema>;
 export const defaultSettings: UserSettings = userSettingsSchema.parse({});

@@ -1,5 +1,7 @@
 "use client";
 
+import { EMPTY_LOCATION_AUDIO, type AudioAsset, type LocationAudio } from "@/lib/audio/schemas";
+import { LocationAudioEditor } from "@/components/audio/location-audio-editor";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ImagePlus, MapPin, Plus, Sparkles, Trash2 } from "lucide-react";
@@ -32,6 +34,8 @@ export type VisualLibrary = {
   backgrounds: Background[];
   illustrations: Illustration[];
   characterImages: Record<string, CharacterImage[]>;
+  /** The audio library (null: not available yet, e.g. before the audio migration). */
+  audio?: AudioAsset[] | null;
 };
 
 type Props = {
@@ -48,7 +52,13 @@ type Props = {
  * moments, and a live preview of how the stage resolves uploaded art.
  */
 export function VisualsSection(props: Props) {
-  const { value, options, library } = props;
+  const { value, options } = props;
+  // Sounds uploaded from this editor join the library without reloading the page (which would lose unsaved edits).
+  const [addedAudio, setAddedAudio] = useState<AudioAsset[]>([]);
+  const library = useMemo(
+    () => (props.library.audio === undefined && !addedAudio.length ? props.library : { ...props.library, audio: mergeAudio(props.library.audio ?? [], addedAudio) }),
+    [props.library, addedAudio],
+  );
   const catalog = useMemo(
     () =>
       buildVisualCatalog({
@@ -61,7 +71,7 @@ export function VisualsSection(props: Props) {
   );
   return (
     <div className="space-y-6">
-      <LocationsPanel {...props} catalog={catalog} />
+      <LocationsPanel {...props} library={library} catalog={catalog} onAudioUploaded={(a) => setAddedAudio((list) => [a, ...list])} />
       <DialogueThemePanel {...props} catalog={catalog} />
       <IllustrationsPanel {...props} />
       <StagePreview {...props} catalog={catalog} />
@@ -109,7 +119,12 @@ function Shell({ kicker, title, description, children }: { kicker: string; title
 }
 
 // ---------------------------------------------------------------------------
-function LocationsPanel({ value, set, errors, library, catalog }: WithCatalog) {
+function mergeAudio(base: AudioAsset[], added: AudioAsset[]) {
+  const seen = new Set(base.map((a) => a.id));
+  return [...added.filter((a) => !seen.has(a.id)), ...base];
+}
+
+function LocationsPanel({ value, set, errors, library, catalog, onAudioUploaded }: WithCatalog & { onAudioUploaded: (a: AudioAsset) => void }) {
   const update = (i: number, patch: Partial<ScenarioLocation>) =>
     set(
       "locations",
@@ -208,6 +223,28 @@ function LocationsPanel({ value, set, errors, library, catalog }: WithCatalog) {
                   </Button>
                 </div>
               </div>
+              {library.audio !== undefined && (
+                <details className="group md:col-span-2" data-testid="scene-audio-toggle">
+                  <summary className="cursor-pointer list-none text-sm text-accent hover:underline">
+                    <span className="group-open:hidden">▸</span>
+                    <span className="hidden group-open:inline">▾</span> Music and sound in this scene
+                    <span className="ml-2 text-xs text-ink-faint">({describeLocationAudio(loc.audio ?? EMPTY_LOCATION_AUDIO, library.audio ?? [])})</span>
+                  </summary>
+                  <div className="mt-4">
+                    {library.audio === null ? (
+                      <p className="text-sm text-ink-muted">Scene audio needs a database update (migration 0023) before it can be used.</p>
+                    ) : (
+                      <LocationAudioEditor
+                        locationName={loc.name}
+                        value={loc.audio ?? EMPTY_LOCATION_AUDIO}
+                        onChange={(audio) => update(i, { audio })}
+                        library={library.audio ?? []}
+                        onUploaded={onAudioUploaded}
+                      />
+                    )}
+                  </div>
+                </details>
+              )}
               {catalog.characters.length > 0 && (
                 <details className="group md:col-span-2" data-testid="scene-display-toggle">
                   <summary className="cursor-pointer list-none text-sm text-accent hover:underline">
@@ -242,7 +279,7 @@ function LocationsPanel({ value, set, errors, library, catalog }: WithCatalog) {
         onClick={() =>
           set("locations", [
             ...value.locations,
-            { id: crypto.randomUUID(), name: "", description: "", backgroundId: null, isDefault: value.locations.length === 0, characterDisplay: {} },
+            { id: crypto.randomUUID(), name: "", description: "", backgroundId: null, isDefault: value.locations.length === 0, characterDisplay: {}, audio: EMPTY_LOCATION_AUDIO },
           ])
         }
       >
@@ -250,6 +287,12 @@ function LocationsPanel({ value, set, errors, library, catalog }: WithCatalog) {
       </Button>
     </Shell>
   );
+}
+
+function describeLocationAudio(a: LocationAudio, library: AudioAsset[]): string {
+  const name = (id: string | null) => library.find((x) => x.id === id)?.name ?? "deleted sound";
+  const music = a.music.mode === "track" ? (a.music.assetId ? `♪ ${name(a.music.assetId)}` : "music not chosen") : a.music.mode === "silence" ? "no music" : "keeps previous music";
+  return a.ambience.length ? `${music} · ${a.ambience.length} environmental sound${a.ambience.length === 1 ? "" : "s"}` : music;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,4 +1,5 @@
 import "server-only";
+import { EMPTY_LOCATION_AUDIO } from "@/lib/audio/schemas";
 import { NotFoundError, type DataRepository } from "@/lib/data/repository";
 import { scenarioInputSchema, type AssetPack, type Character } from "@/lib/data/schemas";
 
@@ -45,7 +46,7 @@ export async function applyPackToScenario(repo: DataRepository, packId: string, 
       result.skipped.push(`${bg.name} (too many locations)`);
       continue;
     }
-    locations.push({ id: crypto.randomUUID(), name: bg.name, description: bg.description, backgroundId: bg.id, isDefault: locations.length === 0, characterDisplay: {} });
+    locations.push({ id: crypto.randomUUID(), name: bg.name, description: bg.description, backgroundId: bg.id, isDefault: locations.length === 0, characterDisplay: {}, audio: EMPTY_LOCATION_AUDIO });
     result.locations++;
   }
 

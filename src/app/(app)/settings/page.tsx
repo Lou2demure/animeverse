@@ -3,6 +3,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { AIConnectionTest } from "@/components/settings/ai-status";
 import { OwnKeyPanel } from "@/components/settings/own-key-panel";
 import { SettingsForm } from "@/components/settings/settings-form";
+import { AudioSettingsPanel } from "@/components/audio/audio-settings-panel";
 import { Badge, Panel, SectionHeader } from "@/components/ui/panel";
 import { requireSession } from "@/lib/auth/session";
 import { isDemoMode, runtimeModeSummary } from "@/lib/config/env";
@@ -45,6 +46,11 @@ export default async function SettingsPage() {
       <div className="grid gap-8 lg:grid-cols-[1fr_320px]">
         <div className="space-y-8">
           <SettingsForm displayName={profile.displayName} settings={profile.settings} storytellers={storytellers} hasOwnKey={!!ownKey} />
+          <Panel className="scroll-mt-24 p-6" id="audio">
+            <SectionHeader kicker="Audio" title="Sound and music" />
+            <p className="-mt-2 mb-5 text-sm text-ink-muted">Changes apply immediately and are saved to your account, so they follow you to every story and device.</p>
+            <AudioSettingsPanel />
+          </Panel>
           <OwnKeyPanel enabled={storytellers.byok.available} hint={ownKey?.hint ?? null} />
         </div>
 

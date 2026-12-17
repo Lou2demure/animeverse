@@ -4,6 +4,8 @@ import { HardDrive, UserRoundPlus } from "lucide-react";
 import { CharacterArt } from "@/components/assets/character-art";
 import { formatBytes } from "@/lib/utils/format";
 import { LibraryManager } from "@/components/assets/library-manager";
+import { AudioLibrary } from "@/components/audio/audio-library";
+import { MAX_AUDIO_FILES, MAX_AUDIO_TOTAL_BYTES } from "@/lib/audio/schemas";
 import { PackManager } from "@/components/assets/pack-manager";
 import { PageHeader } from "@/components/layout/page-header";
 import { AssetImage } from "@/components/ui/asset-image";
@@ -22,6 +24,7 @@ const TABS = [
   { id: "characters", label: "Character art" },
   { id: "backgrounds", label: "Backgrounds" },
   { id: "illustrations", label: "Illustrations" },
+  { id: "audio", label: "Audio" },
   { id: "packs", label: "Packs" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
@@ -31,7 +34,7 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
   const sp = await searchParams;
   const tab: TabId = TABS.find((t) => t.id === sp.tab)?.id ?? "characters";
 
-  const [characters, imagesByCharacter, backgrounds, illustrations, usage, packs, scenarios] = await Promise.all([
+  const [characters, imagesByCharacter, backgrounds, illustrations, usage, packs, scenarios, audio] = await Promise.all([
     repo.listCharacters({ limit: 500 }),
     repo.listAllCharacterImages(),
     repo.listLibraryAssets("background"),
@@ -39,15 +42,24 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
     repo.listAssetUsage(),
     repo.listAssetPacks(),
     repo.listScenarios({ limit: 500 }),
+    // The audio library needs migration 0023; until it's applied the tab says so instead of breaking the page.
+    repo.listAudioAssets().then(
+      (a) => ({ ok: true as const, assets: a }),
+      (err) => {
+        console.error("[assets] audio library unavailable", err);
+        return { ok: false as const, assets: [] };
+      },
+    ),
   ]);
 
   const allImages = Object.values(imagesByCharacter).flat();
-  const files = allImages.length + backgrounds.length + illustrations.length;
-  const bytes = [...allImages, ...backgrounds, ...illustrations].reduce((n, a) => n + (a.byteSize ?? 0), 0);
+  const files = allImages.length + backgrounds.length + illustrations.length + audio.assets.length;
+  const bytes = [...allImages, ...backgrounds, ...illustrations].reduce((n, a) => n + (a.byteSize ?? 0), 0) + audio.assets.reduce((n, a) => n + a.byteSize, 0);
   const counts: Record<TabId, number> = {
     characters: allImages.length,
     backgrounds: backgrounds.length,
     illustrations: illustrations.length,
+    audio: audio.assets.length,
     packs: packs.length,
   };
   const selectedId = typeof sp.character === "string" && characters.some((c) => c.id === sp.character) ? sp.character : characters[0]?.id;
@@ -59,7 +71,7 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
       <PageHeader
         kicker="Visual assets"
         title="Assets"
-        description="All the artwork your stories use: character expressions, poses and outfits, backgrounds and cinematic illustrations. You upload it; the story picks the right image for each moment."
+        description="All the artwork and sound your stories use: character expressions, poses and outfits, backgrounds, cinematic illustrations, music and sound effects. You upload it; the story picks the right image for each moment."
         actions={
           <Badge className="h-9 px-3" aria-label="Storage used">
             <HardDrive className="h-3.5 w-3.5" /> {files} files · {formatBytes(bytes)}
@@ -138,6 +150,15 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
 
       {tab === "backgrounds" && <LibraryManager kind="background" assets={backgrounds} usage={usage} characters={charOptions} />}
       {tab === "illustrations" && <LibraryManager kind="illustration" assets={illustrations} usage={usage} characters={charOptions} />}
+      {tab === "audio" &&
+        (audio.ok ? (
+          <AudioLibrary
+            assets={audio.assets}
+            usage={{ files: audio.assets.length, bytes: audio.assets.reduce((n, a) => n + a.byteSize, 0), maxFiles: MAX_AUDIO_FILES, maxBytes: MAX_AUDIO_TOTAL_BYTES }}
+          />
+        ) : (
+          <EmptyState icon={<HardDrive className="h-8 w-8" />} title="Audio isn't available yet" body="The audio library needs a database update (migration 0023). Your images and stories are not affected." />
+        ))}
       {tab === "packs" && (
         <PackManager
           packs={packs}

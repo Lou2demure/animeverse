@@ -52,7 +52,7 @@ export function SavesModal({ open, onClose, view }: { open: boolean; onClose: ()
               disabled={!canSave || pending}
             />
           </Field>
-          <Button type="submit" icon={<Bookmark className="h-4 w-4" />} disabled={!canSave || pending}>
+          <Button type="submit" icon={<Bookmark className="h-4 w-4" />} disabled={!canSave || pending} data-sfx="save">
             Save this point
           </Button>
         </form>
@@ -86,6 +86,7 @@ export function SavesModal({ open, onClose, view }: { open: boolean; onClose: ()
                   variant="secondary"
                   disabled={pending || (s.turn === turn && status === "active")}
                   onClick={() => run(() => loadStorySaveAction(view.session.id, s.id))}
+                  data-sfx="load"
                   aria-label={`Load ${s.name}`}
                   title={s.turn === turn && status === "active" ? "You're at this point now" : undefined}
                 >

@@ -17,6 +17,9 @@ import type { VisualCatalog } from "@/lib/visuals/catalog";
 import { PLAYER_NAME_COLOR, type DialogueTheme } from "@/lib/visuals/display";
 import { resolveStage, type VisualInstruction } from "@/lib/visuals/resolve";
 import { SavesModal } from "./saves-panel";
+import { AudioMenuButton } from "@/components/audio/audio-menu-button";
+import { SceneAudio } from "@/components/audio/scene-audio";
+import { resolveSceneAudio, type ResolvedSceneAudio } from "@/lib/audio/schemas";
 import { BacklogModal, RecapModal, StoryNotesModal } from "./story-panels";
 
 const MAX_FREE_TEXT = 500;
@@ -36,7 +39,18 @@ type Input =
 /** Show the recap when the story was last played longer ago than this. */
 const RECAP_AFTER_MS = 30 * 60 * 1000;
 
-export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalog: VisualCatalog; settings: UserSettings }) {
+export function PlayScreen({
+  view,
+  catalog,
+  settings,
+  carriedMusic = null,
+}: {
+  view: PlayView;
+  catalog: VisualCatalog;
+  settings: UserSettings;
+  /** Music still playing from an earlier scene, for a scene set to "keep playing" (e.g. after a reload). */
+  carriedMusic?: ResolvedSceneAudio["music"] | null;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<{ message: string; retry: Input | null; conflict: boolean } | null>(null);
@@ -113,6 +127,12 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
         : base;
     return resolveStage(ins, catalog, { currentLocationId: view.session.locationId });
   }, [view.session.stage, view.session.locationId, beat, catalog]);
+
+  // Scene audio follows the location on screen, never the dialogue line.
+  const sceneAudio = useMemo(() => {
+    const here = resolveSceneAudio(catalog.audio, stage.locationId);
+    return here.music.mode === "keep" && carriedMusic ? { ...here, music: carriedMusic } : here;
+  }, [catalog.audio, stage.locationId, carriedMusic]);
 
   const reveal = useCallback(() => setPos({ turn, index, revealed: index }), [turn, index]);
   const advance = useCallback(() => {
@@ -255,6 +275,7 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
           >
             <span className="hidden sm:inline">To script</span>
           </ConfirmButton>
+          <AudioMenuButton />
           <Button variant="secondary" size="sm" icon={<Bookmark className="h-4 w-4" />} onClick={() => setPanel("saves")} aria-label="Saves">
             <span className="hidden sm:inline">Saves</span>
           </Button>
@@ -287,6 +308,8 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
         onAdvance={advance}
         onReveal={reveal}
       />
+
+      <SceneAudio audio={sceneAudio} sceneKey={stage.locationId} />
 
       <div ref={actionsRef} className="mx-auto grid w-full gap-3 sm:w-[min(100%,calc((100dvh-9rem)*16/9))]" data-testid="below-scene">
       {error && (
@@ -486,13 +509,13 @@ function ActionPanel({
             className="vn-panel block w-full resize-none rounded-2xl px-4 py-2.5 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
           />
         </label>
-        <Button type="submit" disabled={!text} icon={<Send className="h-4 w-4" />} aria-label="Send" className="mb-1">
+        <Button type="submit" disabled={!text} icon={<Send className="h-4 w-4" />} aria-label="Send" className="mb-1" data-sfx="choice">
           Send
         </Button>
       </form>
       <div className="flex justify-between text-xs text-ink-faint">
         <span>{draft.length}/{MAX_FREE_TEXT}</span>
-        <button type="button" onClick={onContinue} className="underline-offset-2 hover:text-ink hover:underline">
+        <button type="button" onClick={onContinue} data-sfx="choice" className="underline-offset-2 hover:text-ink hover:underline">
           Stay quiet and let the scene continue
         </button>
       </div>
