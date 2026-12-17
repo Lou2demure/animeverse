@@ -9,7 +9,7 @@ import { validateTurn } from "./delta";
 import { CONSOLIDATE_SYSTEM, consolidationPrompt, consolidationSchema, fallbackSummary, pickConsolidation, toConsolidation, validConsolidation } from "./consolidate";
 import { mentionedIn } from "./memory";
 import { retrieveMemories } from "./retrieval";
-import { NARRATE_SYSTEM, buildTurnContext, turnOutputSchema } from "./narrate";
+import { NARRATE_SYSTEM, buildTurnContextParts, turnOutputSchema } from "./narrate";
 import { initialRelationship, StoryConflictError, type StorySnapshot, type StoryState, type TurnDelta } from "./types";
 
 /**
@@ -177,6 +177,7 @@ export async function playTurn(ctx: Ctx, storyId: string, input: TurnInput): Pro
   const presentIds = [...new Set([...state.characters.filter((c) => c.isPresent).map((c) => c.characterId), ...mentioned])];
   const memories = await retrieveMemories(state.memories, { turn: state.session.turn + 1, presentIds, input: playerInput?.text ?? "" });
 
+  const context = buildTurnContextParts({ state, catalog, memories, action, wantSummary: (state.session.turn + 1) % SUMMARY_EVERY === 0 });
   const result = await (await getAIForPlayer(ctx.repo)).run(
     {
       task: "narrate_turn",
@@ -184,7 +185,12 @@ export async function playTurn(ctx: Ctx, storyId: string, input: TurnInput): Pro
       messages: [
         {
           role: "user",
-          content: buildTurnContext({ state, catalog, memories, action, wantSummary: (state.session.turn + 1) % SUMMARY_EVERY === 0 }),
+          // The story's world and cast are a cached prefix: later turns read
+          // them from the prompt cache instead of paying for them again.
+          content: [
+            { type: "text", text: context.stable, cache: true },
+            { type: "text", text: context.volatile },
+          ],
         },
       ],
       schema: turnOutputSchema,

@@ -13,10 +13,11 @@ export const userSettingsSchema = z.object({
   showRelationshipHud: z.boolean().default(false),
   dialogueFontScale: z.number().min(0.8).max(1.5).default(1),
   /**
-   * Who tells the story: "default" (the server's choice), "claude" (paid, via
-   * the Claude API) or "local" (a free model on the player's own computer).
+   * Who tells the story: "default" (the server's choice), "claude" (hosted
+   * Claude, paid from the player's AI credits), "byok" (Claude on the
+   * player's own API key) or "local" (a free model on the player's computer).
    */
-  storyteller: z.enum(["default", "claude", "local"]).default("default"),
+  storyteller: z.enum(["default", "claude", "byok", "local"]).default("default"),
 });
 export type UserSettings = z.infer<typeof userSettingsSchema>;
 export const defaultSettings: UserSettings = userSettingsSchema.parse({});

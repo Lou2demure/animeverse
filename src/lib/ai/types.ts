@@ -25,7 +25,12 @@ export type AITask = (typeof AI_TASKS)[number];
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export type ImagePart = { type: "image"; mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif"; base64: string };
-export type TextPart = { type: "text"; text: string };
+/**
+ * `cache: true` marks the end of a stable prefix (e.g. a story's world and
+ * cast, which only change between stories). Providers with prompt caching
+ * cache everything up to and including it; others ignore it.
+ */
+export type TextPart = { type: "text"; text: string; cache?: boolean };
 export type LLMMessage = { role: "user" | "assistant"; content: string | Array<TextPart | ImagePart> };
 
 export type TaskModelConfig = {
@@ -58,6 +63,8 @@ export type Usage = {
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
+  /** Tokens written to the prompt cache (billed at a premium, read cheaply later). */
+  cacheWriteTokens?: number;
 };
 
 export type ProviderResult = {
@@ -85,6 +92,8 @@ export class AIError extends Error {
     message: string,
     readonly code: "invalid_output" | "refused" | "rate_limited" | "provider_error" | "not_configured",
     readonly retryable = false,
+    /** Tokens the failed call still used (and was billed for), when known. */
+    readonly usage?: Usage,
   ) {
     super(message);
     this.name = "AIError";

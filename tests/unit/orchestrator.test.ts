@@ -46,7 +46,7 @@ describe("AIOrchestrator", () => {
     expect(res.data).toEqual({ reply: "hello", mood: "calm" });
     expect(logs).toHaveLength(1);
     expect(logs[0]).toMatchObject({ status: "ok", attempts: 1, ownerId: "u1", task: "ping" });
-    expect(logs[0].usage).toEqual({ inputTokens: 10, outputTokens: 5, cacheReadTokens: 0 });
+    expect(logs[0].usage).toEqual({ inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 });
   });
 
   it("retries once with corrective feedback when output fails validation", async () => {

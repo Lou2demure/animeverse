@@ -17,7 +17,7 @@ const formSchema = z.object({
   dialogueFontScale: z.coerce.number(),
   reduceMotion: z.literal("on").optional(),
   showRelationshipHud: z.literal("on").optional(),
-  storyteller: z.enum(["default", "claude", "local"]).optional(),
+  storyteller: z.enum(["default", "claude", "byok", "local"]).optional(),
 });
 
 export async function saveSettingsAction(_prev: SettingsState, form: FormData): Promise<SettingsState> {

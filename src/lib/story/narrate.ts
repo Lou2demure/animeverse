@@ -145,13 +145,27 @@ Rules:
 const DIM_WORDS = (v: number) => (v >= 60 ? "very high" : v >= 30 ? "high" : v >= 10 ? "some" : v > -10 ? "neutral" : v > -30 ? "low" : "very low");
 
 /** Builds the per-turn context message. Stable parts come first for caching. */
-export function buildTurnContext(opts: {
+type TurnContextOpts = {
   state: StoryState;
   catalog: VisualCatalog;
   memories: StoryMemory[];
   action: string;
   wantSummary: boolean;
-}): string {
+};
+
+export function buildTurnContext(opts: TurnContextOpts): string {
+  const { stable, volatile } = buildTurnContextParts(opts);
+  return `${stable}\n${volatile}`;
+}
+
+/**
+ * The turn's context in two parts, for prompt caching:
+ * - stable: the story's world, protagonist, cast and art catalog. It only
+ *   changes when the player edits art mid-story, so every turn of the story
+ *   re-reads it from the cache.
+ * - volatile: this turn's state, memories, dialogue and action.
+ */
+export function buildTurnContextParts(opts: TurnContextOpts): { stable: string; volatile: string } {
   const { state, catalog, memories } = opts;
   const s = state.snapshot;
   const refOf = new Map(catalog.characters.map((c) => [c.id, c.ref]));
@@ -186,7 +200,8 @@ export function buildTurnContext(opts: {
   out.push("\n" + describeCatalogForPrompt(catalog));
 
   // ---- volatile state below ----
-  out.push(`\nTURN: ${state.session.turn + 1}`);
+  const stableEnd = out.length;
+  out.push(`TURN: ${state.session.turn + 1}`);
   const chapter = currentChapter(state);
   out.push(`CHAPTER: ${chapter.index} (started turn ${chapter.startedTurn}; this is turn ${state.session.turn + 2 - chapter.startedTurn} of the chapter)`);
   const earlier = state.chapters.filter((c) => c.status === "completed");
@@ -265,7 +280,7 @@ export function buildTurnContext(opts: {
 
   out.push(`\nPLAYER ACTION: ${opts.action}`);
   if (opts.wantSummary) out.push("Also write an updated STORY SO FAR summary (under 200 words) in state.summary.");
-  return out.join("\n");
+  return { stable: out.slice(0, stableEnd).join("\n"), volatile: out.slice(stableEnd).join("\n") };
 }
 
 // ---------------------------------------------------------------------------
@@ -277,7 +292,10 @@ const NEGATIVE = /\b(ignore|insult|refuse|distance|cold|lie|no\b|leave|mock|teas
 
 registerMockResponder("narrate_turn", (req) => {
   const last = req.messages.at(-1);
-  const ctx = typeof last?.content === "string" ? last.content : "";
+  const ctx =
+    typeof last?.content === "string"
+      ? last.content
+      : (last?.content ?? []).map((p) => (p.type === "text" ? p.text : "")).join("\n");
   const section = (name: string) => {
     const i = ctx.indexOf(`\n${name}`);
     if (i < 0) return [];
