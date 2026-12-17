@@ -31,15 +31,16 @@ This is the checklist for the first real deployment (Supabase + Anthropic + Verc
    | `…0018_branch_keeps_new_chapter` | Branching right after a chapter ended keeps the new chapter |
    | `…0019_character_display` | Visual novel display settings |
    | `…0020_free_local_ai` | Free local-model calls don't count toward the daily AI limit |
+   | `…0021_ai_cost_controls` | Hosted AI budgets, credits, limits, alerts, own API keys, batch jobs (see [AI_COSTS.md](AI_COSTS.md)) |
 3. **Auth** → URL configuration: set **Site URL** to the app's URL and add `<app-url>/auth/callback` to **Redirect URLs** (add the Vercel preview pattern too if you use previews, e.g. `https://*-<team>.vercel.app/auth/callback`).
 4. **Auth** → Providers: email is on by default. Decide whether to require email confirmation; the app handles both.
 5. Storage needs no manual setup: the migrations create the private buckets `character-images` and `scene-assets` (10 MB per file, PNG/JPEG/WebP/GIF).
 
 ## 2. Anthropic
 
-1. Create an API key in the Claude Console.
-2. Defaults: every task uses `AI_MODEL` (`claude-opus-5-5`). Override one task with `AI_MODEL_<TASK>`, e.g. `AI_MODEL_NARRATE_TURN`.
-3. `AI_RATE_LIMIT_PER_MINUTE` (default 30) limits AI calls per user per minute. Each story turn is one call (plus an occasional memory-upkeep call). `AI_DAILY_LIMIT_PER_USER` (default 400) caps calls per user per 24 hours, counted from `ai_requests` so it holds across instances. Users see their usage in Settings.
+1. In the Claude Console, create a workspace for production (and one for development), set a **workspace spend limit** on each, and create a key in each. Set them as `ANTHROPIC_API_KEY_PRODUCTION` / `ANTHROPIC_API_KEY_DEVELOPMENT` (or one `ANTHROPIC_API_KEY`). The spend limit is the last line of defence if everything else fails.
+2. Defaults: story turns use `AI_MODEL` (`claude-opus-5-5`), background bookkeeping uses `AI_BACKGROUND_MODEL` (`claude-haiku-5-5`). Override one task with `AI_MODEL_<TASK>`, or from the dashboard.
+3. Budgets, per-player limits, credits, rate and concurrency limits live in the database and are edited at **/admin/ai**. See [AI_COSTS.md](AI_COSTS.md), including how to make yourself an admin.
 4. Latency: `narrate_turn` runs at high effort with up to 16k output tokens (`src/lib/ai/model-config.ts`). If turns feel slow, try `medium` effort there first.
 
 ## 3. Vercel
@@ -51,7 +52,10 @@ This is the checklist for the first real deployment (Supabase + Anthropic + Verc
    |---|---|
    | `NEXT_PUBLIC_SUPABASE_URL` | Supabase Project URL |
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key |
-   | `ANTHROPIC_API_KEY` | Claude API key |
+   | `ANTHROPIC_API_KEY_PRODUCTION` | Claude API key for the live site (Production only) |
+   | `ANTHROPIC_API_KEY_PREVIEW` | Optional separate key for preview deployments |
+   | `AI_KEY_ENCRYPTION_SECRET` | `openssl rand -base64 48`; turns on players' own API keys |
+   | `AI_ALERT_WEBHOOK_URL` | Optional Slack/Discord webhook for spending alerts |
    | `AI_MODEL` | `claude-opus-5-5` (or leave unset) |
    | `DEMO_SESSION_SECRET` | A long random string (`openssl rand -hex 32`) |
    | `DEMO_MODE` | Leave **unset** (setting it to `true` forces demo mode) |

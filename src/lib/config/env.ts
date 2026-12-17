@@ -19,9 +19,32 @@ const schema = z.object({
    * when LOCAL_AI_MODEL is set, else mock.
    */
   AI_PROVIDER: z.enum(["anthropic", "local", "mock"]).optional(),
+  /**
+   * The platform's Anthropic key (server-only; never sent to the browser).
+   * Use a dedicated key from its own Console workspace per environment, and
+   * set a workspace spend limit there as a final backstop. Per-environment
+   * keys win when set: ANTHROPIC_API_KEY_PRODUCTION on the live site,
+   * ANTHROPIC_API_KEY_PREVIEW on preview deployments and
+   * ANTHROPIC_API_KEY_DEVELOPMENT locally (see appEnvironment()).
+   */
   ANTHROPIC_API_KEY: z.string().min(1).optional(),
+  ANTHROPIC_API_KEY_PRODUCTION: z.string().min(1).optional(),
+  ANTHROPIC_API_KEY_PREVIEW: z.string().min(1).optional(),
+  ANTHROPIC_API_KEY_DEVELOPMENT: z.string().min(1).optional(),
+  /** "production" | "preview" | "development". Defaults to VERCEL_ENV, else NODE_ENV. */
+  APP_ENV: z.enum(["production", "preview", "development"]).optional(),
   /** Default model for every AI task; per-task overrides via AI_MODEL_<TASK>. */
   AI_MODEL: z.string().min(1).default("claude-opus-5-5"),
+  /** Cheaper model for background bookkeeping (memory upkeep, summaries). */
+  AI_BACKGROUND_MODEL: z.string().min(1).default("claude-haiku-5-5"),
+  /** Slack or Discord incoming-webhook URL for spending alerts. */
+  AI_ALERT_WEBHOOK_URL: z.url().optional(),
+  /**
+   * Encrypts players' own API keys before they're stored (AES-256-GCM).
+   * At least 32 characters; generate with `openssl rand -base64 48`.
+   * Without it, "use my own API key" is turned off.
+   */
+  AI_KEY_ENCRYPTION_SECRET: z.string().min(32).optional(),
   AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(30),
   /** Most AI calls one user may make in 24 hours (cost guard). */
   AI_DAILY_LIMIT_PER_USER: z.coerce.number().int().positive().default(400),
@@ -85,17 +108,45 @@ export function isDemoMode(e: ServerEnv = env()) {
 
 export type AIProviderId = "anthropic" | "local" | "mock";
 
+export type AppEnvironment = "production" | "preview" | "development";
+
+/** Which deployment this is: decides which Anthropic key the platform uses. */
+export function appEnvironment(e: ServerEnv = env()): AppEnvironment {
+  if (e.APP_ENV) return e.APP_ENV;
+  const vercel = process.env.VERCEL_ENV;
+  if (vercel === "production" || vercel === "preview" || vercel === "development") return vercel;
+  return process.env.NODE_ENV === "production" ? "production" : "development";
+}
+
+/**
+ * The platform's Anthropic key for this environment: the per-environment key
+ * when set, else ANTHROPIC_API_KEY. Server-only.
+ */
+export function platformAnthropicKey(e: ServerEnv = env()): string | undefined {
+  const perEnv = {
+    production: e.ANTHROPIC_API_KEY_PRODUCTION,
+    preview: e.ANTHROPIC_API_KEY_PREVIEW,
+    development: e.ANTHROPIC_API_KEY_DEVELOPMENT,
+  }[appEnvironment(e)];
+  return perEnv ?? e.ANTHROPIC_API_KEY;
+}
+
 /** The server's default storyteller (players can pick another in Settings). */
 export function resolvedAIProvider(e: ServerEnv = env()): AIProviderId {
   if (e.AI_PROVIDER) return e.AI_PROVIDER;
-  if (e.ANTHROPIC_API_KEY) return "anthropic";
+  if (platformAnthropicKey(e)) return "anthropic";
   if (e.LOCAL_AI_MODEL) return "local";
   return "mock";
 }
 
 /** Storytellers this server is set up for. The demo storyteller always works. */
 export function availableAIProviders(e: ServerEnv = env()) {
-  return { anthropic: Boolean(e.ANTHROPIC_API_KEY), local: Boolean(e.LOCAL_AI_MODEL), mock: true } as const;
+  return {
+    anthropic: Boolean(platformAnthropicKey(e)),
+    local: Boolean(e.LOCAL_AI_MODEL),
+    byok: Boolean(e.AI_KEY_ENCRYPTION_SECRET),
+    mock: true,
+  } as const;
 }
 
 /** Model name shown to users for a storyteller. */
@@ -134,5 +185,6 @@ export function runtimeModeSummary() {
     aiProvider: resolvedAIProvider(e),
     aiModel: aiModelLabel(resolvedAIProvider(e), e),
     aiAvailable: availableAIProviders(e),
+    appEnvironment: appEnvironment(e),
   } as const;
 }

@@ -49,8 +49,9 @@ export function toActionError(err: unknown, context: string): { ok: false; error
   if (err instanceof NotFoundError) return { ok: false, error: `${err.message}. It may have been deleted.` };
   if (err instanceof UserFacingError) return { ok: false, error: err.message };
   if (err instanceof AIError) {
-    // Our own rate-limit messages are safe to show; provider text is logged, never shown.
-    if (err.code === "rate_limited") return { ok: false, error: err.message };
+    // Our own rate-limit and setup messages are safe to show (they explain
+    // credits, budgets and missing keys); provider text is logged, never shown.
+    if (err.code === "rate_limited" || err.code === "not_configured") return { ok: false, error: err.message };
     console.error(`[${context}] AI ${err.code}:`, err.message);
     return { ok: false, error: AI_MESSAGES[err.code] };
   }

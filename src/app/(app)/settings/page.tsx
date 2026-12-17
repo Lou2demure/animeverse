@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/layout/page-header";
 import { AIConnectionTest } from "@/components/settings/ai-status";
+import { OwnKeyPanel } from "@/components/settings/own-key-panel";
 import { SettingsForm } from "@/components/settings/settings-form";
 import { Badge, Panel, SectionHeader } from "@/components/ui/panel";
 import { requireSession } from "@/lib/auth/session";
-import { env, runtimeModeSummary } from "@/lib/config/env";
-import { storytellerFor, storytellerOptions, usageStore } from "@/lib/ai";
-import { ONE_DAY_MS } from "@/lib/ai/usage";
+import { isDemoMode, runtimeModeSummary } from "@/lib/config/env";
+import { costGuard, storytellerFor, storytellerOptions, usageStore } from "@/lib/ai";
+import { listCredentials } from "@/lib/ai/credentials";
+import Link from "next/link";
 
 const TASK_LABEL: Record<string, string> = {
   narrate_turn: "Story turns",
@@ -24,19 +26,27 @@ export default async function SettingsPage() {
   const monthStart = new Date();
   monthStart.setUTCDate(1);
   monthStart.setUTCHours(0, 0, 0, 0);
-  const [usage, today] = await Promise.all([
-    usageStore().summary(user.id, monthStart).catch(() => null),
-    usageStore().countSince(user.id, ONE_DAY_MS).catch(() => null),
-  ]);
-  const dailyLimit = env().AI_DAILY_LIMIT_PER_USER;
   const storytellers = storytellerOptions();
+  const [usage, credits, keys] = await Promise.all([
+    usageStore().summary(user.id, monthStart).catch(() => null),
+    costGuard().credits(user.id).catch((err) => {
+      console.error("[settings] credits unavailable", err);
+      return null;
+    }),
+    storytellers.byok.available ? listCredentials(user.id).catch(() => []) : Promise.resolve([]),
+  ]);
+  const ownKey = keys.find((k) => k.provider === "anthropic") ?? null;
   const active = storytellerFor(profile.settings);
+  const showAdmin = credits?.isAdmin || isDemoMode();
 
   return (
     <>
       <PageHeader kicker="Account" title="Settings" description="Your profile, reading preferences and system status." />
       <div className="grid gap-8 lg:grid-cols-[1fr_320px]">
-        <SettingsForm displayName={profile.displayName} settings={profile.settings} storytellers={storytellers} />
+        <div className="space-y-8">
+          <SettingsForm displayName={profile.displayName} settings={profile.settings} storytellers={storytellers} hasOwnKey={!!ownKey} />
+          <OwnKeyPanel enabled={storytellers.byok.available} hint={ownKey?.hint ?? null} />
+        </div>
 
         <aside className="space-y-6">
           <Panel className="p-6">
@@ -62,6 +72,8 @@ export default async function SettingsPage() {
               <Row label="Story AI">
                 {active === "mock" ? (
                   <Badge tone="gold">Demo storyteller</Badge>
+                ) : active === "byok" ? (
+                  <Badge tone={ownKey ? "success" : "danger"}>{ownKey ? `Your key · ${storytellers.byok.model}` : "Your key (none saved)"}</Badge>
                 ) : active === "local" ? (
                   <Badge tone={storytellers.local.available ? "success" : "danger"}>
                     {storytellers.local.available ? `Local · ${storytellers.local.model} · free` : "Local (not set up)"}
@@ -79,16 +91,48 @@ export default async function SettingsPage() {
             <AIConnectionTest />
           </Panel>
 
+          <Panel className="p-6" data-testid="ai-credits">
+            <SectionHeader kicker="Hosted AI" title="Your AI credits" />
+            {credits === null ? (
+              <p className="text-sm text-ink-faint">Credits couldn&rsquo;t be loaded right now.</p>
+            ) : (
+              <>
+                <p className="text-3xl text-ink" data-testid="credit-balance">
+                  {Math.max(0, credits.free + credits.paid - credits.held).toLocaleString()}
+                  <span className="ml-2 text-sm text-ink-muted">credits</span>
+                </p>
+                <p className="mt-1 text-xs text-ink-faint">
+                  {credits.free.toLocaleString()} free this month (of {credits.freeMonthly.toLocaleString()}) ·{" "}
+                  {credits.paid.toLocaleString()} bought or granted
+                </p>
+                <p className="mt-3 text-sm text-ink-muted">
+                  Hosted Claude turns are charged by what they actually use: about {credits.creditsPerUsd.toLocaleString()} credits per US dollar
+                  of model cost. Your own API key and local models don&rsquo;t use credits.
+                </p>
+                <dl className="mt-3 space-y-1 text-xs text-ink-muted">
+                  <Row label="Today">
+                    ${credits.daySpentUsd.toFixed(3)} of ${credits.dayLimitUsd.toFixed(2)}
+                  </Row>
+                  <Row label="This month">
+                    ${credits.monthSpentUsd.toFixed(3)} of ${credits.monthLimitUsd.toFixed(2)}
+                  </Row>
+                </dl>
+                {credits.paused && <p className="mt-3 text-sm text-danger">Hosted AI is paused right now.</p>}
+                {showAdmin && (
+                  <Link href="/admin/ai" className="mt-4 inline-block text-sm text-accent underline">
+                    AI cost dashboard
+                  </Link>
+                )}
+              </>
+            )}
+          </Panel>
+
           <Panel className="p-6" data-testid="ai-usage">
             <SectionHeader kicker="Usage" title="AI this month" />
             {usage === null ? (
               <p className="text-sm text-ink-faint">Usage couldn&rsquo;t be loaded right now.</p>
             ) : (
               <>
-                <p className="mb-3 text-sm text-ink-muted">
-                  Last 24 hours: <span className="text-ink">{today ?? "?"}</span> of {dailyLimit} paid AI calls
-                </p>
-                <p className="mb-3 text-xs text-ink-faint">Calls to a local model are free and don&rsquo;t count toward the limit.</p>
                 {usage.length ? (
                   <table className="w-full text-sm">
                     <thead>

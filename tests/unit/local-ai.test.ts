@@ -139,7 +139,7 @@ describe("storyteller choice", () => {
     process.env.LOCAL_AI_MODEL = "qwen3:8b";
     resetEnvCache();
     expect(resolvedAIProvider()).toBe("local");
-    expect(availableAIProviders()).toEqual({ anthropic: false, local: true, mock: true });
+    expect(availableAIProviders()).toEqual({ anthropic: false, local: true, byok: false, mock: true });
   });
 
   it("follows the player's setting, else the server default", () => {
