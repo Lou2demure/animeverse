@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Loader2, MapPin, RefreshCw, Search, Trash2, Upload } from "lucide-react";
+import { ImageImporter } from "@/components/assets/image-importer";
 import { AssetImage } from "@/components/ui/asset-image";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm-button";
@@ -27,7 +28,6 @@ import { assetUrl, thumbUrl } from "@/lib/visuals/urls";
 import { formatBytes } from "@/lib/utils/format";
 
 type Asset = Background | Illustration;
-type UploadItem = { name: string; status: "uploading" | "done" | "error"; error?: string };
 
 const COPY = {
   background: {
@@ -57,8 +57,6 @@ export function LibraryManager({
 }) {
   const router = useRouter();
   const copy = COPY[kind];
-  const [uploads, setUploads] = useState<UploadItem[]>([]);
-  const [dragging, setDragging] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
@@ -73,16 +71,6 @@ export function LibraryManager({
     });
   }, [assets, query, category]);
 
-  async function upload(files: File[]) {
-    if (!files.length) return;
-    setUploads(files.map((f) => ({ name: f.name, status: "uploading" })));
-    for (const [i, file] of files.entries()) {
-      const res = await uploadAsset({ file, target: kind, meta: kind === "background" && category ? { category } : {} });
-      setUploads((u) => u.map((x, j) => (j === i ? { ...x, status: res.ok ? "done" : "error", error: res.ok ? undefined : res.error } : x)));
-    }
-    router.refresh();
-  }
-
   const usedIn = (id: string) =>
     kind === "background"
       ? usage.locations.filter((l) => l.backgroundId === id).map((l) => ({ scenarioId: l.scenarioId, label: `${l.scenarioTitle} · ${l.locationName}` }))
@@ -94,44 +82,15 @@ export function LibraryManager({
     <div className="space-y-6" data-testid={`${kind}-library`}>
       <p className="max-w-3xl text-sm text-ink-muted">{copy.intro}</p>
 
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          upload(Array.from(e.dataTransfer.files));
-        }}
-        className={cn(
-          "flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-6 text-center transition",
-          dragging ? "border-accent bg-accent-soft" : "border-line-strong",
-        )}
-      >
-        <Upload className="mb-2 h-6 w-6 text-accent" />
-        <p className="text-sm text-ink">Drop {copy.plural.toLowerCase()} here or</p>
-        <Button variant="secondary" size="sm" className="mt-2" onClick={async () => upload(await pickFiles(true))}>
-          Upload {copy.plural.toLowerCase()}
-        </Button>
-        <p className="mt-2 text-xs text-ink-faint">PNG, JPEG, WebP or GIF · up to 10 MB each · large images are resized automatically</p>
-      </div>
-
-      {uploads.length > 0 && (
-        <ul className="space-y-1 text-sm" aria-live="polite">
-          {uploads.map((u, i) => (
-            <li key={i} className="flex items-center gap-2">
-              {u.status === "uploading" && <Loader2 className="h-4 w-4 animate-spin text-ink-muted" />}
-              <span className={cn(u.status === "error" ? "text-danger" : u.status === "done" ? "text-success" : "text-ink-muted")}>
-                {u.name}
-                {u.status === "done" && " uploaded"}
-                {u.status === "error" && `: ${u.error}`}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ImageImporter
+        testId={`${kind}-importer`}
+        dropLabel={`Drop ${copy.plural.toLowerCase()} here or`}
+        buttonLabel={`Upload ${copy.plural.toLowerCase()}`}
+        hint="PNG, JPEG, WebP or GIF · up to 10 MB each · large images are resized automatically"
+        destination={`your ${copy.plural.toLowerCase()}`}
+        uploadOne={(file) => uploadAsset({ file, target: kind, meta: kind === "background" && category ? { category } : {} })}
+        onFinished={() => router.refresh()}
+      />
 
       {assets.length > 0 && (
         <div className="flex flex-wrap gap-2">

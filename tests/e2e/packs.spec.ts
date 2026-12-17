@@ -28,9 +28,11 @@ test.describe("Asset packs (demo mode)", () => {
 
     await page.goto("/assets?tab=backgrounds");
     await chooseFile(page, page.getByRole("button", { name: "Upload backgrounds" }), "rooftop.png");
+    await page.getByRole("button", { name: "Import image" }).click();
     await expect(page.getByTestId("background-card")).toHaveCount(1);
     await page.goto("/assets?tab=illustrations");
     await chooseFile(page, page.getByRole("button", { name: "Upload illustrations" }), "confession.jpg");
+    await page.getByRole("button", { name: "Import image" }).click();
     await expect(page.getByTestId("illustration-card")).toHaveCount(1);
 
     await page.goto("/scenarios/new");

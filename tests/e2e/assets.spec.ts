@@ -52,6 +52,7 @@ test.describe("User-uploaded visual assets (demo mode)", () => {
     await page.goto("/assets?tab=backgrounds");
     await expect(page.getByRole("heading", { level: 1, name: "Assets" })).toBeVisible();
     await chooseFile(page, page.getByRole("button", { name: "Upload backgrounds" }), "rooftop.png");
+    await page.getByRole("button", { name: "Import image" }).click();
     await expect(page.getByTestId("background-card")).toHaveCount(1);
     await page.getByTestId("background-card").click();
     let dialog = page.getByRole("dialog");
@@ -65,6 +66,7 @@ test.describe("User-uploaded visual assets (demo mode)", () => {
     // ---- illustrations ----
     await page.getByRole("tab", { name: /Illustrations/ }).click();
     await chooseFile(page, page.getByRole("button", { name: "Upload illustrations" }), "confession.jpg");
+    await page.getByRole("button", { name: "Import image" }).click();
     await expect(page.getByTestId("illustration-card")).toHaveCount(1);
     await page.getByTestId("illustration-card").click();
     dialog = page.getByRole("dialog");
@@ -153,6 +155,7 @@ test.describe("User-uploaded visual assets (demo mode)", () => {
     await chooseFile(page, page.getByRole("button", { name: "Upload backgrounds" }), "not-an-image.png");
     await expect(page.getByText(/Only PNG, JPEG, WebP and GIF images are supported/)).toBeVisible();
     await chooseFile(page, page.getByRole("button", { name: "Upload backgrounds" }), "rooftop.png");
+    await page.getByRole("button", { name: "Import image" }).click();
     const src = await page.getByTestId("background-card").getByRole("img").getAttribute("src");
     expect(src).toMatch(/^\/api\/files\/scene-assets\/.+\.thumb\.webp$/);
     const own = await page.request.get(src!);
