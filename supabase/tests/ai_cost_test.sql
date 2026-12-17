@@ -69,6 +69,26 @@ begin
   assert not (r->>'ok')::boolean and r->>'code' = 'rate_limited', 'rate limit ' || r::text;
 end $$;
 
+-- A batch job holds its reservation for a day and doesn't block play.
+reset role;
+update ai_settings set rate_limit_per_minute = 100;
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+do $$
+declare b jsonb; r1 jsonb; r2 jsonb;
+begin
+  b := public.ai_reserve('platform', 'anthropic', 'claude-haiku-5-5', 'consolidate_memories', null, 0.001, true);
+  assert (b->>'ok')::boolean, 'batch reserve ' || b::text;
+  r1 := public.ai_reserve('byok', 'anthropic', 'claude-opus-5-5', 'narrate_turn', null, 0);
+  r2 := public.ai_reserve('byok', 'anthropic', 'claude-opus-5-5', 'narrate_turn', null, 0);
+  assert (r1->>'ok')::boolean and (r2->>'ok')::boolean, 'batch does not use a concurrency slot';
+  perform public.ai_settle((r1->>'reservation_id')::uuid, 'ok', null, 1, 1, 1, 0, 0, 1, null, false);
+  perform public.ai_settle((r2->>'reservation_id')::uuid, 'ok', null, 1, 1, 1, 0, 0, 1, null, false);
+  -- 1000 in + 1000 out on Haiku at half price: (0.1 + 0.5) / 1000 / 2 = 0.0003
+  b := public.ai_settle((b->>'reservation_id')::uuid, 'ok', 'claude-haiku-5-5', 1, 1000, 1000, 0, 0, 1, null, true);
+  assert (b->>'cost_usd')::numeric = 0.0003, 'batch half price ' || b::text;
+end $$;
+
 -- Players can't read reservations, counters or alerts, or write request rows or credits.
 do $$ begin
   assert (select count(*) from ai_reservations) = 0, 'reservations hidden';
@@ -98,13 +118,14 @@ do $$
 declare o jsonb; r jsonb;
 begin
   o := public.ai_admin_overview(30);
-  assert (o->'month'->>'spent_usd')::numeric = 0.0484, 'month spend ' || (o->'month')::text;
+  assert (o->'month'->>'spent_usd')::numeric = 0.0487, 'month spend ' || (o->'month')::text;
   assert (o->'totals'->>'cache_savings_usd')::numeric = 0.038, 'savings total';
   assert jsonb_array_length(o->'top_users') = 1, 'one user';
   assert (o->'by_mode') @> '[{"mode": "byok"}]', 'by mode';
+  assert jsonb_array_length(o->'by_task_model') >= 1, 'by task and model';
 
   perform public.ai_admin_update_settings('{"platform_paused": true, "pause_reason": "test"}');
-  perform public.ai_admin_adjust_credits('00000000-0000-0000-0000-0000000000a2', 500, 'grant', 'welcome');
+  perform public.ai_admin_adjust_credits('other@test', 500, 'grant', 'welcome');
   r := public.ai_admin_adjust_credits('00000000-0000-0000-0000-0000000000a2', -9999, 'adjust', 'clawback');
   assert (r->>'applied')::int = -500 and (r->>'paid_balance')::int = 0, 'clawback stops at zero ' || r::text;
   perform public.ai_admin_adjust_credits('00000000-0000-0000-0000-0000000000a2', 3000, 'purchase', 'test');
@@ -129,7 +150,7 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
 do $$
 declare r jsonb; st jsonb;
 begin
-  -- Spent today 0.0484 of 0.1; a $0.06 worst case would overshoot.
+  -- Spent today 0.0487 of 0.1; a $0.06 worst case would overshoot.
   r := public.ai_reserve('platform', 'anthropic', 'claude-opus-5-5', 'narrate_turn', null, 0.06);
   assert r->>'code' = 'platform_budget', 'daily budget ' || r::text;
   r := public.ai_reserve('platform', 'anthropic', 'claude-opus-5-5', 'narrate_turn', null, 0.01);
@@ -137,7 +158,7 @@ begin
   -- Unknown model priced at the most expensive known rates (Fable: $40/M out).
   st := public.ai_settle((r->>'reservation_id')::uuid, 'ok', 'claude-future-9', 1, 0, 100, 0, 0, 1, null, false);
   assert (st->>'cost_usd')::numeric = 0.004, 'unknown model priced high ' || st::text;
-  -- 0.0524 / 0.1 crosses 50%.
+  -- 0.0527 / 0.1 crosses 50%.
   assert st->'alerts' @> '[{"period": "day", "threshold": 50}]', 'alert fired ' || st::text;
   r := public.ai_reserve('platform', 'anthropic', 'claude-opus-5-5', 'narrate_turn', null, 0.001);
   st := public.ai_settle((r->>'reservation_id')::uuid, 'ok', 'claude-opus-5-5', 1, 1, 1, 0, 0, 1, null, false);

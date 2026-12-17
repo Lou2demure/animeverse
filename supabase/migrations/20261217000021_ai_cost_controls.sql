@@ -166,6 +166,9 @@ create table public.ai_reservations (
   est_usd numeric(14, 6) not null default 0,
   held_credits bigint not null default 0,
   status text not null default 'active' check (status in ('active', 'settled', 'expired')),
+  -- Message Batches jobs run for minutes to hours: they live longer and
+  -- don't count toward the concurrency limit.
+  batch boolean not null default false,
   created_at timestamptz not null default now(),
   expires_at timestamptz not null default now() + interval '10 minutes',
   settled_at timestamptz
@@ -336,7 +339,7 @@ end $$;
 
 -- ---------------------------------------------------------------- reserve
 create or replace function public.ai_reserve(
-  p_mode text, p_provider text, p_model text, p_task text, p_session_id uuid, p_est_usd numeric
+  p_mode text, p_provider text, p_model text, p_task text, p_session_id uuid, p_est_usd numeric, p_batch boolean default false
 ) returns jsonb language plpgsql volatile security definer set search_path = public as $$
 declare
   uid uuid := auth.uid();
@@ -366,7 +369,7 @@ begin
   select * into acc from public.ai_credit_accounts where user_id = uid;
 
   select count(*) into recent from public.ai_reservations where user_id = uid and created_at > now() - interval '1 minute';
-  select count(*) into active from public.ai_reservations where user_id = uid and status = 'active';
+  select count(*) into active from public.ai_reservations where user_id = uid and status = 'active' and not batch;
   if recent >= s.rate_limit_per_minute then
     reject := 'rate_limited'; retry := 60;
     msg := 'Too many AI requests. Wait a minute and try again.';
@@ -413,9 +416,10 @@ begin
   end if;
 
   if p_mode <> 'platform' then need := 0; end if;
-  insert into public.ai_reservations (user_id, mode, provider, model, task, session_id, est_usd, held_credits)
+  insert into public.ai_reservations (user_id, mode, provider, model, task, session_id, est_usd, held_credits, batch, expires_at)
   values (uid, p_mode, p_provider, p_model, p_task, p_session_id, case when p_mode = 'platform' then est else 0 end,
-          case when admin then 0 else need end)
+          case when admin then 0 else need end, coalesce(p_batch, false),
+          now() + case when coalesce(p_batch, false) then interval '25 hours' else interval '10 minutes' end)
   returning id into rid;
   if p_mode = 'platform' then
     update public.ai_credit_accounts set held = held + case when admin then 0 else need end, updated_at = now() where user_id = uid;
@@ -557,6 +561,7 @@ begin
         'cost_usd', coalesce(sum(cost_usd), 0),
         'platform_cost_usd', coalesce(sum(cost_usd) filter (where access_mode = 'platform'), 0),
         'cache_savings_usd', coalesce(sum(cache_savings_usd), 0),
+        -- Batch calls cost half; what they saved equals what they cost.
         'batch_savings_usd', coalesce(sum(cost_usd) filter (where batch), 0),
         'rejected', (select count(*) from public.ai_requests where created_at >= month_start and status = 'rate_limited'))
       from public.ai_requests where created_at >= month_start and status <> 'rate_limited'),
@@ -580,6 +585,13 @@ begin
       from (select task, count(*) n, coalesce(sum(cost_usd), 0) cost, round(avg(output_tokens)) avgout,
                    coalesce(sum(cache_read_tokens), 0) cr, coalesce(sum(input_tokens), 0) it
             from public.ai_requests where created_at >= month_start and status <> 'rate_limited' group by 1) x), '[]'),
+    'by_task_model', coalesce((
+      select jsonb_agg(jsonb_build_object('task', task, 'provider', provider, 'model', model, 'requests', n, 'cost_usd', cost,
+                                          'input_tokens', it, 'output_tokens', outt, 'cache_read_tokens', cr, 'cache_creation_tokens', cw))
+      from (select task, provider, coalesce(model, '?') model, count(*) n, coalesce(sum(cost_usd), 0) cost, coalesce(sum(input_tokens), 0) it,
+                   coalesce(sum(output_tokens), 0) outt, coalesce(sum(cache_read_tokens), 0) cr, coalesce(sum(cache_creation_tokens), 0) cw
+            from public.ai_requests where created_at >= month_start and status <> 'rate_limited' and access_mode = 'platform'
+            group by 1, 2, 3) x), '[]'),
     'top_scenarios', coalesce((
       select jsonb_agg(jsonb_build_object('scenario_id', scenario_id, 'title', title, 'requests', n, 'cost_usd', cost) order by cost desc)
       from (select r.scenario_id, coalesce(max(sc.title), '(deleted scenario)') title, count(*) n, coalesce(sum(r.cost_usd), 0) cost
@@ -645,21 +657,23 @@ begin
 end $$;
 
 -- Grants (positive) or removes (negative) bought/granted credits. Removing
--- stops at zero. kind: 'grant' | 'purchase' | 'adjust'.
-create or replace function public.ai_admin_adjust_credits(p_user uuid, p_delta bigint, p_kind text, p_note text)
+-- stops at zero. p_user: the player's id or email. kind: 'grant' | 'purchase' | 'adjust'.
+create or replace function public.ai_admin_adjust_credits(p_user text, p_delta bigint, p_kind text, p_note text)
 returns jsonb language plpgsql volatile security definer set search_path = public as $$
-declare acc public.ai_credit_accounts; applied bigint;
+declare acc public.ai_credit_accounts; applied bigint; target uuid;
 begin
   perform public.ai_require_admin();
   if p_kind not in ('grant', 'purchase', 'adjust') then raise exception 'bad kind %', p_kind; end if;
-  if not exists (select 1 from auth.users where id = p_user) then raise exception 'no such user'; end if;
-  acc := public.ai_account_for_update(p_user);
+  select id into target from auth.users
+   where id::text = trim(p_user) or lower(email) = lower(trim(p_user)) limit 1;
+  if target is null then raise exception 'no such player: %', p_user using errcode = 'P0002'; end if;
+  acc := public.ai_account_for_update(target);
   applied := greatest(p_delta, -acc.paid_balance);
   update public.ai_credit_accounts set paid_balance = paid_balance + applied, updated_at = now()
-   where user_id = p_user returning * into acc;
+   where user_id = target returning * into acc;
   insert into public.ai_credit_ledger (user_id, kind, delta, free_after, paid_after, note, created_by)
-  values (p_user, p_kind, applied, acc.free_balance, acc.paid_balance, p_note, auth.uid());
-  return jsonb_build_object('applied', applied, 'paid_balance', acc.paid_balance, 'free_balance', acc.free_balance);
+  values (target, p_kind, applied, acc.free_balance, acc.paid_balance, p_note, auth.uid());
+  return jsonb_build_object('user_id', target, 'applied', applied, 'paid_balance', acc.paid_balance, 'free_balance', acc.free_balance);
 end $$;
 
 create or replace function public.ai_admin_set_user_limits(p_user uuid, p_daily numeric, p_monthly numeric)
@@ -691,22 +705,22 @@ revoke execute on function public.ai_account_for_update(uuid) from public, anon,
 revoke execute on function public.ai_expire_stale(uuid) from public, anon, authenticated;
 revoke execute on function public.ai_finish_reservation(public.ai_reservations, numeric, text) from public, anon, authenticated;
 -- API functions: signed-in players (each checks auth.uid() / admin itself).
-revoke execute on function public.ai_reserve(text, text, text, text, uuid, numeric) from public, anon;
+revoke execute on function public.ai_reserve(text, text, text, text, uuid, numeric, boolean) from public, anon;
 revoke execute on function public.ai_settle(uuid, text, text, int, bigint, bigint, bigint, bigint, int, text, boolean) from public, anon;
 revoke execute on function public.ai_my_credits() from public, anon;
 revoke execute on function public.ai_admin_overview(int) from public, anon;
 revoke execute on function public.ai_admin_update_settings(jsonb) from public, anon;
 revoke execute on function public.ai_admin_upsert_price(text, text, numeric, numeric, numeric, numeric) from public, anon;
-revoke execute on function public.ai_admin_adjust_credits(uuid, bigint, text, text) from public, anon;
+revoke execute on function public.ai_admin_adjust_credits(text, bigint, text, text) from public, anon;
 revoke execute on function public.ai_admin_set_user_limits(uuid, numeric, numeric) from public, anon;
-grant execute on function public.ai_reserve(text, text, text, text, uuid, numeric) to authenticated;
+grant execute on function public.ai_reserve(text, text, text, text, uuid, numeric, boolean) to authenticated;
 grant execute on function public.ai_settle(uuid, text, text, int, bigint, bigint, bigint, bigint, int, text, boolean) to authenticated;
 grant execute on function public.ai_my_credits() to authenticated;
 grant execute on function public.is_ai_admin() to authenticated;
 grant execute on function public.ai_admin_overview(int) to authenticated;
 grant execute on function public.ai_admin_update_settings(jsonb) to authenticated;
 grant execute on function public.ai_admin_upsert_price(text, text, numeric, numeric, numeric, numeric) to authenticated;
-grant execute on function public.ai_admin_adjust_credits(uuid, bigint, text, text) to authenticated;
+grant execute on function public.ai_admin_adjust_credits(text, bigint, text, text) to authenticated;
 grant execute on function public.ai_admin_set_user_limits(uuid, numeric, numeric) to authenticated;
 
 -- ---------------------------------------------------------------- own API keys
@@ -725,4 +739,25 @@ create table public.user_ai_credentials (
 );
 alter table public.user_ai_credentials enable row level security;
 create policy user_ai_credentials_owner on public.user_ai_credentials for all to authenticated
+  using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
+
+-- ---------------------------------------------------------------- batch jobs
+-- Background work sent to the Message Batches API (half price, results within
+-- 24 hours). The app collects results on the player's next request.
+create table public.ai_batch_jobs (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users (id) on delete cascade,
+  session_id uuid references public.story_sessions (id) on delete cascade,
+  task text not null,
+  provider_batch_id text not null,
+  reservation_id uuid not null,
+  payload jsonb not null default '{}'::jsonb,
+  status text not null default 'submitted' check (status in ('submitted', 'done', 'failed')),
+  error text,
+  created_at timestamptz not null default now(),
+  completed_at timestamptz
+);
+create index ai_batch_jobs_pending_idx on public.ai_batch_jobs (owner_id, created_at) where status = 'submitted';
+alter table public.ai_batch_jobs enable row level security;
+create policy ai_batch_jobs_owner on public.ai_batch_jobs for all to authenticated
   using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));

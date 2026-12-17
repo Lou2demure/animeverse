@@ -17,6 +17,7 @@ const SCHEMA_PROBES: { migration: string; table: string; columns?: string }[] = 
   { migration: "20261216000013_story_saves", table: "story_saves" },
   { migration: "20261216000014_memory_consolidation", table: "character_memories", columns: "superseded_turn" },
   { migration: "20261216000015_character_agendas", table: "character_states", columns: "whereabouts" },
+  { migration: "20261217000021_ai_cost_controls", table: "ai_settings", columns: "platform_paused" },
 ];
 
 /**

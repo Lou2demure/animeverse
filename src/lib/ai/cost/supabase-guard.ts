@@ -55,6 +55,7 @@ export class SupabaseCostGuard implements CostGuard {
       p_task: req.task,
       p_session_id: req.sessionId,
       p_est_usd: req.estUsd,
+      p_batch: req.batch ?? false,
     });
     if (error) throw new Error(`ai_reserve failed: ${error.message}`);
     const r = data as { ok: boolean; reservation_id?: string; held_credits?: number; code?: string; message?: string; retry_after_s?: number | null };

@@ -29,6 +29,8 @@ export type ReserveRequest = {
   task: string;
   sessionId: string | null;
   estUsd: number;
+  /** A Message Batches job: held up to a day, and doesn't take a concurrency slot. */
+  batch?: boolean;
 };
 
 export type RejectCode = "rate_limited" | "busy" | "paused" | "platform_budget" | "user_limit" | "credits" | "unavailable";
@@ -241,7 +243,7 @@ export class MemoryCostGuard implements CostGuard {
 
     if (mine.filter((r) => t - r.at < 60_000).length >= s.rateLimitPerMinute) {
       reject = no("rate_limited", "Too many AI requests. Wait a minute and try again.", 60);
-    } else if (mine.filter((r) => r.active).length >= s.maxConcurrentPerUser) {
+    } else if (mine.filter((r) => r.active && !r.batch).length >= s.maxConcurrentPerUser) {
       reject = no("busy", "Another AI request of yours is still running. Try again when it finishes.", 10);
     } else if (req.mode === "platform") {
       const pday = this.counter(PLATFORM, "day");
@@ -271,7 +273,7 @@ export class MemoryCostGuard implements CostGuard {
       id,
       heldCredits: held,
       at: t,
-      expiresAt: t + 10 * 60_000,
+      expiresAt: t + (req.batch ? 25 * 3_600_000 : 10 * 60_000),
       active: true,
     });
     if (req.mode === "platform") {

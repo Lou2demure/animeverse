@@ -1,5 +1,7 @@
 import "server-only";
 import { getAIForPlayer } from "@/lib/ai";
+import { batchingEnabled, collectBatchJobs, submitBatchJob } from "@/lib/ai/batch";
+import "./batch-consolidate";
 import { NotFoundError, type DataRepository } from "@/lib/data/repository";
 import type { Character } from "@/lib/data/schemas";
 import type { AppUser } from "@/lib/data/types";
@@ -170,6 +172,9 @@ export async function playTurn(ctx: Ctx, storyId: string, input: TurnInput): Pro
     action = "The protagonist waits and lets the scene continue. Move the story forward.";
   }
 
+  // Finished background jobs (Batch API) from earlier turns: apply them first.
+  await collectBatchJobs(ctx.user.id).catch((err) => console.warn("[story] collecting batch jobs failed:", err instanceof Error ? err.message : err));
+
   const catalog = await loadStoryCatalog(ctx.repo, state);
   // Present characters, plus anyone the player mentions by name: talking
   // about someone brings back what they (and others) remember of them.
@@ -201,8 +206,20 @@ export async function playTurn(ctx: Ctx, storyId: string, input: TurnInput): Pro
   );
 
   const { delta, warnings } = validateTurn(result.data, { state, catalog, playerInput });
-  delta.consolidation = await consolidateOldMemories(ctx, storyId, state, delta.turn);
+  const consolidation = await consolidateOldMemories(ctx, storyId, state, delta.turn);
+  delta.consolidation = consolidation?.merged ?? null;
   await ctx.repo.applyTurn(storyId, state.session.turn, delta);
+  if (consolidation?.batch && delta.consolidation) {
+    // Half-price summary later; the plain digest saved now stands until then.
+    await submitBatchJob({
+      userId: ctx.user.id,
+      sessionId: storyId,
+      task: "consolidate_memories",
+      system: CONSOLIDATE_SYSTEM,
+      prompt: consolidation.batch.prompt,
+      payload: { sessionId: storyId, firstMemoryId: delta.consolidation.memoryIds[0], digest: delta.consolidation.content },
+    }).catch((err) => console.warn(`[story ${storyId}] batch submit failed; keeping the digest:`, err instanceof Error ? err.message : err));
+  }
   if (warnings.length) console.warn(`[story ${storyId}] turn ${delta.turn}:`, warnings.join(" | "));
   return { turn: delta.turn, usedMemoryIds: memories.map((m) => m.id), warnings, isMock: result.isMock };
 }
@@ -218,8 +235,15 @@ async function consolidateOldMemories(ctx: Ctx, storyId: string, state: StorySta
   const name = state.snapshot.cast.find((c) => c.characterId === pick.characterId)?.name ?? "Someone";
   let summary = fallbackSummary(name, pick.memories);
   let keywords: string[] = [];
+  const ai = await getAIForPlayer(ctx.repo);
+  if (await batchingEnabled(ai)) {
+    return {
+      merged: validConsolidation(toConsolidation(pick, summary, keywords), state),
+      batch: { prompt: consolidationPrompt(name, pick.memories) },
+    };
+  }
   try {
-    const r = await (await getAIForPlayer(ctx.repo)).run(
+    const r = await ai.run(
       {
         task: "consolidate_memories",
         system: CONSOLIDATE_SYSTEM,
@@ -232,5 +256,5 @@ async function consolidateOldMemories(ctx: Ctx, storyId: string, state: StorySta
   } catch (err) {
     console.warn(`[story ${storyId}] memory consolidation fell back to a digest:`, err instanceof Error ? err.message : err);
   }
-  return validConsolidation(toConsolidation(pick, summary, keywords), state);
+  return { merged: validConsolidation(toConsolidation(pick, summary, keywords), state), batch: null };
 }

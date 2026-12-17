@@ -21,6 +21,7 @@ function SaveButton() {
 export type StorytellerOptions = {
   serverDefault: "anthropic" | "local" | "mock";
   claude: { available: boolean; model: string };
+  byok: { available: boolean; model: string };
   local: { available: boolean; model: string };
 };
 
@@ -30,10 +31,12 @@ export function SettingsForm({
   displayName,
   settings,
   storytellers,
+  hasOwnKey = false,
 }: {
   displayName: string;
   settings: UserSettings;
   storytellers: StorytellerOptions;
+  hasOwnKey?: boolean;
 }) {
   const [state, action] = useActionState(saveSettingsAction, undefined);
   const [textSpeed, setTextSpeed] = useState(settings.textSpeed);
@@ -75,7 +78,7 @@ export function SettingsForm({
         <Field
           label="Who tells your stories"
           htmlFor="storyteller"
-          hint="A local model runs free on your own computer, with no limit on turns. Claude writes richer stories but uses paid API credits."
+          hint="Hosted Claude uses your AI credits. Your own Claude API key bills your Anthropic account instead. A local model runs free on your own computer."
         >
           <Select id="storyteller" name="storyteller" defaultValue={settings.storyteller}>
             <option value="default">Server default ({PROVIDER_NAME[storytellers.serverDefault]})</option>
@@ -83,7 +86,10 @@ export function SettingsForm({
               Local model, free{storytellers.local.available ? ` (${storytellers.local.model})` : " (not set up)"}
             </option>
             <option value="claude" disabled={!storytellers.claude.available && settings.storyteller !== "claude"}>
-              Claude, paid{storytellers.claude.available ? ` (${storytellers.claude.model})` : " (not set up)"}
+              Hosted Claude, uses credits{storytellers.claude.available ? ` (${storytellers.claude.model})` : " (not set up)"}
+            </option>
+            <option value="byok" disabled={(!storytellers.byok.available || !hasOwnKey) && settings.storyteller !== "byok"}>
+              Claude on my own API key{!storytellers.byok.available ? " (turned off)" : hasOwnKey ? "" : " (add a key first)"}
             </option>
           </Select>
         </Field>

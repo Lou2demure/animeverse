@@ -39,7 +39,8 @@ export function taskConfig(
   opts: { routing?: Record<string, string>; maxOutputTokens?: number } = {},
 ): TaskModelConfig {
   const e = env();
-  const { background: _background, ...defaults } = DEFAULTS[task];
+  const { effort, maxTokens } = DEFAULTS[task];
+  const defaults = { effort, maxTokens };
   const perTaskModel = process.env[`AI_MODEL_${task.toUpperCase()}`];
   const model =
     override?.model ||
