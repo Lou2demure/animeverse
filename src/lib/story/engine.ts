@@ -6,7 +6,8 @@ import { NotFoundError, type DataRepository } from "@/lib/data/repository";
 import type { Character } from "@/lib/data/schemas";
 import type { AppUser } from "@/lib/data/types";
 import { UserFacingError } from "@/lib/utils/errors";
-import { buildVisualCatalog, type VisualCatalog } from "@/lib/visuals/catalog";
+import { loadStoryCatalog } from "./catalog";
+import { recordTurn } from "@/lib/replay/recorder";
 import { validateTurn } from "./delta";
 import { CONSOLIDATE_SYSTEM, consolidationPrompt, consolidationSchema, fallbackSummary, pickConsolidation, toConsolidation, validConsolidation } from "./consolidate";
 import { mentionedIn } from "./memory";
@@ -118,32 +119,7 @@ export async function startStory(ctx: Ctx, scenarioId: string): Promise<string> 
   return id;
 }
 
-/**
- * The visual catalog for a story: its snapshot plus the user's current art. With `withDisplay`, also the live sprite
- * placement / dialogue theme settings (the game screen needs them; the
- * storyteller doesn't).
- */
-export async function loadStoryCatalog(repo: DataRepository, state: StoryState, opts: { withDisplay?: boolean } = {}): Promise<VisualCatalog> {
-  const castIds = state.snapshot.cast.map((c) => c.characterId);
-  const [images, backgrounds, illustrations, display] = await Promise.all([
-    repo.listAllCharacterImages(castIds),
-    repo.listLibraryAssets("background"),
-    repo.listLibraryAssets("illustration"),
-    opts.withDisplay ? repo.getStageDisplay(state.session.scenarioId, castIds).catch(() => undefined) : undefined,
-  ]);
-  const s = state.snapshot;
-  return buildVisualCatalog({
-    scenario: {
-      locations: s.locations,
-      illustrationLinks: s.illustrationLinks,
-      cast: s.cast.map((c) => ({ ...c, relationshipNotes: c.relationshipNotes ?? "" })),
-    },
-    characters: s.cast.map((c) => ({ id: c.characterId, name: c.name, images: images[c.characterId] ?? [] })),
-    backgrounds,
-    illustrations,
-    display,
-  });
-}
+export { loadStoryCatalog } from "./catalog";
 
 export type TurnResult = { turn: number; usedMemoryIds: string[]; warnings: string[]; isMock: boolean };
 
@@ -209,6 +185,11 @@ export async function playTurn(ctx: Ctx, storyId: string, input: TurnInput): Pro
   const consolidation = await consolidateOldMemories(ctx, storyId, state, delta.turn);
   delta.consolidation = consolidation?.merged ?? null;
   await ctx.repo.applyTurn(storyId, state.session.turn, delta);
+  // Record the scene for AI-free replay. Never fails the turn: a scene that
+  // couldn't be recorded now is filled in from the saved story later.
+  await recordTurn(ctx.repo, storyId, state, delta).catch((err) =>
+    console.warn(`[story ${storyId}] recording turn ${delta.turn} failed (it will be filled in later):`, err instanceof Error ? err.message : err),
+  );
   if (consolidation?.batch && delta.consolidation) {
     // Half-price summary later; the plain digest saved now stands until then.
     await submitBatchJob({
