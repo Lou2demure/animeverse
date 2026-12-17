@@ -138,3 +138,5 @@ The SQL turn function is a chain of wrappers, one per feature migration: `apply_
 **Endings**: the storyteller may return `state.ending` (happy, bittersweet, tragic, open + epilogue) from turn 8. The story is then completed: no more turns, no saves; branching from an earlier turn or loading a save reopens that path.
 
 **Save slots** (`story_saves`) store a name and a turn; loading one branches from that turn, so it never overwrites anything.
+
+**Recordings and Replay Mode**: after every turn the engine records a frame (the turn's lines, the resolved stage and the art each line showed) into a recording (`src/lib/replay`, migration 0022). Replay Mode (`/replay/[id]`) plays recordings in the same `VnScene` as the AI player, with no path to the AI. See [REPLAY.md](REPLAY.md).

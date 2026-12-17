@@ -3,18 +3,16 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Bookmark, BookOpen, Check, FastForward, GitBranch, History, Loader2, Play, RotateCcw, Send } from "lucide-react";
+import { ArrowLeft, Bookmark, BookOpen, Check, FastForward, FileText, GitBranch, History, Loader2, Play, RotateCcw, Send, Sparkles } from "lucide-react";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { ChoiceList } from "@/components/scene/choice-list";
-import { DialogueBox } from "@/components/scene/dialogue-box";
-import { VisualStage } from "@/components/scene/visual-stage";
+import { VnScene } from "@/components/scene/vn-scene";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { ErrorBoundary } from "@/components/ui/error-boundary";
 import type { UserSettings } from "@/lib/data/types";
-import { branchStoryAction, playTurnAction } from "@/lib/story/actions";
+import { branchStoryAction, convertPlaythroughAction, playTurnAction } from "@/lib/story/actions";
+import { Badge } from "@/components/ui/panel";
 import { ENDING_LABEL, type StoryMessage } from "@/lib/story/types";
 import type { PlayView } from "@/lib/story/view";
-import { cn } from "@/lib/utils/cn";
 import type { VisualCatalog } from "@/lib/visuals/catalog";
 import { PLAYER_NAME_COLOR, type DialogueTheme } from "@/lib/visuals/display";
 import { resolveStage, type VisualInstruction } from "@/lib/visuals/resolve";
@@ -65,6 +63,19 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
     return () => clearTimeout(t);
   }, [recapFor, arrival.lastPlayedAt]);
   const [draft, setDraft] = useState("");
+  const [converted, setConverted] = useState<{ id: string; created: boolean } | null>(null);
+  const [converting, startConverting] = useTransition();
+  const convert = useCallback(
+    (open: boolean) =>
+      startConverting(async () => {
+        setError(null);
+        const res = await convertPlaythroughAction(view.session.id);
+        if (!res.ok) return setError({ message: res.error, retry: null, conflict: false });
+        if (open) router.push(`/replay/${res.data.recordingId}?from=start`);
+        else setConverted({ id: res.data.recordingId, created: res.data.created });
+      }),
+    [view.session.id, router],
+  );
   const [auto, setAuto] = useState(false);
 
   const turn = view.session.turn;
@@ -178,7 +189,13 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
           <ArrowLeft className="h-4 w-4" /> Stories
         </Link>
         <div className="min-w-0 flex-1 basis-[calc(100%-8rem)] sm:basis-0">
-          <h1 className="truncate font-display text-lg font-semibold text-ink">{view.session.title}</h1>
+          <h1 className="flex min-w-0 items-center gap-2 font-display text-lg font-semibold text-ink">
+            <span className="truncate">{view.session.title}</span>
+            <Badge tone="accent" className="shrink-0 font-sans" data-testid="mode-indicator" title="Each turn is written by the AI storyteller. Scenes are recorded as you play.">
+              <Sparkles className="mr-1 inline h-3 w-3" aria-hidden />
+              AI playthrough
+            </Badge>
+          </h1>
           <p className="text-xs text-ink-faint" data-testid="play-status">
             {chapter && `Chapter ${chapter.index} · `}Turn {turn}
             {location && ` · ${location.name}`}
@@ -225,6 +242,19 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
           >
             <span className="hidden sm:inline">Branch</span>
           </ConfirmButton>
+          <ConfirmButton
+            variant="secondary"
+            icon={converting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+            title="Convert this playthrough to a script?"
+            body="This saves everything up to this point as a permanent replay in Stories → Completed playthroughs. Replays never use the AI, so you can watch this story again for free as often as you like. Your AI story carries on from here as normal."
+            confirmLabel="Save as script"
+            confirmVariant="primary"
+            ariaLabel="Convert current playthrough to script"
+            disabled={pending || converting || turn === 0}
+            onConfirm={() => convert(false)}
+          >
+            <span className="hidden sm:inline">To script</span>
+          </ConfirmButton>
           <Button variant="secondary" size="sm" icon={<Bookmark className="h-4 w-4" />} onClick={() => setPanel("saves")} aria-label="Saves">
             <span className="hidden sm:inline">Saves</span>
           </Button>
@@ -238,64 +268,25 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
       </header>
 
       {/* The scene: background, sprites and (from sm up) the dialogue box over its lower part. */}
-      <div
-        className="relative mx-auto w-full [container-type:inline-size] sm:w-[min(100%,calc((100dvh-9rem)*16/9))]"
-        data-testid="vn-scene"
-      >
-        <ErrorBoundary
-          label="stage"
-          resetKey={`${turn}:${index}`}
-          fallback={
-            <div className="grid aspect-video w-full place-items-center rounded-2xl bg-gradient-to-br from-violet/40 to-accent/30 text-sm text-white/80" data-testid="stage-fallback">
-              The stage couldn&rsquo;t be drawn. The story continues below.
-            </div>
-          }
-        >
-          <VisualStage stage={stage} speakingId={beat?.kind === "dialogue" ? beat.speakerId : null} motion={!settings.reduceMotion}>
-            <button
-              type="button"
-              aria-label="Next line"
-              className="absolute inset-0 z-[5] cursor-pointer"
-              onClick={advance}
-              disabled={!beat || atEnd}
-              tabIndex={-1}
-            />
-          </VisualStage>
-        </ErrorBoundary>
-
-        <div
-          className="relative z-10 -mt-4 px-1 sm:absolute sm:inset-x-[2.5%] sm:bottom-[3%] sm:mt-0 sm:px-0"
-          style={{ fontSize: `calc(clamp(15px, 1.7cqw, 24px) * ${settings.dialogueFontScale})` }}
-        >
-          {beat ? (
-            <div role="button" tabIndex={0} onClick={advance} className="cursor-pointer select-none" aria-label="Dialogue. Click to continue." data-testid="dialogue">
-              <DialogueBox
-                speaker={beat.kind === "player" ? view.protagonistName : (beat.speakerName ?? undefined)}
-                nameColor={look.nameColor}
-                theme={look.theme}
-                kind={beat.kind === "narration" || beat.kind === "system" ? "narration" : beat.kind === "thought" ? "thought" : "dialogue"}
-                showCaret={!atEnd}
-              >
-                <Typewriter
-                  key={beat.seq}
-                  text={beat.content}
-                  cps={cps}
-                  full={revealed >= index}
-                  onDone={reveal}
-                />
-                <span className="sr-only">{beat.content}</span>
-                <span className="absolute bottom-[1.05em] right-[3.6em] text-[0.55em] tracking-[0.25em]" style={{ color: "var(--vn-muted)" }} aria-hidden>
-                  {index + 1} / {beats.length}
-                </span>
-              </DialogueBox>
-            </div>
-          ) : (
-            <DialogueBox kind="narration" theme={catalog.theme} showCaret={false}>
-              {turn === 0 ? "The story hasn't begun yet." : "The scene is quiet."}
-            </DialogueBox>
-          )}
-        </div>
-      </div>
+      <VnScene
+        stage={stage}
+        line={beat}
+        lineKey={beat?.seq ?? -1}
+        protagonistName={view.protagonistName}
+        look={look}
+        theme={catalog.theme}
+        index={index}
+        total={beats.length}
+        revealed={revealed >= index}
+        atEnd={atEnd}
+        cps={cps}
+        fontScale={settings.dialogueFontScale}
+        motion={!settings.reduceMotion}
+        resetKey={`${turn}:${index}`}
+        emptyText={turn === 0 ? "The story hasn't begun yet." : "The scene is quiet."}
+        onAdvance={advance}
+        onReveal={reveal}
+      />
 
       <div ref={actionsRef} className="mx-auto grid w-full gap-3 sm:w-[min(100%,calc((100dvh-9rem)*16/9))]" data-testid="below-scene">
       {error && (
@@ -314,6 +305,20 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
         </div>
       )}
 
+      {converted && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-success/30 bg-success/10 px-4 py-3 text-sm text-success" data-testid="converted-notice">
+          <p className="flex-1">
+            {converted.created ? "Saved as a script. You can replay it without AI any time." : "This story is already saved as a replay."}
+          </p>
+          <ButtonLink href={`/replay/${converted.id}?from=start`} size="sm" variant="secondary">
+            Open replay
+          </ButtonLink>
+          <ButtonLink href="/stories#completed-playthroughs" size="sm" variant="secondary">
+            Library
+          </ButtonLink>
+        </div>
+      )}
+
       {pending && pickedIndex !== null && (
         <ChoiceList choices={view.session.pendingChoices} theme={catalog.theme} picked={pickedIndex} onChoice={() => undefined} fontScale={settings.dialogueFontScale} />
       )}
@@ -322,7 +327,7 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
           <Loader2 className="h-4 w-4 animate-spin" /> The story continues…
         </p>
       ) : ended && atEnd ? (
-        <EndingCard view={view} onLookBack={() => setPanel("backlog")} onSaves={() => setPanel("saves")} />
+        <EndingCard view={view} onLookBack={() => setPanel("backlog")} onSaves={() => setPanel("saves")} onReplay={() => convert(true)} replaying={converting} />
       ) : ended ? (
         <p className="py-2 text-center text-xs text-ink-faint">Click the dialogue or press Space to continue</p>
       ) : turn === 0 ? (
@@ -387,7 +392,19 @@ export function PlayScreen({ view, catalog, settings }: { view: PlayView; catalo
   );
 }
 
-function EndingCard({ view, onLookBack, onSaves }: { view: PlayView; onLookBack: () => void; onSaves: () => void }) {
+function EndingCard({
+  view,
+  onLookBack,
+  onSaves,
+  onReplay,
+  replaying,
+}: {
+  view: PlayView;
+  onLookBack: () => void;
+  onSaves: () => void;
+  onReplay: () => void;
+  replaying: boolean;
+}) {
   const ending = view.session.ending;
   return (
     <div className="vn-panel rounded-2xl px-6 py-6 text-center" data-testid="ending-card" data-kind={ending?.kind ?? ""} role="status">
@@ -395,10 +412,16 @@ function EndingCard({ view, onLookBack, onSaves }: { view: PlayView; onLookBack:
       <p className="mt-1 font-display text-3xl font-semibold text-ink">{ending?.title ?? "This story has ended"}</p>
       {ending?.epilogue && <p className="mx-auto mt-3 max-w-2xl whitespace-pre-line text-sm leading-relaxed text-ink-muted">{ending.epilogue}</p>}
       <p className="mt-4 text-xs text-ink-faint">
+        This playthrough is saved in Stories → Completed playthroughs, so you can replay it as often as you like without using the AI.
+      </p>
+      <p className="mt-1 text-xs text-ink-faint">
         Every ending comes from the choices you made. To find another, branch from an earlier turn: this ending stays as it is.
       </p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
-        <Button size="sm" icon={<History className="h-4 w-4" />} onClick={onLookBack}>
+        <Button size="sm" icon={replaying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />} onClick={onReplay} disabled={replaying} data-testid="replay-ending">
+          Replay this story
+        </Button>
+        <Button size="sm" variant="secondary" icon={<History className="h-4 w-4" />} onClick={onLookBack}>
           Choose differently
         </Button>
         {view.saves.length > 0 && (
@@ -474,26 +497,5 @@ function ActionPanel({
         </button>
       </div>
     </div>
-  );
-}
-
-/** Reveals text at `cps` characters per second; `full` shows it all at once. */
-function Typewriter({ text, cps, full, onDone }: { text: string; cps: number; full: boolean; onDone: () => void }) {
-  const [n, setN] = useState(0);
-  const done = full || cps <= 0 || n >= text.length;
-  useEffect(() => {
-    if (done) return;
-    const step = Math.max(1, Math.round(cps / 30));
-    const t = setTimeout(() => {
-      const next = Math.min(text.length, n + step);
-      setN(next);
-      if (next >= text.length) onDone();
-    }, 1000 / 30);
-    return () => clearTimeout(t);
-  }, [n, done, cps, text.length, onDone]);
-  return (
-    <span aria-hidden data-testid="dialogue-text" data-text={text} data-done={done || undefined} className={cn(!done && "after:ml-0.5 after:content-['▍']")}>
-      {done ? text : text.slice(0, n)}
-    </span>
   );
 }

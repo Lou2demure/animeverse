@@ -4,7 +4,8 @@ import path from "node:path";
 import { env } from "@/lib/config/env";
 import { UserFacingError } from "@/lib/utils/errors";
 import { parseCharacterDisplay, parseLocationDisplay, type StageDisplay } from "@/lib/visuals/display";
-import { NotFoundError, type AssetUsage, type DataRepository } from "./repository";
+import { NotFoundError, type AssetUsage, type DataRepository, type TurnStage } from "./repository";
+import { RECORDING_FORMAT_VERSION, type NewRecording, type RecordingPatch, type StoredRecording } from "@/lib/replay/format";
 import { applyDeltaToState } from "@/lib/story/delta";
 import { MAX_SAVES, rewindTo, savePreview, StoryConflictError, takeSnapshot, type StoryInit, type StoryState, type TurnDelta } from "@/lib/story/types";
 import {
@@ -53,6 +54,8 @@ export type DemoDocument = {
   illustrations: Illustration[];
   stories: StoryState[];
   packs: AssetPack[];
+  /** Playthrough recordings (added without a version bump: missing = none). */
+  recordings?: StoredRecording[];
 };
 
 export function demoDataDir() {
@@ -686,6 +689,84 @@ export class DemoRepository implements DataRepository {
       const before = d.stories.length;
       d.stories = d.stories.filter((s) => s.session.id !== id);
       if (d.stories.length === before) throw new NotFoundError("Story");
+      // Recordings outlive their story (like ON DELETE SET NULL in SQL).
+      for (const r of d.recordings ?? []) if (r.sessionId === id) r.sessionId = null;
+    });
+  }
+
+  async getTurnStages(storyId: string): Promise<TurnStage[]> {
+    const d = await this.read();
+    const s = d.stories.find((x) => x.session.id === storyId);
+    if (!s) throw new NotFoundError("Story");
+    return (s.turnSnapshots ?? []).map((t) => ({ turn: t.turn, stage: t.session.stage, locationId: t.session.locationId, recordedAt: null }));
+  }
+
+  async listRecordings() {
+    const d = await this.read();
+    return [...(d.recordings ?? [])]
+      .sort((a, b) => (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt))
+      .map(({ frames: _f, ...r }) => (void _f, structuredClone(r)));
+  }
+
+  async getRecording(id: string) {
+    const d = await this.read();
+    const r = d.recordings?.find((x) => x.id === id);
+    return r ? structuredClone(r) : null;
+  }
+
+  async findLiveRecording(sessionId: string) {
+    const d = await this.read();
+    const r = d.recordings?.find((x) => x.sessionId === sessionId && x.kind === "live");
+    return r ? { id: r.id, status: r.status, turns: r.frames.map((f) => f.turn) } : null;
+  }
+
+  async createRecording(input: NewRecording) {
+    return this.mutate((d) => {
+      d.recordings ??= [];
+      if (input.kind === "live" && input.sessionId && d.recordings.some((r) => r.sessionId === input.sessionId && r.kind === "live")) {
+        throw new UserFacingError("This story is already being recorded.");
+      }
+      const id = crypto.randomUUID();
+      d.recordings.push({ ...structuredClone(input), id, formatVersion: RECORDING_FORMAT_VERSION, position: null, frames: [] });
+      return id;
+    });
+  }
+
+  async putRecordingFrames(id: string, frames: { turn: number; frame: unknown }[]) {
+    await this.mutate((d) => {
+      const r = d.recordings?.find((x) => x.id === id);
+      if (!r) throw new NotFoundError("Recording");
+      for (const f of frames) {
+        const i = r.frames.findIndex((x) => x.turn === f.turn);
+        const row = { turn: f.turn, frame: structuredClone(f.frame) };
+        if (i >= 0) r.frames[i] = row;
+        else r.frames.push(row);
+      }
+      r.frames.sort((a, b) => a.turn - b.turn);
+    });
+  }
+
+  async updateRecording(id: string, patch: RecordingPatch) {
+    await this.mutate((d) => {
+      const r = d.recordings?.find((x) => x.id === id);
+      if (!r) throw new NotFoundError("Recording");
+      Object.assign(r, structuredClone(patch));
+    });
+  }
+
+  async saveReplayPosition(id: string, position: unknown | null) {
+    await this.mutate((d) => {
+      const r = d.recordings?.find((x) => x.id === id);
+      if (!r) throw new NotFoundError("Recording");
+      r.position = position === null ? null : structuredClone(position);
+    });
+  }
+
+  async deleteRecording(id: string) {
+    await this.mutate((d) => {
+      const before = d.recordings?.length ?? 0;
+      d.recordings = (d.recordings ?? []).filter((r) => r.id !== id);
+      if (d.recordings.length === before) throw new NotFoundError("Recording");
     });
   }
 

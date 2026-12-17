@@ -1,7 +1,9 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { UserFacingError } from "@/lib/utils/errors";
-import { NotFoundError, type AssetUsage, type DataRepository } from "./repository";
+import { NotFoundError, type AssetUsage, type DataRepository, type TurnStage } from "./repository";
+import { RECORDING_FORMAT_VERSION, type NewRecording, type RecordingPatch, type RecordingSummary, type StoredRecording } from "@/lib/replay/format";
+import type { VisualInstruction } from "@/lib/visuals/resolve";
 import { keywordsOf } from "@/lib/story/memory";
 import { dialogueThemeSchema, parseCharacterDisplay, parseLocationDisplay, type StageDisplay } from "@/lib/visuals/display";
 import { StoryConflictError, type EndingKind, type KnowledgeHow, type StoryInit, type StorySnapshot, type StoryState, type TurnDelta } from "@/lib/story/types";
@@ -920,6 +922,135 @@ export class SupabaseRepository implements DataRepository {
     if (!data?.length) throw new NotFoundError("Story");
   }
 
+  async getTurnStages(storyId: string): Promise<TurnStage[]> {
+    const out: TurnStage[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await this.db
+        .from("story_turn_states")
+        .select("turn, stage:state->session->stage, location:state->session->>current_location_id, created_at")
+        .eq("session_id", storyId)
+        .eq("owner_id", this.userId)
+        .order("turn")
+        .range(from, from + 999);
+      if (error) fail("Turn stages", error);
+      const rows = (data ?? []) as unknown as { turn: number; stage: VisualInstruction | null; location: string | null; created_at: string }[];
+      out.push(...rows.map((r) => ({ turn: r.turn, stage: r.stage ?? null, locationId: r.location ?? null, recordedAt: r.created_at })));
+      if (rows.length < 1000) return out;
+    }
+  }
+
+  async listRecordings(): Promise<RecordingSummary[]> {
+    const { data, error } = await this.db
+      .from("story_recordings")
+      .select(RECORDING_COLS)
+      .eq("owner_id", this.userId)
+      .order("completed_at", { ascending: false, nullsFirst: false })
+      .order("started_at", { ascending: false });
+    if (error) fail("Recordings", error);
+    return ((data ?? []) as unknown as RecordingRow[]).map(toRecordingSummary);
+  }
+
+  async getRecording(id: string): Promise<StoredRecording | null> {
+    const { data, error } = await this.db.from("story_recordings").select(RECORDING_COLS).eq("id", id).eq("owner_id", this.userId).maybeSingle();
+    if (error) fail("Recording", error);
+    if (!data) return null;
+    const frames: StoredRecording["frames"] = [];
+    for (let from = 0; ; from += 500) {
+      const { data: rows, error: e } = await this.db
+        .from("story_recording_frames")
+        .select("turn, frame")
+        .eq("recording_id", id)
+        .eq("owner_id", this.userId)
+        .order("turn")
+        .range(from, from + 499);
+      if (e) fail("Recording frames", e);
+      frames.push(...((rows ?? []) as { turn: number; frame: unknown }[]));
+      if ((rows ?? []).length < 500) break;
+    }
+    return { ...toRecordingSummary(data as unknown as RecordingRow), frames };
+  }
+
+  async findLiveRecording(sessionId: string) {
+    const { data, error } = await this.db
+      .from("story_recordings")
+      .select("id, status")
+      .eq("session_id", sessionId)
+      .eq("kind", "live")
+      .eq("owner_id", this.userId)
+      .maybeSingle();
+    if (error) fail("Recording", error);
+    if (!data) return null;
+    const turns: number[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data: rows, error: e } = await this.db.from("story_recording_frames").select("turn").eq("recording_id", data.id).order("turn").range(from, from + 999);
+      if (e) fail("Recording frames", e);
+      turns.push(...(rows ?? []).map((r) => r.turn as number));
+      if ((rows ?? []).length < 1000) break;
+    }
+    return { id: data.id as string, status: data.status as StoredRecording["status"], turns };
+  }
+
+  async createRecording(input: NewRecording) {
+    const { data, error } = await this.db
+      .from("story_recordings")
+      .insert({
+        owner_id: this.userId,
+        session_id: input.sessionId,
+        scenario_id: input.scenarioId,
+        kind: input.kind,
+        status: input.status,
+        format_version: RECORDING_FORMAT_VERSION,
+        title: input.title.slice(0, 300),
+        header: input.header,
+        ending: input.ending,
+        turn_count: input.turnCount,
+        duration_seconds: input.durationSeconds,
+        started_at: input.startedAt,
+        completed_at: input.completedAt,
+      })
+      .select("id")
+      .single();
+    if (error?.code === "23505") throw new UserFacingError("This story is already being recorded.");
+    if (error) fail("Create recording", error);
+    return data!.id as string;
+  }
+
+  async putRecordingFrames(id: string, frames: { turn: number; frame: unknown }[]) {
+    // Chunked so a long backfill stays under request size limits.
+    for (let i = 0; i < frames.length; i += 100) {
+      const { error } = await this.db
+        .from("story_recording_frames")
+        .upsert(frames.slice(i, i + 100).map((f) => ({ recording_id: id, owner_id: this.userId, turn: f.turn, frame: f.frame })), { onConflict: "recording_id,turn" });
+      if (error) fail("Save recording", error);
+    }
+  }
+
+  async updateRecording(id: string, patch: RecordingPatch) {
+    const row: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (patch.status !== undefined) row.status = patch.status;
+    if (patch.title !== undefined) row.title = patch.title.slice(0, 300);
+    if (patch.header !== undefined) row.header = patch.header;
+    if (patch.ending !== undefined) row.ending = patch.ending;
+    if (patch.turnCount !== undefined) row.turn_count = patch.turnCount;
+    if (patch.durationSeconds !== undefined) row.duration_seconds = patch.durationSeconds;
+    if (patch.completedAt !== undefined) row.completed_at = patch.completedAt;
+    const { data, error } = await this.db.from("story_recordings").update(row).eq("id", id).eq("owner_id", this.userId).select("id");
+    if (error) fail("Update recording", error);
+    if (!data?.length) throw new NotFoundError("Recording");
+  }
+
+  async saveReplayPosition(id: string, position: unknown | null) {
+    const { data, error } = await this.db.from("story_recordings").update({ replay_position: position }).eq("id", id).eq("owner_id", this.userId).select("id");
+    if (error) fail("Save replay position", error);
+    if (!data?.length) throw new NotFoundError("Recording");
+  }
+
+  async deleteRecording(id: string) {
+    const { data, error } = await this.db.from("story_recordings").delete().eq("id", id).eq("owner_id", this.userId).select("id");
+    if (error) fail("Delete recording", error);
+    if (!data?.length) throw new NotFoundError("Recording");
+  }
+
   async counts() {
     const count = async (table: string, extra?: (q: ReturnType<typeof this.base>) => unknown) => {
       let q = this.base(table);
@@ -942,6 +1073,43 @@ export class SupabaseRepository implements DataRepository {
       .select("id", { count: "exact", head: true })
       .eq("owner_id", this.userId);
   }
+}
+
+const RECORDING_COLS =
+  "id, session_id, scenario_id, kind, status, format_version, title, header, ending, turn_count, duration_seconds, replay_position, started_at, completed_at";
+type RecordingRow = {
+  id: string;
+  session_id: string | null;
+  scenario_id: string | null;
+  kind: StoredRecording["kind"];
+  status: StoredRecording["status"];
+  format_version: number;
+  title: string;
+  header: unknown;
+  ending: unknown;
+  turn_count: number;
+  duration_seconds: number | null;
+  replay_position: unknown;
+  started_at: string;
+  completed_at: string | null;
+};
+function toRecordingSummary(r: RecordingRow): RecordingSummary {
+  return {
+    id: r.id,
+    sessionId: r.session_id,
+    scenarioId: r.scenario_id,
+    kind: r.kind,
+    status: r.status,
+    formatVersion: r.format_version,
+    title: r.title,
+    header: r.header,
+    ending: r.ending,
+    turnCount: r.turn_count,
+    durationSeconds: r.duration_seconds,
+    position: r.replay_position,
+    startedAt: r.started_at,
+    completedAt: r.completed_at,
+  };
 }
 
 function imagePatch(m: Partial<ImageMeta>) {

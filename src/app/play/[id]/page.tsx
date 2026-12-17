@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PlayScreen } from "@/components/play/play-screen";
 import { requireSession } from "@/lib/auth/session";
-import { loadStoryCatalog } from "@/lib/story/engine";
+import { loadStoryCatalog } from "@/lib/story/catalog";
 import { toPlayView } from "@/lib/story/view";
 
 /** Story and image-description AI calls run as server actions on this page; give them room on Vercel. */

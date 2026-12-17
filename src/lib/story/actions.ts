@@ -7,6 +7,7 @@ import { requireSession } from "@/lib/auth/session";
 import { toActionError, type ActionResult } from "@/lib/utils/action-result";
 import { MAX_FREE_TEXT, playTurn, startStory, type TurnResult } from "./engine";
 import { StoryConflictError } from "./types";
+import { snapshotPlaythrough } from "@/lib/replay/recorder";
 
 const id = z.uuid();
 const inputSchema = z.discriminatedUnion("type", [
@@ -126,4 +127,21 @@ export async function loadStorySaveAction(storyId: string, saveId: string): Prom
   revalidatePath("/stories");
   revalidatePath("/home");
   redirect(`/play/${newId}`);
+}
+
+/**
+ * "Convert current playthrough to script": saves the story so far as a
+ * permanent replay (no AI needed to watch it). The story itself carries on.
+ * Makes no AI calls.
+ */
+export async function convertPlaythroughAction(storyId: string): Promise<ActionResult<{ recordingId: string; created: boolean }>> {
+  const session = await requireSession();
+  if (!id.safeParse(storyId).success) return { ok: false, error: "Invalid story." };
+  try {
+    const res = await snapshotPlaythrough(session.repo, storyId);
+    revalidatePath("/stories");
+    return { ok: true, data: { recordingId: res.id, created: res.created } };
+  } catch (err) {
+    return toActionError(err, "convertPlaythrough");
+  }
 }
