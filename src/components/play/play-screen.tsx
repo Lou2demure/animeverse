@@ -21,6 +21,9 @@ import { AudioMenuButton } from "@/components/audio/audio-menu-button";
 import { SceneAudio } from "@/components/audio/scene-audio";
 import { resolveSceneAudio, type ResolvedSceneAudio } from "@/lib/audio/schemas";
 import { BacklogModal, RecapModal, StoryNotesModal } from "./story-panels";
+import { CharacterVoice, LineVoiceControl, type VoiceLibrary } from "@/components/audio/character-voice";
+import { getAudioEngine } from "@/lib/audio/engine";
+import { assignStoryLineVoiceAction } from "@/lib/voice/actions";
 
 const MAX_FREE_TEXT = 500;
 
@@ -44,12 +47,15 @@ export function PlayScreen({
   catalog,
   settings,
   carriedMusic = null,
+  voices = {},
 }: {
   view: PlayView;
   catalog: VisualCatalog;
   settings: UserSettings;
   /** Music still playing from an earlier scene, for a scene set to "keep playing" (e.g. after a reload). */
   carriedMusic?: ResolvedSceneAudio["music"] | null;
+  /** Each cast member's voice clips (characters without clips simply don't speak). */
+  voices?: VoiceLibrary;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -97,7 +103,15 @@ export function PlayScreen({
   const [pos, setPos] = useState({ turn, index: 0, revealed: -1 });
   const index = pos.turn === turn ? Math.min(pos.index, Math.max(0, beats.length - 1)) : 0;
   const revealed = pos.turn === turn ? pos.revealed : -1;
-  const beat: StoryMessage | undefined = beats[index];
+  const shownBeat: StoryMessage | undefined = beats[index];
+  // Voice choices made on this screen show at once (they're saved in the background).
+  const [voiceChoice, setVoiceChoice] = useState<Record<number, string | null>>({});
+  const beat: StoryMessage | undefined = useMemo(
+    () => (shownBeat && shownBeat.seq in voiceChoice ? { ...shownBeat, voiceClipId: voiceChoice[shownBeat.seq] } : shownBeat),
+    [shownBeat, voiceChoice],
+  );
+  // Skip jumps to the last line without speaking it.
+  const [skippedTo, setSkippedTo] = useState<string | null>(null);
   const atEnd = !beats.length || (index >= beats.length - 1 && revealed >= index);
   const cps = settings.reduceMotion ? 0 : settings.textSpeed;
 
@@ -142,7 +156,10 @@ export function PlayScreen({
   }, [beat, revealed, index, beats.length, turn, cps, reveal]);
 
   const skip = useCallback(() => {
-    if (beats.length) setPos({ turn, index: beats.length - 1, revealed: beats.length - 1 });
+    if (!beats.length) return;
+    getAudioEngine().stopVoice();
+    setSkippedTo(`${turn}:${beats.length - 1}`);
+    setPos({ turn, index: beats.length - 1, revealed: beats.length - 1 });
   }, [beats.length, turn]);
 
   const send = useCallback(
@@ -185,7 +202,9 @@ export function PlayScreen({
   // Auto mode: move on by itself once a line is fully shown.
   useEffect(() => {
     if (!auto || !beat || revealed < index || index >= beats.length - 1 || panel) return;
-    const t = setTimeout(() => advanceRef.current(), settings.autoAdvanceDelayMs);
+    // Let a character finish speaking before moving on.
+    const wait = Math.max(settings.autoAdvanceDelayMs, getAudioEngine().voiceRemainingMs() + 300);
+    const t = setTimeout(() => advanceRef.current(), wait);
     return () => clearTimeout(t);
   }, [auto, beat, revealed, index, beats.length, panel, settings.autoAdvanceDelayMs]);
 
@@ -310,8 +329,21 @@ export function PlayScreen({
       />
 
       <SceneAudio audio={sceneAudio} sceneKey={stage.locationId} />
+      <CharacterVoice line={beat} lineKey={beat ? `${view.session.id}:${beat.seq}` : "none"} voices={voices} silent={skippedTo === `${turn}:${index}`} />
 
       <div ref={actionsRef} className="mx-auto grid w-full gap-3 sm:w-[min(100%,calc((100dvh-9rem)*16/9))]" data-testid="below-scene">
+      {beat && beat.speakerId && (
+        <LineVoiceControl
+          line={beat}
+          clips={voices[beat.speakerId] ?? []}
+          onAssign={async (clipId) => {
+            const seq = beat.seq;
+            const res = await assignStoryLineVoiceAction(view.session.id, seq, clipId);
+            if (res.ok) setVoiceChoice((v) => ({ ...v, [seq]: clipId }));
+            return res;
+          }}
+        />
+      )}
       {error && (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
           <p className="flex-1">{error.message}</p>

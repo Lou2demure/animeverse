@@ -55,6 +55,8 @@ export type StoryMessage = {
   speakerName: string | null;
   content: string;
   expression: string | null;
+  /** A voice clip the creator chose for this line (dialogue_messages.meta.voiceClipId). */
+  voiceClipId?: string | null;
 };
 
 export type StoryMemory = {

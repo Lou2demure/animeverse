@@ -66,9 +66,11 @@ where it can be replayed as often as you like with **no AI requests**.
   never reach `src/lib/ai` (except error types), the story engine, the
   narrator or any provider SDK. `tests/unit/replay.test.ts` walks the import
   graph and fails if that changes.
-- **Music and sound effects.** The app has no audio yet, so there is nothing to
-  record. When audio is added, add it to the frame (a new optional field, so
-  old recordings still read) and play it in `ReplayScreen`.
+- **Music, sound and voices.** Each frame stores its scene's resolved music
+  and environmental sounds (optional field; older recordings play silently).
+  Character voice clips are read live from the cast's voice libraries, like
+  art: a deleted clip is skipped. A voice chosen by hand for a line is stored
+  on the recorded line (`voiceClipId`, optional). See [AUDIO.md](AUDIO.md).
 
 ## Proof that replays are free
 

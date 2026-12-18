@@ -18,14 +18,16 @@ import {
   type UiSoundEvent,
 } from "@/lib/audio/schemas";
 import { testToneUrl } from "@/lib/audio/test-tones";
+import { VOICE_FREQUENCIES } from "@/lib/voice/select";
 import { cn } from "@/lib/utils/cn";
 import { useAudio, useAudioSettingsWriter } from "./use-audio";
 
-type ChannelKey = "music" | "sfx" | "ambience";
-const CHANNELS: { key: ChannelKey; toggle: "musicEnabled" | "sfxEnabled" | "ambienceEnabled"; label: string; hint: string }[] = [
+type ChannelKey = "music" | "sfx" | "ambience" | "voice";
+const CHANNELS: { key: ChannelKey; toggle: "musicEnabled" | "sfxEnabled" | "ambienceEnabled" | "voiceEnabled"; label: string; hint: string }[] = [
   { key: "music", toggle: "musicEnabled", label: "Background music", hint: "Scene music in stories and replays." },
   { key: "sfx", toggle: "sfxEnabled", label: "Sound effects", hint: "Clicks, menus, choices, saving and loading." },
   { key: "ambience", toggle: "ambienceEnabled", label: "Environmental sounds", hint: "Rain, wind, crowds and other scene sounds." },
+  { key: "voice", toggle: "voiceEnabled", label: "Character voices", hint: "Short voice clips when characters speak." },
 ];
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
@@ -53,6 +55,7 @@ export function AudioSettingsPanel({ compact = false }: { compact?: boolean }) {
   const test = (key: ChannelKey) => {
     const engine = getAudioEngine();
     if (key === "sfx") return engine.playUi("confirm");
+    if (key === "voice") return engine.playPreview(testToneUrl("voice"), "voice");
     const url = testToneUrl(key);
     if (previewSrc === url) engine.stopPreview();
     else engine.playPreview(url, key);
@@ -126,7 +129,7 @@ export function AudioSettingsPanel({ compact = false }: { compact?: boolean }) {
               <Button
                 size="sm"
                 variant="ghost"
-                icon={c.key !== "sfx" && previewSrc === testToneUrlSafe(c.key) ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                icon={(c.key === "music" || c.key === "ambience") && previewSrc === testToneUrlSafe(c.key) ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                 onClick={() => test(c.key)}
                 aria-label={`Test ${c.label.toLowerCase()} volume`}
                 data-sfx="none"
@@ -134,6 +137,26 @@ export function AudioSettingsPanel({ compact = false }: { compact?: boolean }) {
                 Test
               </Button>
             </div>
+            {c.key === "voice" && (
+              <div className="flex items-center gap-3">
+                <label htmlFor="voice-frequency" className="w-28 shrink-0 text-sm text-ink">
+                  How often
+                </label>
+                <Select
+                  id="voice-frequency"
+                  className="h-9 flex-1 text-sm"
+                  value={settings.voiceFrequency}
+                  disabled={!settings.voiceEnabled}
+                  onChange={(e) => update({ voiceFrequency: e.target.value as AudioSettings["voiceFrequency"] })}
+                >
+                  {VOICE_FREQUENCIES.map((f) => (
+                    <option key={f.value} value={f.value}>
+                      {f.label} · {f.hint}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
           </div>
         ))}
       </div>

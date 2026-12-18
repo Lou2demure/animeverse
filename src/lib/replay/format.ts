@@ -73,6 +73,10 @@ export const recordedLineSchema = z.object({
   expression: nstr(60),
   /** The speaker's art for this line (their expression), when they are on stage. */
   sprite: z.object({ characterId: z.string(), image: recordedImageSchema.nullable(), match: matchSchema }).nullable().catch(null),
+  /** The story line this came from (newer recordings), to keep a voice choice in step with the story. */
+  seq: z.number().int().optional().catch(undefined),
+  /** A voice clip the creator chose for this line. Optional: older recordings have none. */
+  voiceClipId: z.string().max(80).nullable().optional().catch(null),
 });
 export type RecordedLine = z.infer<typeof recordedLineSchema>;
 

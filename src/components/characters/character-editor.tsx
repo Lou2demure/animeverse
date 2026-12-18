@@ -16,8 +16,10 @@ import { AssetImage } from "@/components/ui/asset-image";
 import { thumbUrl } from "@/lib/visuals/urls";
 import { VisualTraitsEditor } from "./visual-traits-editor";
 import { CharacterDisplayEditor, type PreviewBackground } from "./character-display-editor";
+import { CharacterVoiceLibrary } from "./character-voice-library";
+import type { AudioAsset } from "@/lib/audio/schemas";
 
-type Tab = (typeof CHARACTER_SECTIONS)[number]["id"] | "references" | "display";
+type Tab = (typeof CHARACTER_SECTIONS)[number]["id"] | "references" | "display" | "voice";
 
 export function CharacterEditor({
   characterId,
@@ -25,6 +27,7 @@ export function CharacterEditor({
   images = [],
   otherCharacters = [],
   backgrounds = [],
+  voiceClips = [],
   initialTab = "basics",
 }: {
   characterId: string | null;
@@ -33,6 +36,8 @@ export function CharacterEditor({
   otherCharacters?: { id: string; name: string }[];
   /** The user's backgrounds, for the display settings preview. */
   backgrounds?: PreviewBackground[];
+  /** This character's voice clips; null when the voice database update isn't applied yet. */
+  voiceClips?: AudioAsset[] | null;
   initialTab?: Tab;
 }) {
   const router = useRouter();
@@ -99,7 +104,7 @@ export function CharacterEditor({
         {/* tabs */}
         <div className="mb-6 flex items-center justify-between gap-4">
           <div role="tablist" aria-label="Character sections" className="flex gap-1 overflow-x-auto rounded-2xl border border-line p-1">
-            {[...CHARACTER_SECTIONS.map((s) => ({ id: s.id as Tab, title: s.title })), { id: "references" as Tab, title: "Artwork" }, { id: "display" as Tab, title: "Display" }].map((t) => (
+            {[...CHARACTER_SECTIONS.map((s) => ({ id: s.id as Tab, title: s.title })), { id: "references" as Tab, title: "Artwork" }, { id: "display" as Tab, title: "Display" }, { id: "voice" as Tab, title: "Voice" }].map((t) => (
               <button
                 key={t.id}
                 role="tab"
@@ -191,6 +196,20 @@ export function CharacterEditor({
           />
         )}
 
+        {tab === "voice" &&
+          (!characterId ? (
+            <Panel className="p-8 text-center">
+              <p className="font-display text-lg">Save your character to add voice clips</p>
+              <Button className="mt-5" onClick={() => save("voice")} disabled={pending || !state.name.trim()}>
+                Save and add voice clips
+              </Button>
+            </Panel>
+          ) : voiceClips === null ? (
+            <Panel className="p-8 text-center text-sm text-ink-muted">Character voices need a database update (migration 0024) before clips can be added.</Panel>
+          ) : (
+            <CharacterVoiceLibrary characterId={characterId} characterName={state.name} initialClips={voiceClips} />
+          ))}
+
         {/* save bar */}
         <div className="sticky bottom-24 z-20 mt-6 lg:bottom-4">
           <div className="vn-panel flex items-center justify-between gap-3 rounded-2xl bg-surface-strong px-4 py-3">
@@ -257,6 +276,7 @@ function tabErrorsFor(tab: Tab, errs: Record<string, string>) {
   const keys = Object.keys(errs);
   if (tab === "references") return keys.some((k) => k.startsWith("extractedVisualTraits"));
   if (tab === "display") return keys.some((k) => k.startsWith("display"));
+  if (tab === "voice") return false;
   const s = CHARACTER_SECTIONS.find((x) => x.id === tab)!;
   return s.fields.some((f) => keys.some((k) => k === f.path || k.startsWith(`${f.path}.`)));
 }

@@ -22,6 +22,8 @@ import {
   formatDuration,
   type AudioAsset,
   type AudioCategory,
+  type AudioChannel,
+  type StoredAudioCategory,
 } from "@/lib/audio/schemas";
 import { cn } from "@/lib/utils/cn";
 import { formatBytes } from "@/lib/utils/format";
@@ -29,7 +31,7 @@ import { useAudio } from "./use-audio";
 
 type UploadItem = { name: string; status: "uploading" | "done" | "error"; note?: string };
 
-export const CHANNEL_OF: Record<AudioCategory, "music" | "sfx" | "ambience"> = { music: "music", ui: "sfx", ambience: "ambience" };
+export const CHANNEL_OF: Record<StoredAudioCategory, AudioChannel> = { music: "music", ui: "sfx", ambience: "ambience", voice: "voice" };
 
 /** Opens a file picker for sound files. */
 export function pickAudioFiles(multiple: boolean): Promise<File[]> {
@@ -78,7 +80,13 @@ export function PreviewButton({ asset, size = "sm" }: { asset: Pick<AudioAsset, 
  * and environmental sounds. Upload (drop or choose, several at once), preview,
  * rename, change category, replace the file, delete.
  */
-export function AudioLibrary({ assets, usage }: { assets: AudioAsset[]; usage: { files: number; bytes: number; maxFiles: number; maxBytes: number } }) {
+export function AudioLibrary({
+  assets,
+  usage,
+}: {
+  assets: AudioAsset[];
+  usage: { files: number; bytes: number; voiceClips?: number; voiceBytes?: number; maxFiles: number; maxBytes: number };
+}) {
   const router = useRouter();
   const [filter, setFilter] = useState<AudioCategory | "">("");
   const [uploadCategory, setUploadCategory] = useState<AudioCategory>("music");
@@ -135,6 +143,11 @@ export function AudioLibrary({ assets, usage }: { assets: AudioAsset[]; usage: {
           <div className="h-1.5 overflow-hidden rounded-full bg-line">
             <div className={cn("h-full rounded-full", usedPct > 90 ? "bg-danger" : "bg-accent")} style={{ width: `${usedPct}%` }} />
           </div>
+          {!!usage.voiceClips && (
+            <p className="mt-1 text-ink-faint" data-testid="audio-usage-voice">
+              Includes {usage.voiceClips} character voice clip{usage.voiceClips === 1 ? "" : "s"} ({formatBytes(usage.voiceBytes ?? 0)})
+            </p>
+          )}
         </div>
       </div>
 

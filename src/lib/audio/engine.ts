@@ -69,6 +69,7 @@ const FADE_STEP_MS = 40;
 const UI_MIN_GAP_MS = 70;
 const UI_MAX_AT_ONCE = 3;
 const SETTINGS_CACHE_KEY = "av_audio_settings";
+const VOICE_RECENT = 12;
 
 const isBrowser = () => typeof window !== "undefined" && typeof Audio !== "undefined";
 
@@ -87,6 +88,11 @@ export class AudioEngine {
   private uiPool = new Map<string, HTMLAudioElement[]>();
   /** The last interface sounds actually played, newest last (for diagnostics and tests). */
   private uiLog: string[] = [];
+  // Character voices: one line speaks at a time.
+  private speech: { el: HTMLAudioElement; characterId: string; clipId: string; lineKey: string; fadeTimer: ReturnType<typeof setInterval> | null } | null = null;
+  private spokenLine: string | null = null;
+  private recentVoices = new Map<string, string[]>();
+  private voiceLog: string[] = [];
   /** How many music/ambience voices have been started (each start is a fresh play from the top). */
   private started = 0;
   private preview: { el: HTMLAudioElement; src: string; channel: AudioChannel; onEnd?: () => void } | null = null;
@@ -267,6 +273,7 @@ export class AudioEngine {
 
   /** Leaving the player: everything fades out and is released. */
   stopScene(fadeMs = STOP_FADE_MS) {
+    this.stopVoice(Math.min(fadeMs, 200));
     this.pending = null;
     this.sceneKey = null;
     this.fadeOutMusic(fadeMs);
@@ -379,6 +386,11 @@ export class AudioEngine {
 
   private applyVolumes() {
     for (const v of this.voices()) this.applyVolume(v);
+    if (this.speech) {
+      const vol = channelVolume(this.settings, "voice");
+      if (vol <= 0) this.stopVoice(0);
+      else if (!this.speech.fadeTimer) this.speech.el.volume = clamp01(vol);
+    }
     if (this.preview) {
       this.preview.el.volume = clamp01(channelVolume(this.settings, this.preview.channel));
     }
@@ -395,6 +407,99 @@ export class AudioEngine {
     } else if (v.el.paused && this.status === "ready" && !(v.el.ended && !v.el.loop)) {
       v.el.play().catch((e) => this.refused(e));
     }
+  }
+
+  // ---- character voices -----------------------------------------------------
+  /**
+   * Called for every dialogue line shown. Each line speaks at most once:
+   * re-renders and repeated calls with the same `lineKey` do nothing. A new
+   * line stops the previous voice (a quick fade). `decide` runs only when a
+   * voice could actually be heard, and returns the clip (or null for none).
+   * `silent` (e.g. after Skip) moves on without speaking.
+   */
+  speak(lineKey: string, decide: () => { clip: { id: string; characterId: string; src: string } } | null, opts: { silent?: boolean } = {}) {
+    if (!isBrowser() || lineKey === this.spokenLine) return;
+    this.spokenLine = lineKey;
+    this.stopVoice(90);
+    if (opts.silent || this.status !== "ready" || channelVolume(this.settings, "voice") <= 0) return;
+    const d = decide();
+    if (d) this.startVoice(d.clip, lineKey);
+  }
+
+  /** Plays one clip now on the voice channel (the editor's "Test voice" and the line's play button). */
+  sayNow(clip: { id: string; characterId: string; src: string }) {
+    if (!isBrowser()) return;
+    this.stopVoice(60);
+    this.startVoice(clip, `test:${clip.id}:${performance.now()}`);
+  }
+
+  /** The clips a character spoke most recently, oldest first (for avoiding repeats). */
+  recentVoiceClips(characterId: string): string[] {
+    return this.recentVoices.get(characterId) ?? [];
+  }
+
+  /** Milliseconds left of the voice that's speaking (0 if none), so Auto can wait for it. */
+  voiceRemainingMs(): number {
+    const el = this.speech?.el;
+    if (!el || el.paused || !Number.isFinite(el.duration)) return 0;
+    return Math.max(0, (el.duration - el.currentTime) * 1000);
+  }
+
+  /** Fades out and frees the voice that's speaking. */
+  stopVoice(fadeMs = 120) {
+    const sp = this.speech;
+    if (!sp) return;
+    this.speech = null;
+    if (sp.fadeTimer) clearInterval(sp.fadeTimer);
+    const release = () => {
+      if (sp.fadeTimer) clearInterval(sp.fadeTimer);
+      sp.el.onended = null;
+      sp.el.onerror = null;
+      sp.el.pause();
+      sp.el.removeAttribute("src");
+      sp.el.load();
+    };
+    if (fadeMs <= 0 || sp.el.paused) return release();
+    const from = sp.el.volume;
+    const steps = Math.max(1, Math.round(fadeMs / FADE_STEP_MS));
+    let i = 0;
+    sp.fadeTimer = setInterval(() => {
+      i++;
+      sp.el.volume = clamp01(from * (1 - i / steps));
+      if (i >= steps) release();
+    }, FADE_STEP_MS);
+  }
+
+  /** Forgets which line spoke last (leaving a story), so coming back speaks again. */
+  resetSpeech() {
+    this.stopVoice(0);
+    this.spokenLine = null;
+  }
+
+  private startVoice(clip: { id: string; characterId: string; src: string }, lineKey: string) {
+    const vol = channelVolume(this.settings, "voice");
+    if (vol <= 0) return;
+    const el = new Audio(clip.src);
+    el.preload = "auto";
+    el.volume = clamp01(vol);
+    const sp = { el, characterId: clip.characterId, clipId: clip.id, lineKey, fadeTimer: null };
+    this.speech = sp;
+    const recent = [...(this.recentVoices.get(clip.characterId) ?? []), clip.id].slice(-VOICE_RECENT);
+    this.recentVoices.set(clip.characterId, recent);
+    this.voiceLog = [...this.voiceLog.slice(-39), `${clip.characterId}:${clip.id}`];
+    const done = () => {
+      if (this.speech === sp) this.stopVoice(0);
+    };
+    el.onended = done;
+    el.onerror = () => {
+      // A deleted or broken clip: the line simply shows without a voice.
+      this.failed.add(clip.id);
+      done();
+    };
+    el.play().catch((e) => {
+      if ((e as DOMException)?.name === "NotAllowedError") this.refused(e);
+      done();
+    });
   }
 
   // ---- interface sounds -----------------------------------------------------
@@ -479,6 +584,10 @@ export class AudioEngine {
       ambience: [...this.ambience.values()].map(voice),
       leaving: [...this.leaving].map(voice),
       ui: [...this.uiLog],
+      voice: this.speech
+        ? { clipId: this.speech.clipId, characterId: this.speech.characterId, lineKey: this.speech.lineKey, volume: Math.round(this.speech.el.volume * 1000) / 1000, paused: this.speech.el.paused }
+        : null,
+      voiceLog: [...this.voiceLog],
       preview: this.preview ? { src: this.preview.src, volume: this.preview.el.volume, paused: this.preview.el.paused } : null,
     };
   }

@@ -33,7 +33,16 @@ export function buildFrame(
       const ch = withExpr.characters.find((c) => c.characterId === m.speakerId);
       if (ch) sprite = { characterId: ch.characterId, image: ch.image ? structuredClone(ch.image) : null, match: ch.match };
     }
-    return { kind: m.kind, speakerId: m.speakerId, speakerName: m.speakerName, content: m.content, expression: m.expression, sprite };
+    return {
+      kind: m.kind,
+      speakerId: m.speakerId,
+      speakerName: m.speakerName,
+      content: m.content,
+      expression: m.expression,
+      sprite,
+      seq: m.seq,
+      ...(m.voiceClipId ? { voiceClipId: m.voiceClipId } : {}),
+    };
   });
 
   const chapter = [...state.chapters].reverse().find((c) => c.startedTurn <= turn) ?? null;

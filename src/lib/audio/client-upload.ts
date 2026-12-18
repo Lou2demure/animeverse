@@ -1,5 +1,5 @@
 import { beginAudioUploadAction, finishAudioUploadAction } from "@/lib/audio/actions";
-import { AUDIO_FORMATS_TEXT, MAX_AUDIO_BYTES, type AudioAsset, type AudioMeta } from "@/lib/audio/schemas";
+import { AUDIO_FORMATS_TEXT, MAX_AUDIO_BYTES, MAX_VOICE_BYTES, type AudioAsset, type AudioMeta } from "@/lib/audio/schemas";
 import { formatBytes } from "@/lib/utils/format";
 
 /**
@@ -20,13 +20,16 @@ export function audioExtension(name: string) {
 }
 
 /** Quick check before anything is read or sent. The server checks the bytes again. */
-export function precheckAudio(file: File): string | null {
+export function precheckAudio(file: File, opts: { voice?: boolean } = {}): string | null {
   if (file.size === 0) return "That file is empty.";
   const ext = audioExtension(file.name);
   const okType = file.type.startsWith("audio/") || ext in EXT_MIME;
   if (!okType) return `"${file.name}" isn't a sound file. Use ${AUDIO_FORMATS_TEXT}.`;
   if (!(ext in EXT_MIME) && !/^audio\/(mpeg|mp3|wav|x-wav|wave|vnd\.wave|ogg|mp4|x-m4a|aac)$/.test(file.type)) {
     return `"${file.name}" is a sound format that isn't supported. Use ${AUDIO_FORMATS_TEXT}.`;
+  }
+  if (opts.voice && file.size > MAX_VOICE_BYTES) {
+    return `"${file.name}" is ${formatBytes(file.size)}, over the ${Math.round(MAX_VOICE_BYTES / 1024 / 1024)} MB limit for voice clips. Voice barks are usually a few seconds long; an MP3 or OGG version is much smaller.`;
   }
   if (file.size > MAX_AUDIO_BYTES) {
     return `"${file.name}" is ${formatBytes(file.size)}, over the ${Math.round(MAX_AUDIO_BYTES / 1024 / 1024)} MB limit for sound files. An MP3 or OGG version is usually much smaller than WAV.`;
@@ -61,11 +64,11 @@ async function sha256Hex(file: Blob): Promise<string> {
 }
 
 export async function uploadAudioFile(file: File, opts: { meta?: Partial<AudioMeta>; replaceId?: string } = {}): Promise<AudioUploadOutcome> {
-  const problem = precheckAudio(file);
+  const problem = precheckAudio(file, { voice: opts.meta?.category === "voice" });
   if (problem) return { ok: false, error: problem };
   try {
     const [durationMs, contentHash] = await Promise.all([measureDuration(file), sha256Hex(file)]);
-    const begin = await beginAudioUploadAction({ fileName: file.name, size: file.size, contentHash, replaceId: opts.replaceId });
+    const begin = await beginAudioUploadAction({ fileName: file.name, size: file.size, contentHash, replaceId: opts.replaceId, meta: opts.meta });
     if (!begin.ok) return begin;
     const next = begin.data.next;
     if (next.mode === "duplicate") return { ok: true, asset: next.asset, duplicate: true };
