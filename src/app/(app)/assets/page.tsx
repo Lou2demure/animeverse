@@ -5,7 +5,7 @@ import { CharacterArt } from "@/components/assets/character-art";
 import { formatBytes } from "@/lib/utils/format";
 import { LibraryManager } from "@/components/assets/library-manager";
 import { AudioLibrary } from "@/components/audio/audio-library";
-import { MAX_AUDIO_FILES, MAX_AUDIO_TOTAL_BYTES } from "@/lib/audio/schemas";
+import { MAX_AUDIO_FILES, MAX_AUDIO_TOTAL_BYTES, isLibrarySound } from "@/lib/audio/schemas";
 import { PackManager } from "@/components/assets/pack-manager";
 import { PageHeader } from "@/components/layout/page-header";
 import { AssetImage } from "@/components/ui/asset-image";
@@ -53,13 +53,16 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
   ]);
 
   const allImages = Object.values(imagesByCharacter).flat();
+  // Character voice clips live in the character editor; they only count toward storage here.
+  const library = audio.assets.filter(isLibrarySound);
+  const voiceClips = audio.assets.filter((a) => !isLibrarySound(a));
   const files = allImages.length + backgrounds.length + illustrations.length + audio.assets.length;
   const bytes = [...allImages, ...backgrounds, ...illustrations].reduce((n, a) => n + (a.byteSize ?? 0), 0) + audio.assets.reduce((n, a) => n + a.byteSize, 0);
   const counts: Record<TabId, number> = {
     characters: allImages.length,
     backgrounds: backgrounds.length,
     illustrations: illustrations.length,
-    audio: audio.assets.length,
+    audio: library.length,
     packs: packs.length,
   };
   const selectedId = typeof sp.character === "string" && characters.some((c) => c.id === sp.character) ? sp.character : characters[0]?.id;
@@ -153,8 +156,15 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
       {tab === "audio" &&
         (audio.ok ? (
           <AudioLibrary
-            assets={audio.assets}
-            usage={{ files: audio.assets.length, bytes: audio.assets.reduce((n, a) => n + a.byteSize, 0), maxFiles: MAX_AUDIO_FILES, maxBytes: MAX_AUDIO_TOTAL_BYTES }}
+            assets={library}
+            usage={{
+              files: library.length,
+              bytes: audio.assets.reduce((n, a) => n + a.byteSize, 0),
+              voiceClips: voiceClips.length,
+              voiceBytes: voiceClips.reduce((n, a) => n + a.byteSize, 0),
+              maxFiles: MAX_AUDIO_FILES,
+              maxBytes: MAX_AUDIO_TOTAL_BYTES,
+            }}
           />
         ) : (
           <EmptyState icon={<HardDrive className="h-8 w-8" />} title="Audio isn't available yet" body="The audio library needs a database update (migration 0023). Your images and stories are not affected." />

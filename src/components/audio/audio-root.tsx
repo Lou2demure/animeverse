@@ -2,7 +2,8 @@
 
 import { useEffect } from "react";
 import { getAudioEngine } from "@/lib/audio/engine";
-import { UI_SOUND_EVENT_VALUES, type AudioSettings, type UiSoundEvent } from "@/lib/audio/schemas";
+import { UI_SOUND_EVENT_VALUES, audioSettingsSchema, type AudioSettings, type UiSoundEvent } from "@/lib/audio/schemas";
+import { savePendingSettings, takePendingSettings } from "./use-audio";
 
 /**
  * Mounted once per page area (app shell, play screen, replay screen):
@@ -20,7 +21,13 @@ export function AudioRoot({ settings }: { settings?: AudioSettings }) {
   const saved = settings ? JSON.stringify(settings) : null;
   useEffect(() => {
     const engine = getAudioEngine();
-    if (saved) engine.setSettings(JSON.parse(saved));
+    // A change made just before the last page closed (still unsaved) wins, and is saved now.
+    const pending = takePendingSettings();
+    if (pending) {
+      const s = audioSettingsSchema.parse(pending);
+      engine.setSettings(s);
+      void savePendingSettings(s);
+    } else if (saved) engine.setSettings(JSON.parse(saved));
     engine.installUnlock();
   }, [saved]);
 

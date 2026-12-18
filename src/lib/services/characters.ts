@@ -5,6 +5,7 @@ import { NotFoundError, type DataRepository } from "@/lib/data/repository";
 import type { AppUser } from "@/lib/data/types";
 import { getFileStorage } from "@/lib/storage";
 import { copyCharacterImages, UserFacingError } from "./assets";
+import { removeAudioFiles, voiceFilesOf } from "./audio";
 import { sniffImage } from "@/lib/utils/image-sniff";
 
 /** Character operations that touch both the database and file storage. */
@@ -15,7 +16,9 @@ export { UserFacingError, uploadCharacterImage, deleteCharacterImage } from "./a
 export async function deleteCharacter(ctx: Ctx, characterId: string) {
   const character = await ctx.repo.getCharacter(characterId);
   if (!character) throw new NotFoundError("Character");
+  const voiceFiles = await voiceFilesOf(ctx, characterId);
   await ctx.repo.deleteCharacter(characterId);
+  await removeAudioFiles(voiceFiles);
   const keys = character.images.flatMap((i) => [i.storagePath, i.thumbnailPath ?? ""]).filter(Boolean);
   if (keys.length) {
     await getFileStorage().remove("character-images", keys).catch((e) => console.error("[storage] orphaned files", e));

@@ -9,11 +9,14 @@ import {
   audioMetaSchema,
   parseLocationAudio,
   type AudioAsset,
-  type AudioCategory,
+  type StoredAudioCategory,
+  type AudioMetaPatch,
+  audioMetaPatchSchema,
   type AudioMeta,
   type SceneAudioCatalog,
   type StoredAudioFile,
 } from "@/lib/audio/schemas";
+import { isVoiceEmotion } from "@/lib/voice/emotions";
 import { dialogueThemeSchema, parseCharacterDisplay, parseLocationDisplay, type StageDisplay } from "@/lib/visuals/display";
 import { StoryConflictError, type EndingKind, type KnowledgeHow, type StoryInit, type StorySnapshot, type StoryState, type TurnDelta } from "@/lib/story/types";
 import {
@@ -114,15 +117,20 @@ const LIBRARY_COLS = {
   illustration: `id, name, description, tags, character_ids, created_at, updated_at, ${FILE_COLS}`,
 } as const;
 const LIBRARY_TABLE = { background: "backgrounds", illustration: "illustrations" } as const;
-const AUDIO_COLS = "id, name, category, tags, storage_path, content_type, byte_size, duration_ms, content_hash, created_at, updated_at";
+const AUDIO_BASE_COLS = "id, name, category, tags, storage_path, content_type, byte_size, duration_ms, content_hash, created_at, updated_at";
+const AUDIO_COLS = `${AUDIO_BASE_COLS}, character_id, voice_emotion`;
+/** Postgres "undefined column": the voice migration (0024) isn't applied yet. */
+const isMissingColumn = (e: { code?: string } | null) => e?.code === "42703";
 
 function toAudioAsset(row: unknown): AudioAsset {
   const r = row as Record<string, unknown>;
   return {
     id: r.id as string,
     name: r.name as string,
-    category: (["music", "ui", "ambience"].includes(r.category as string) ? r.category : "music") as AudioCategory,
+    category: (["music", "ui", "ambience", "voice"].includes(r.category as string) ? r.category : "music") as StoredAudioCategory,
     tags: (r.tags as string[]) ?? [],
+    characterId: (r.character_id as string | null | undefined) ?? null,
+    emotion: isVoiceEmotion(r.voice_emotion) ? r.voice_emotion : null,
     storagePath: r.storage_path as string,
     contentType: r.content_type as string,
     byteSize: Number(r.byte_size) || 0,
@@ -713,43 +721,93 @@ export class SupabaseRepository implements DataRepository {
   }
 
   // ---- audio library -------------------------------------------------------
-  async listAudioAssets(category?: AudioCategory) {
-    let q = this.db.from("audio_assets").select(AUDIO_COLS).eq("owner_id", this.userId);
-    if (category) q = q.eq("category", category);
-    const { data, error } = await q.order("updated_at", { ascending: false }).limit(500);
-    if (error) fail("List sounds", error);
-    return (data ?? []).map(toAudioAsset);
+  /**
+   * Reads audio rows. Before migration 0024 the voice columns don't exist:
+   * fall back to the Phase 1 columns so the audio library keeps working.
+   */
+  private async audioRows(build: (cols: string) => PromiseLike<{ data: unknown; error: { code?: string; message: string } | null }>, what: string) {
+    let res = await build(AUDIO_COLS);
+    if (isMissingColumn(res.error)) res = await build(AUDIO_BASE_COLS);
+    if (res.error) fail(what, res.error);
+    return res.data;
+  }
+
+  async listAudioAssets(category?: StoredAudioCategory) {
+    const data = await this.audioRows((cols) => {
+      let q = this.db.from("audio_assets").select(cols).eq("owner_id", this.userId);
+      if (category) q = q.eq("category", category);
+      return q.order("updated_at", { ascending: false }).limit(2000);
+    }, "List sounds");
+    return ((data as unknown[]) ?? []).map(toAudioAsset);
   }
 
   async getAudioAsset(id: string) {
-    const { data, error } = await this.db.from("audio_assets").select(AUDIO_COLS).eq("id", id).eq("owner_id", this.userId).maybeSingle();
-    if (error) fail("Load sound", error);
+    const data = await this.audioRows((cols) => this.db.from("audio_assets").select(cols).eq("id", id).eq("owner_id", this.userId).maybeSingle(), "Load sound");
     return data ? toAudioAsset(data) : null;
   }
 
-  async findAudioAssetByHash(contentHash: string) {
-    const { data, error } = await this.db.from("audio_assets").select(AUDIO_COLS).eq("owner_id", this.userId).eq("content_hash", contentHash).limit(1).maybeSingle();
-    if (error) fail("Load sound", error);
+  async findAudioAssetByHash(contentHash: string, scope: { characterId: string | null }) {
+    const data = await this.audioRows((cols) => {
+      let q = this.db.from("audio_assets").select(cols).eq("owner_id", this.userId).eq("content_hash", contentHash);
+      if (cols === AUDIO_COLS) q = scope.characterId ? q.eq("character_id", scope.characterId) : q.is("character_id", null);
+      return q.limit(1).maybeSingle();
+    }, "Load sound");
     return data ? toAudioAsset(data) : null;
   }
 
   async addAudioAsset(file: StoredAudioFile, meta: AudioMeta) {
     const m = audioMetaSchema.parse(meta);
+    const voice = m.category === "voice" ? { character_id: m.characterId, voice_emotion: m.emotion } : {};
     const { data, error } = await this.db
       .from("audio_assets")
-      .insert({ owner_id: this.userId, ...audioFileRow(file), name: m.name, category: m.category, tags: m.tags })
-      .select(AUDIO_COLS)
+      .insert({ owner_id: this.userId, ...audioFileRow(file), name: m.name, category: m.category, tags: m.tags, ...voice })
+      .select(m.category === "voice" ? AUDIO_COLS : AUDIO_BASE_COLS)
       .single();
+    if (error?.code === "23503") throw new NotFoundError("Character");
+    if (isMissingColumn(error) || error?.code === "23514") {
+      if (m.category === "voice") throw new UserFacingError("Character voices need a database update (migration 0024) before clips can be added.");
+    }
     if (error || !data) fail("Add sound", error);
     return toAudioAsset(data);
   }
 
-  async updateAudioAsset(id: string, meta: Partial<AudioMeta>) {
-    const m = audioMetaSchema.partial().parse(meta);
-    const patch = Object.fromEntries(Object.entries({ name: m.name, category: m.category, tags: m.tags }).filter(([, v]) => v !== undefined));
-    const { data, error } = await this.db.from("audio_assets").update(patch).eq("id", id).eq("owner_id", this.userId).select("id");
+  async updateAudioAsset(id: string, patch: AudioMetaPatch) {
+    const m = audioMetaPatchSchema.parse(patch);
+    const current = await this.getAudioAsset(id);
+    if (!current) throw new NotFoundError("Sound");
+    const isVoice = current.category === "voice";
+    const row = { name: m.name, tags: m.tags, category: isVoice ? undefined : m.category, voice_emotion: isVoice ? m.emotion : undefined };
+    const update = Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined && v !== null));
+    const { data, error } = await this.db.from("audio_assets").update(update).eq("id", id).eq("owner_id", this.userId).select("id");
     if (error) fail("Update sound", error);
     if (!data?.length) throw new NotFoundError("Sound");
+  }
+
+  async listVoiceClips(characterIds?: string[]) {
+    if (characterIds && !characterIds.length) return [];
+    let q = this.db.from("audio_assets").select(AUDIO_COLS).eq("owner_id", this.userId).eq("category", "voice");
+    if (characterIds) q = q.in("character_id", characterIds);
+    const { data, error } = await q.order("created_at").limit(5000);
+    if (isMissingColumn(error) || error?.code === "22P02") return [];
+    if (error) fail("List voice clips", error);
+    return ((data as unknown[]) ?? []).map(toAudioAsset);
+  }
+
+  async setMessageVoice(sessionId: string, seq: number, clipId: string | null) {
+    const { data: row, error } = await this.db
+      .from("dialogue_messages")
+      .select("meta")
+      .eq("session_id", sessionId)
+      .eq("seq", seq)
+      .eq("owner_id", this.userId)
+      .maybeSingle();
+    if (error) fail("Load line", error);
+    if (!row) throw new NotFoundError("Line");
+    const meta = { ...((row.meta as Record<string, unknown> | null) ?? {}) };
+    if (clipId) meta.voiceClipId = clipId;
+    else delete meta.voiceClipId;
+    const { error: upd } = await this.db.from("dialogue_messages").update({ meta }).eq("session_id", sessionId).eq("seq", seq).eq("owner_id", this.userId);
+    if (upd) fail("Save line voice", upd);
   }
 
   async replaceAudioAssetFile(id: string, file: StoredAudioFile) {
@@ -882,7 +940,7 @@ export class SupabaseRepository implements DataRepository {
     if (error) fail("Load story", error);
     if (!s) return null;
     const [msgs, chars, rels, flags, cons, cmem, smem, events, chaps, npc, saves] = await Promise.all([
-      this.db.from("dialogue_messages").select("seq, turn, kind, speaker_character_id, speaker_name, content, expression").eq("session_id", id).order("seq", { ascending: false }).limit(messageLimit),
+      this.db.from("dialogue_messages").select("seq, turn, kind, speaker_character_id, speaker_name, content, expression, meta").eq("session_id", id).order("seq", { ascending: false }).limit(messageLimit),
       this.db.from("character_states").select("character_id, is_present, emotional_state, current_outfit, current_goals, whereabouts").eq("session_id", id),
       this.db.from("relationship_states").select("subject_character_id, label, friendship, affection, trust, romance, respect, rivalry, hostility, jealousy").eq("session_id", id).is("target_character_id", null),
       this.db.from("story_flags").select("key, value").eq("session_id", id),
@@ -930,6 +988,7 @@ export class SupabaseRepository implements DataRepository {
         speakerName: m.speaker_name,
         content: m.content,
         expression: m.expression,
+        voiceClipId: typeof (m.meta as { voiceClipId?: unknown } | null)?.voiceClipId === "string" ? ((m.meta as { voiceClipId: string }).voiceClipId) : null,
       })),
       characters: (chars.data ?? []).map((c) => ({
         characterId: c.character_id,

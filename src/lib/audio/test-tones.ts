@@ -24,12 +24,12 @@ function wav(samples: Float32Array, rate: number): Blob {
 
 const cache = new Map<string, string>();
 
-/** A gentle arpeggio (music) or soft filtered noise like rain (ambience), about 3 seconds. */
-export function testToneUrl(kind: "music" | "ambience"): string {
+/** A gentle arpeggio (music), soft filtered noise like rain (ambience) or a short rising "hm?" (voice). */
+export function testToneUrl(kind: "music" | "ambience" | "voice"): string {
   const hit = cache.get(kind);
   if (hit) return hit;
   const rate = 22050;
-  const len = rate * 3;
+  const len = kind === "voice" ? Math.round(rate * 0.6) : rate * 3;
   const out = new Float32Array(len);
   if (kind === "music") {
     const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 659.25];
@@ -39,6 +39,16 @@ export function testToneUrl(kind: "music" | "ambience"): string {
       const t = (i % per) / rate;
       const env = Math.exp(-t * 3) * Math.min(1, t * 200);
       out[i] = 0.35 * env * Math.sin(2 * Math.PI * notes[n] * (i / rate));
+    }
+  } else if (kind === "voice") {
+    // A voice-like vowel: a gliding pitch with a few harmonics.
+    let phase = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / rate;
+      const f = 220 + 90 * (t / 0.6);
+      phase += (2 * Math.PI * f) / rate;
+      const env = Math.min(1, t * 30) * Math.min(1, (len - i) / (rate * 0.12));
+      out[i] = 0.3 * env * (Math.sin(phase) + 0.5 * Math.sin(2 * phase) + 0.25 * Math.sin(3 * phase));
     }
   } else {
     let last = 0;

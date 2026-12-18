@@ -8,11 +8,13 @@ import { NotFoundError, type AssetUsage, type DataRepository, type TurnStage } f
 import { RECORDING_FORMAT_VERSION, type NewRecording, type RecordingPatch, type StoredRecording } from "@/lib/replay/format";
 import { applyDeltaToState } from "@/lib/story/delta";
 import {
+  audioMetaPatchSchema,
   audioMetaSchema,
   parseLocationAudio,
   type AudioAsset,
-  type AudioCategory,
   type AudioMeta,
+  type AudioMetaPatch,
+  type StoredAudioCategory,
   type SceneAudioCatalog,
   type StoredAudioFile,
 } from "@/lib/audio/schemas";
@@ -54,6 +56,9 @@ import {
  * exercised without Supabase. Not for production: no concurrency across
  * server instances, and on serverless hosts the data lives in /tmp.
  */
+/** Sounds saved before voice clips existed have no character or emotion. */
+const normAudio = (a: AudioAsset): AudioAsset => ({ ...a, characterId: a.characterId ?? null, emotion: a.emotion ?? null });
+
 export type DemoDocument = {
   version: 5;
   profile: Profile;
@@ -266,6 +271,8 @@ export class DemoRepository implements DataRepository {
       // Same as ON DELETE CASCADE on scenario_characters / relationships.
       for (const ill of d.illustrations) ill.characterIds = ill.characterIds.filter((c) => c !== id);
       dropFromPacks(d, "character", id);
+      // ON DELETE CASCADE: the character's voice clips (the service removes their files).
+      if (d.audio) d.audio = d.audio.filter((a) => a.characterId !== id);
       for (const s of d.scenarios) {
         s.cast = s.cast.filter((m) => m.characterId !== id);
         for (const l of s.illustrationLinks) l.characterIds = l.characterIds.filter((c) => c !== id);
@@ -421,36 +428,61 @@ export class DemoRepository implements DataRepository {
   }
 
   // ---- audio library -------------------------------------------------------
-  async listAudioAssets(category?: AudioCategory) {
+  async listAudioAssets(category?: StoredAudioCategory) {
     const d = await this.read();
-    return [...(d.audio ?? [])].filter((a) => !category || a.category === category).sort(byUpdatedDesc);
+    return (d.audio ?? []).map(normAudio).filter((a) => !category || a.category === category).sort(byUpdatedDesc);
   }
 
   async getAudioAsset(id: string) {
     const d = await this.read();
-    return d.audio?.find((a) => a.id === id) ?? null;
+    const a = d.audio?.find((x) => x.id === id);
+    return a ? normAudio(a) : null;
   }
 
-  async findAudioAssetByHash(contentHash: string) {
+  async findAudioAssetByHash(contentHash: string, scope: { characterId: string | null }) {
     const d = await this.read();
-    return d.audio?.find((a) => a.contentHash === contentHash) ?? null;
+    const a = (d.audio ?? []).map(normAudio).find((x) => x.contentHash === contentHash && x.characterId === scope.characterId);
+    return a ?? null;
   }
 
   async addAudioAsset(file: StoredAudioFile, meta: AudioMeta) {
     const m = audioMetaSchema.parse(meta);
     return this.mutate((d) => {
+      // Same as the composite foreign key: only your own, existing character.
+      if (m.characterId && !d.characters.some((c) => c.id === m.characterId)) throw new NotFoundError("Character");
       const asset: AudioAsset = { ...m, ...file, id: crypto.randomUUID(), createdAt: now(), updatedAt: now() };
       (d.audio ??= []).push(asset);
       return asset;
     });
   }
 
-  async updateAudioAsset(id: string, meta: Partial<AudioMeta>) {
-    const m = audioMetaSchema.partial().parse(meta);
+  async updateAudioAsset(id: string, patch: AudioMetaPatch) {
+    const m = audioMetaPatchSchema.parse(patch);
     await this.mutate((d) => {
       const a = d.audio?.find((x) => x.id === id);
       if (!a) throw new NotFoundError("Sound");
-      Object.assign(a, Object.fromEntries(Object.entries(m).filter(([, v]) => v !== undefined)), { updatedAt: now() });
+      const isVoice = a.category === "voice";
+      // A voice clip stays a voice clip (emotion can change); library sounds have no emotion.
+      const clean = { name: m.name, tags: m.tags, category: isVoice ? undefined : m.category, emotion: isVoice && m.emotion ? m.emotion : undefined };
+      Object.assign(a, Object.fromEntries(Object.entries(clean).filter(([, v]) => v !== undefined)), { updatedAt: now() });
+    });
+  }
+
+  async listVoiceClips(characterIds?: string[]) {
+    const d = await this.read();
+    return (d.audio ?? [])
+      .map(normAudio)
+      .filter((a) => a.category === "voice" && a.characterId && (!characterIds || characterIds.includes(a.characterId)))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  async setMessageVoice(sessionId: string, seq: number, clipId: string | null) {
+    await this.mutate((d) => {
+      const s = d.stories.find((x) => x.session.id === sessionId);
+      const m = s?.messages.find((x) => x.seq === seq);
+      if (!m) throw new NotFoundError("Line");
+      if (clipId) m.voiceClipId = clipId;
+      else delete m.voiceClipId;
     });
   }
 

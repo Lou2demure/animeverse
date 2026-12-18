@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
-import { audioMetaSchema, audioSettingsSchema, type AudioAsset, type AudioSettings } from "@/lib/audio/schemas";
+import { audioMetaPatchSchema, audioSettingsSchema, isLibrarySound, type AudioAsset, type AudioSettings } from "@/lib/audio/schemas";
 import { beginAudioUpload, deleteAudio, finishAudioUpload, type AudioUploadResult, type BeginAudioUpload } from "@/lib/services/audio";
 import { toActionError, type ActionResult } from "@/lib/utils/action-result";
 
@@ -11,6 +11,7 @@ const id = z.uuid();
 
 function revalidateAudio() {
   revalidatePath("/assets");
+  revalidatePath("/characters", "layout");
 }
 
 const beginSchema = z.object({
@@ -18,6 +19,7 @@ const beginSchema = z.object({
   size: z.number().int().min(0),
   contentHash: z.string().max(64),
   replaceId: z.uuid().optional(),
+  meta: z.record(z.string(), z.unknown()).optional(),
 });
 
 /** Step 1 of an upload: checks size, quota and duplicates, and (on Supabase) returns a one-time direct-upload token. */
@@ -57,7 +59,7 @@ export async function finishAudioUploadAction(input: unknown): Promise<ActionRes
 export async function updateAudioAction(assetId: string, meta: unknown): Promise<ActionResult> {
   const session = await requireSession();
   if (!id.safeParse(assetId).success) return { ok: false, error: "Invalid sound." };
-  const parsed = audioMetaSchema.partial().safeParse(meta);
+  const parsed = audioMetaPatchSchema.safeParse(meta);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid details." };
   try {
     await session.repo.updateAudioAsset(assetId, parsed.data);
@@ -84,7 +86,7 @@ export async function deleteAudioAction(assetId: string): Promise<ActionResult> 
 export async function listAudioAction(): Promise<ActionResult<AudioAsset[]>> {
   const session = await requireSession();
   try {
-    return { ok: true, data: await session.repo.listAudioAssets() };
+    return { ok: true, data: (await session.repo.listAudioAssets()).filter(isLibrarySound) };
   } catch (err) {
     return toActionError(err, "listAudio");
   }

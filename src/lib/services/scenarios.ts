@@ -28,7 +28,7 @@ export async function getVisualLibrary(repo: DataRepository): Promise<VisualLibr
     repo.listLibraryAssets("illustration"),
     repo.listAllCharacterImages(),
     // null until the audio migration is applied: the editor then says so instead of failing.
-    repo.listAudioAssets().catch((err) => {
+    repo.listAudioAssets().then((a) => a.filter((x) => x.category !== "voice")).catch((err) => {
       console.error("[scenarios] audio library unavailable", err);
       return null;
     }),

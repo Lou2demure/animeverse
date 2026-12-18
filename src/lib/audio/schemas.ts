@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { VOICE_EMOTION_VALUES, type VoiceEmotion } from "@/lib/voice/emotions";
+import { DEFAULT_VOICE_FREQUENCY, VOICE_FREQUENCY_VALUES } from "@/lib/voice/select";
 
 /**
  * Audio: the user's own music and sound effects (an audio library), the
@@ -18,7 +20,15 @@ export const AUDIO_CATEGORIES = [
 ] as const;
 export type AudioCategory = (typeof AUDIO_CATEGORIES)[number]["value"];
 export const AUDIO_CATEGORY_VALUES = AUDIO_CATEGORIES.map((c) => c.value) as [AudioCategory, ...AudioCategory[]];
-export const audioCategoryLabel = (c: AudioCategory) => AUDIO_CATEGORIES.find((x) => x.value === c)?.label ?? c;
+export const audioCategoryLabel = (c: StoredAudioCategory) => (c === "voice" ? "Character voice" : (AUDIO_CATEGORIES.find((x) => x.value === c)?.label ?? c));
+/**
+ * Every category a stored sound can have. "voice" clips belong to one
+ * character (their voice library, edited in the character editor) and are
+ * kept out of the Audio library and the scene pickers.
+ */
+export type StoredAudioCategory = AudioCategory | "voice";
+export const STORED_AUDIO_CATEGORY_VALUES = [...AUDIO_CATEGORY_VALUES, "voice"] as [StoredAudioCategory, ...StoredAudioCategory[]];
+export const isLibrarySound = (a: { category: StoredAudioCategory }) => a.category !== "voice";
 
 // ---------------------------------------------------------------------------
 // Limits. The live site runs on Supabase's free plan (1 GB of storage for
@@ -28,6 +38,9 @@ export const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
 export const MAX_AUDIO_FILES = 150;
 export const MAX_AUDIO_TOTAL_BYTES = 250 * 1024 * 1024;
 export const MAX_AUDIO_DURATION_MS = 30 * 60 * 1000;
+/** Voice clips are short barks: smaller files, and their own count per character (bytes share the audio total). */
+export const MAX_VOICE_BYTES = 5 * 1024 * 1024;
+export const MAX_VOICE_CLIPS_PER_CHARACTER = 100;
 
 export const AUDIO_ACCEPT = "audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/wave,audio/ogg,audio/mp4,audio/x-m4a,audio/aac,.mp3,.wav,.ogg,.oga,.m4a";
 export const AUDIO_FORMATS_TEXT = "MP3, WAV, OGG or M4A";
@@ -41,12 +54,22 @@ const tagList = z
   .default([])
   .transform((items) => [...new Set(items.map((i) => i.toLowerCase()))]);
 
-export const audioMetaSchema = z.object({
+const audioMetaFields = z.object({
   name: z.string().trim().min(1, "Give the sound a name").max(80),
-  category: z.enum(AUDIO_CATEGORY_VALUES).default("music"),
+  category: z.enum(STORED_AUDIO_CATEGORY_VALUES).default("music"),
   tags: tagList,
+  /** Voice clips only: whose voice, and which emotion it's filed under. */
+  characterId: z.uuid().nullable().default(null),
+  emotion: z.enum(VOICE_EMOTION_VALUES).nullable().default(null),
 });
+export const audioMetaSchema = audioMetaFields.superRefine((m, ctx) => {
+  if (m.category === "voice" && (!m.characterId || !m.emotion)) ctx.addIssue({ code: "custom", message: "A voice clip needs a character and an emotion." });
+  if (m.category !== "voice" && (m.characterId || m.emotion)) ctx.addIssue({ code: "custom", message: "Only voice clips belong to a character." });
+});
+export const audioMetaPatchSchema = audioMetaFields.pick({ name: true, tags: true, emotion: true }).partial().extend({ category: z.enum(AUDIO_CATEGORY_VALUES).optional() });
 export type AudioMeta = z.infer<typeof audioMetaSchema>;
+export type AudioMetaPatch = z.infer<typeof audioMetaPatchSchema>;
+export type { VoiceEmotion };
 
 export type StoredAudioFile = {
   storagePath: string;
@@ -232,6 +255,9 @@ export const audioSettingsSchema = z
     sfxEnabled: flag(true),
     ambienceEnabled: flag(true),
     muted: flag(false),
+    voice: level(0.9),
+    voiceEnabled: flag(true),
+    voiceFrequency: z.enum(VOICE_FREQUENCY_VALUES).catch(DEFAULT_VOICE_FREQUENCY).default(DEFAULT_VOICE_FREQUENCY),
     uiSounds: z
       .record(z.string(), z.unknown())
       .catch({})
@@ -244,7 +270,20 @@ export const audioSettingsSchema = z
         ) as Partial<Record<UiSoundEvent, UiSoundChoice>>,
       ),
   })
-  .catch({ master: 0.8, music: 0.7, sfx: 0.6, ambience: 0.7, musicEnabled: true, sfxEnabled: true, ambienceEnabled: true, muted: false, uiSounds: {} });
+  .catch({
+    master: 0.8,
+    music: 0.7,
+    sfx: 0.6,
+    ambience: 0.7,
+    musicEnabled: true,
+    sfxEnabled: true,
+    ambienceEnabled: true,
+    muted: false,
+    voice: 0.9,
+    voiceEnabled: true,
+    voiceFrequency: DEFAULT_VOICE_FREQUENCY,
+    uiSounds: {},
+  });
 export type AudioSettings = z.infer<typeof audioSettingsSchema>;
 export const DEFAULT_AUDIO_SETTINGS: AudioSettings = audioSettingsSchema.parse({});
 
@@ -252,14 +291,30 @@ export function uiSoundFor(settings: AudioSettings, event: UiSoundEvent): UiSoun
   return settings.uiSounds[event] ?? { kind: "builtin", set: "soft" };
 }
 
-export type AudioChannel = "music" | "sfx" | "ambience";
+export type AudioChannel = "music" | "sfx" | "ambience" | "voice";
 
 /** Final volume for a channel (0–1), after master, the channel toggle and mute. */
 export function channelVolume(s: AudioSettings, channel: AudioChannel): number {
   if (s.muted) return 0;
-  const enabled = channel === "music" ? s.musicEnabled : channel === "sfx" ? s.sfxEnabled : s.ambienceEnabled;
+  const enabled = channel === "music" ? s.musicEnabled : channel === "sfx" ? s.sfxEnabled : channel === "voice" ? s.voiceEnabled : s.ambienceEnabled;
   if (!enabled) return 0;
   return clamp01(s.master * s[channel]);
 }
 
 export const clamp01 = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
+
+/** A voice clip as the player and editor use it (file URL instead of a storage path). */
+export function toVoiceClip(a: AudioAsset): import("@/lib/voice/select").VoiceClip | null {
+  if (a.category !== "voice" || !a.characterId || !a.emotion) return null;
+  return { id: a.id, characterId: a.characterId, name: a.name, emotion: a.emotion, src: audioUrl(a.storagePath), durationMs: a.durationMs };
+}
+
+/** Voice clips grouped by character, for the player and replays. */
+export function voiceClipsByCharacter(assets: AudioAsset[]): Record<string, import("@/lib/voice/select").VoiceClip[]> {
+  const out: Record<string, import("@/lib/voice/select").VoiceClip[]> = {};
+  for (const a of assets) {
+    const c = toVoiceClip(a);
+    if (c) (out[c.characterId] ??= []).push(c);
+  }
+  return out;
+}

@@ -6,6 +6,7 @@ import { requireSession } from "@/lib/auth/session";
 import { loadStoryCatalog } from "@/lib/story/catalog";
 import { toPlayView } from "@/lib/story/view";
 import { carriedSceneMusic } from "@/lib/audio/carry";
+import { voiceClipsByCharacter } from "@/lib/audio/schemas";
 
 /** Story and image-description AI calls run as server actions on this page; give them room on Vercel. */
 export const maxDuration = 300;
@@ -23,11 +24,18 @@ export default async function PlayPage({ params }: PageProps<"/play/[id]">) {
   const state = await repo.getStory(id);
   if (!state) notFound();
   const [catalog, profile] = await Promise.all([loadStoryCatalog(repo, state, { withDisplay: true }), repo.getProfile()]);
-  const carriedMusic = await carriedSceneMusic(repo, state, catalog.audio);
+  const [carriedMusic, voiceClips] = await Promise.all([
+    carriedSceneMusic(repo, state, catalog.audio),
+    // Each cast member's own voice library (none yet, or no migration: the story just has no voices).
+    repo.listVoiceClips(catalog.characters.map((c) => c.id)).catch((err) => {
+      console.error("[voice] voice clips unavailable", err);
+      return [];
+    }),
+  ]);
   return (
     <>
       <AudioRoot settings={profile.settings.audio} />
-      <PlayScreen key={state.session.id} view={toPlayView(state)} catalog={catalog} settings={profile.settings} carriedMusic={carriedMusic} />
+      <PlayScreen key={state.session.id} view={toPlayView(state)} catalog={catalog} settings={profile.settings} carriedMusic={carriedMusic} voices={voiceClipsByCharacter(voiceClips)} />
     </>
   );
 }

@@ -8,6 +8,8 @@ import {
   MAX_AUDIO_DURATION_MS,
   MAX_AUDIO_FILES,
   MAX_AUDIO_TOTAL_BYTES,
+  MAX_VOICE_BYTES,
+  MAX_VOICE_CLIPS_PER_CHARACTER,
   audioMetaSchema,
   audioNameFromFile,
   type AudioAsset,
@@ -50,18 +52,41 @@ function clampDuration(ms: unknown): number | null {
 
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
-function sizeError(size: number): string | null {
+type Scope = { voice: boolean; characterId: string | null };
+
+/** Library sound or one character's voice clip: decides limits and duplicate checks. */
+function scopeOf(meta: Partial<AudioMeta> | undefined, replacing?: AudioAsset | null): Scope {
+  if (replacing) return { voice: replacing.category === "voice", characterId: replacing.characterId };
+  const voice = meta?.category === "voice";
+  return { voice, characterId: voice ? (meta?.characterId ?? null) : null };
+}
+
+function sizeError(size: number, scope?: Scope): string | null {
   if (size <= 0) return "That file is empty.";
+  if (scope?.voice && size > MAX_VOICE_BYTES) {
+    return `That clip is ${MB(size)}, over the ${Math.round(MAX_VOICE_BYTES / 1024 / 1024)} MB limit for voice clips. Voice barks are usually a few seconds long; an MP3 or OGG version is much smaller.`;
+  }
   if (size > MAX_AUDIO_BYTES) {
     return `That file is ${MB(size)}, over the ${AUDIO_LIMIT_TEXT} limit for sound files. Try an MP3 or OGG version, which are much smaller than WAV.`;
   }
   return null;
 }
 
+/** A voice clip must belong to one of the user's own characters. */
+async function checkCharacter(ctx: Ctx, scope: Scope) {
+  if (!scope.voice) return;
+  if (!scope.characterId || !(await ctx.repo.getCharacter(scope.characterId))) throw new NotFoundError("Character");
+}
+
 /** Room left in the user's audio quota for a new file of `size` bytes (replacing `replacing` frees its size). */
-async function checkQuota(ctx: Ctx, size: number, replacing?: AudioAsset) {
+async function checkQuota(ctx: Ctx, size: number, replacing?: AudioAsset, scope?: Scope) {
   const all = await ctx.repo.listAudioAssets();
-  if (!replacing && all.length >= MAX_AUDIO_FILES) {
+  if (!replacing && scope?.voice) {
+    const clips = all.filter((a) => a.category === "voice" && a.characterId === scope.characterId).length;
+    if (clips >= MAX_VOICE_CLIPS_PER_CHARACTER) {
+      throw new UserFacingError(`A character can have up to ${MAX_VOICE_CLIPS_PER_CHARACTER} voice clips. Delete some to make room.`);
+    }
+  } else if (!replacing && all.filter((a) => a.category !== "voice").length >= MAX_AUDIO_FILES) {
     throw new UserFacingError(`You can keep up to ${MAX_AUDIO_FILES} sounds. Delete some you no longer use to make room.`);
   }
   const used = all.reduce((n, a) => n + a.byteSize, 0) - (replacing?.byteSize ?? 0);
@@ -96,19 +121,21 @@ export async function uploadAudio(
   meta: Partial<AudioMeta>,
   opts: { durationMs?: number | null; replaceId?: string } = {},
 ): Promise<AudioUploadResult> {
-  const tooBig = sizeError(file.size);
+  const replacing = opts.replaceId ? await ctx.repo.getAudioAsset(opts.replaceId) : undefined;
+  if (opts.replaceId && !replacing) throw new NotFoundError("Sound");
+  const scope = scopeOf(meta, replacing);
+  const tooBig = sizeError(file.size, scope);
   if (tooBig) throw new UserFacingError(tooBig);
+  await checkCharacter(ctx, scope);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const kind = checkBytes(bytes);
   const hash = sha256(bytes);
 
-  const replacing = opts.replaceId ? await ctx.repo.getAudioAsset(opts.replaceId) : undefined;
-  if (opts.replaceId && !replacing) throw new NotFoundError("Sound");
   if (!replacing) {
-    const existing = await ctx.repo.findAudioAssetByHash(hash);
+    const existing = await ctx.repo.findAudioAssetByHash(hash, scope);
     if (existing) return { asset: existing, duplicate: true };
   }
-  await checkQuota(ctx, bytes.byteLength, replacing ?? undefined);
+  await checkQuota(ctx, bytes.byteLength, replacing ?? undefined, scope);
 
   const key = `${ctx.user.id}/audio/${crypto.randomUUID()}.${kind.ext}`;
   await getFileStorage().put(BUCKET, key, bytes, kind.mime);
@@ -140,17 +167,19 @@ export type BeginAudioUpload =
 
 export async function beginAudioUpload(
   ctx: Ctx,
-  input: { fileName: string; size: number; contentHash: string; replaceId?: string },
+  input: { fileName: string; size: number; contentHash: string; replaceId?: string; meta?: Partial<AudioMeta> },
 ): Promise<BeginAudioUpload> {
-  const tooBig = sizeError(input.size);
-  if (tooBig) throw new UserFacingError(tooBig);
   const replacing = input.replaceId ? await ctx.repo.getAudioAsset(input.replaceId) : undefined;
   if (input.replaceId && !replacing) throw new NotFoundError("Sound");
+  const scope = scopeOf(input.meta, replacing);
+  const tooBig = sizeError(input.size, scope);
+  if (tooBig) throw new UserFacingError(tooBig);
+  await checkCharacter(ctx, scope);
   if (!replacing && /^[0-9a-f]{64}$/.test(input.contentHash)) {
-    const existing = await ctx.repo.findAudioAssetByHash(input.contentHash);
+    const existing = await ctx.repo.findAudioAssetByHash(input.contentHash, scope);
     if (existing) return { mode: "duplicate", asset: existing };
   }
-  await checkQuota(ctx, input.size, replacing ?? undefined);
+  await checkQuota(ctx, input.size, replacing ?? undefined, scope);
   const ext = (input.fileName.split(".").pop() ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 4) || "bin";
   const key = `${ctx.user.id}/audio/${crypto.randomUUID()}.${ext}`;
   const direct = await getFileStorage().directUpload(BUCKET, key);
@@ -169,7 +198,13 @@ export async function finishAudioUpload(
   if (!file) throw new UserFacingError("The upload didn't arrive. Check your connection and try again.");
   const drop = () => storage.remove(BUCKET, [input.key]).catch(() => undefined);
 
-  const tooBig = sizeError(file.bytes.byteLength);
+  const replacing = input.replaceId ? await ctx.repo.getAudioAsset(input.replaceId) : undefined;
+  if (input.replaceId && !replacing) {
+    await drop();
+    throw new NotFoundError("Sound");
+  }
+  const scope = scopeOf(input.meta, replacing);
+  const tooBig = sizeError(file.bytes.byteLength, scope);
   if (tooBig) {
     await drop();
     throw new UserFacingError(tooBig);
@@ -182,20 +217,16 @@ export async function finishAudioUpload(
     throw err;
   }
   const hash = sha256(file.bytes);
-  const replacing = input.replaceId ? await ctx.repo.getAudioAsset(input.replaceId) : undefined;
-  if (input.replaceId && !replacing) {
-    await drop();
-    throw new NotFoundError("Sound");
-  }
   if (!replacing) {
-    const existing = await ctx.repo.findAudioAssetByHash(hash);
+    const existing = await ctx.repo.findAudioAssetByHash(hash, scope);
     if (existing) {
       await drop();
       return { asset: existing, duplicate: true };
     }
   }
   try {
-    await checkQuota(ctx, file.bytes.byteLength, replacing ?? undefined);
+    await checkCharacter(ctx, scope);
+    await checkQuota(ctx, file.bytes.byteLength, replacing ?? undefined, scope);
   } catch (err) {
     await drop();
     throw err;
@@ -212,7 +243,25 @@ export async function deleteAudio(ctx: Ctx, id: string) {
   await getFileStorage().remove(BUCKET, [asset.storagePath]).catch((e) => console.error("[audio] orphaned file", e));
 }
 
+/** Library sounds count toward the file limit; every sound (voice clips too) counts toward the storage limit. */
 export async function audioUsage(ctx: Ctx) {
   const all = await ctx.repo.listAudioAssets();
-  return { files: all.length, bytes: all.reduce((n, a) => n + a.byteSize, 0), maxFiles: MAX_AUDIO_FILES, maxBytes: MAX_AUDIO_TOTAL_BYTES };
+  const voice = all.filter((a) => a.category === "voice");
+  return {
+    files: all.length - voice.length,
+    bytes: all.reduce((n, a) => n + a.byteSize, 0),
+    voiceClips: voice.length,
+    voiceBytes: voice.reduce((n, a) => n + a.byteSize, 0),
+    maxFiles: MAX_AUDIO_FILES,
+    maxBytes: MAX_AUDIO_TOTAL_BYTES,
+  };
+}
+
+/** Files of a character's voice clips, removed after the character is deleted (the rows go with it). */
+export async function voiceFilesOf(ctx: Ctx, characterId: string): Promise<string[]> {
+  return (await ctx.repo.listVoiceClips([characterId]).catch(() => [])).map((c) => c.storagePath);
+}
+
+export async function removeAudioFiles(keys: string[]) {
+  if (keys.length) await getFileStorage().remove(BUCKET, keys).catch((e) => console.error("[audio] orphaned files", e));
 }

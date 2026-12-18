@@ -1,5 +1,5 @@
 import type { StageDisplay } from "@/lib/visuals/display";
-import type { AudioAsset, AudioCategory, AudioMeta, SceneAudioCatalog, StoredAudioFile } from "@/lib/audio/schemas";
+import type { AudioAsset, AudioMeta, AudioMetaPatch, SceneAudioCatalog, StoredAudioCategory, StoredAudioFile } from "@/lib/audio/schemas";
 import type {
   AssetPack,
   AssetPackInput,
@@ -82,12 +82,21 @@ export interface DataRepository {
   setLocationBackground(scenarioId: string, locationId: string, backgroundId: string | null): Promise<void>;
 
   // audio library (metadata only; bytes live in the audio-assets bucket)
-  listAudioAssets(category?: AudioCategory): Promise<AudioAsset[]>;
+  /** Every stored sound, character voice clips included (filter with isLibrarySound for the Audio library). */
+  listAudioAssets(category?: StoredAudioCategory): Promise<AudioAsset[]>;
   getAudioAsset(id: string): Promise<AudioAsset | null>;
-  /** The user's asset with exactly these bytes (sha-256), so a file is never stored twice. */
-  findAudioAssetByHash(contentHash: string): Promise<AudioAsset | null>;
+  /**
+   * The user's sound with exactly these bytes (sha-256), so a file is never
+   * stored twice. Scoped: library sounds (characterId null) or one character's
+   * voice clips.
+   */
+  findAudioAssetByHash(contentHash: string, scope: { characterId: string | null }): Promise<AudioAsset | null>;
   addAudioAsset(file: StoredAudioFile, meta: AudioMeta): Promise<AudioAsset>;
-  updateAudioAsset(id: string, meta: Partial<AudioMeta>): Promise<void>;
+  updateAudioAsset(id: string, patch: AudioMetaPatch): Promise<void>;
+  /** Voice clips of these characters (all of the user's characters when omitted). */
+  listVoiceClips(characterIds?: string[]): Promise<AudioAsset[]>;
+  /** Sets (or clears, with null) the voice clip chosen for one line of a story. */
+  setMessageVoice(sessionId: string, seq: number, clipId: string | null): Promise<void>;
   /** Points the asset at a new file. Returns the previous file so it can be removed. */
   replaceAudioAssetFile(id: string, file: StoredAudioFile): Promise<StoredAudioFile>;
   /** Scenes that used it simply skip it from then on. */

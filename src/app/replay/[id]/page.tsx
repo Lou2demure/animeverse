@@ -6,6 +6,7 @@ import { AudioRoot } from "@/components/audio/audio-root";
 import { ButtonLink } from "@/components/ui/button";
 import { requireSession } from "@/lib/auth/session";
 import { loadReplay } from "@/lib/replay/load";
+import { voiceClipsByCharacter } from "@/lib/audio/schemas";
 
 export const metadata: Metadata = { title: "Replay" };
 
@@ -38,10 +39,13 @@ export default async function ReplayPage({ params, searchParams }: PageProps<"/r
       </div>
     );
   }
+  // The cast's voice clips (live, like the art): a deleted clip is simply skipped.
+  const voiceClips = await repo.listVoiceClips(loaded.recording.header.cast.map((c) => c.characterId)).catch(() => []);
   return (
     <>
       <AudioRoot settings={profile.settings.audio} />
       <ReplayScreen
+      voices={voiceClipsByCharacter(voiceClips)}
       key={`${id}:${sp.from === "start" ? "start" : "continue"}`}
       recording={loaded.recording}
       problems={loaded.problems}

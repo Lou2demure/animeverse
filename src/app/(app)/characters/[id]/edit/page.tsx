@@ -11,16 +11,21 @@ export const maxDuration = 300;
 
 export const metadata: Metadata = { title: "Edit character" };
 
-const TABS = ["basics", "personality", "background", "behavior", "relationship", "references", "display"] as const;
+const TABS = ["basics", "personality", "background", "behavior", "relationship", "references", "display", "voice"] as const;
 
 export default async function EditCharacterPage({ params, searchParams }: PageProps<"/characters/[id]/edit">) {
   const { repo } = await requireSession();
   const { id } = await params;
   const sp = await searchParams;
-  const [character, all, backgrounds] = await Promise.all([
+  const [character, all, backgrounds, voiceClips] = await Promise.all([
     repo.getCharacter(id).catch(() => null),
     repo.listCharacters({ limit: 200 }),
     repo.listLibraryAssets("background").catch(() => []),
+    // null until the voice migration is applied: the Voice tab then says so.
+    repo.listVoiceClips([id]).catch((err) => {
+      console.error("[voice] voice clips unavailable", err);
+      return null;
+    }),
   ]);
   if (!character) notFound();
   const otherCharacters = all.filter((c) => c.id !== id).map((c) => ({ id: c.id, name: c.name }));
@@ -32,6 +37,7 @@ export default async function EditCharacterPage({ params, searchParams }: PagePr
       <PageHeader kicker="Character creator" title={character.name} description="Changes are saved when you press Save." />
       <CharacterEditor characterId={character.id} initial={input as CharacterInput} images={images} otherCharacters={otherCharacters}
         backgrounds={backgrounds.map((b) => ({ id: b.id, name: b.name, src: assetUrl("scene-assets", b.storagePath)! }))}
+        voiceClips={voiceClips}
         initialTab={tab}
       />
     </>
