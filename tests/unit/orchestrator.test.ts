@@ -4,7 +4,7 @@ import { AIOrchestrator, type AIRequestLog } from "@/lib/ai/orchestrator";
 import { SlidingWindowLimiter } from "@/lib/ai/rate-limit";
 import { MemoryUsageStore } from "@/lib/ai/usage";
 import { toActionError } from "@/lib/utils/action-result";
-import { MockProvider } from "@/lib/ai/providers/mock";
+import { MockProvider, registerMockResponder } from "@/lib/ai/providers/mock";
 import { AIError, type LLMProvider } from "@/lib/ai/types";
 
 const schema = z.object({ reply: z.string(), mood: z.string() });
@@ -37,7 +37,7 @@ function scripted(outputs: unknown[]): LLMProvider & { calls: number; lastMessag
   return p;
 }
 
-const req = { task: "ping" as const, system: "sys", messages: [{ role: "user" as const, content: "hi" }], schema };
+const req = { task: "analyze_reference_image" as const, system: "sys", messages: [{ role: "user" as const, content: "hi" }], schema };
 
 describe("AIOrchestrator", () => {
   it("returns validated data and logs usage", async () => {
@@ -45,7 +45,7 @@ describe("AIOrchestrator", () => {
     const res = await ai.run(req, { userId: "u1" });
     expect(res.data).toEqual({ reply: "hello", mood: "calm" });
     expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatchObject({ status: "ok", attempts: 1, ownerId: "u1", task: "ping" });
+    expect(logs[0]).toMatchObject({ status: "ok", attempts: 1, ownerId: "u1", task: "analyze_reference_image" });
     expect(logs[0].usage).toEqual({ inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 });
   });
 
@@ -84,15 +84,16 @@ describe("AIOrchestrator", () => {
   });
 
   it("works end-to-end with the mock provider", async () => {
+    registerMockResponder("analyze_reference_image", () => ({ reply: "a demo reply", mood: "calm" }));
     const { ai } = setup(new MockProvider(0));
     const res = await ai.run(req, { userId: "u1" });
     expect(res.isMock).toBe(true);
-    expect(res.data.reply).toContain("demo storyteller");
+    expect(res.data.reply).toBe("a demo reply");
   });
 
   it("mock provider fails clearly for tasks without a responder", async () => {
-    const { ai } = setup(new MockProvider(0));
-    await expect(ai.run({ ...req, task: "narrate_turn" }, { userId: "u1" })).rejects.toMatchObject({
+    const config = { model: "m", effort: "low" as const, maxTokens: 100 };
+    await expect(new MockProvider(0).generateStructured({ ...req, task: "something_else" as never, config })).rejects.toMatchObject({
       code: "not_configured",
     });
   });
@@ -142,7 +143,7 @@ describe("daily quota and usage", () => {
     // another user is unaffected
     await ai.run(req, { userId: "u2" });
     expect(await usage.countSince("u1", 60_000)).toBe(2);
-    expect(await usage.summary("u1", new Date(0))).toEqual([{ task: "ping", calls: 2, failures: 0, inputTokens: 20, outputTokens: 10 }]);
+    expect(await usage.summary("u1", new Date(0))).toEqual([{ task: "analyze_reference_image", calls: 2, failures: 0, inputTokens: 20, outputTokens: 10 }]);
   });
 
   it("never blocks play when the usage count can't be read", async () => {

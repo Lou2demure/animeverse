@@ -7,13 +7,19 @@ Read this first when you pick up the project, then [ARCHITECTURE.md](ARCHITECTUR
 These came directly from the product owner. Every phase must keep them.
 
 1. **No AI image generation, anywhere.** All character art, expressions, poses, outfits, backgrounds and cinematic illustrations are uploaded by the user. The platform stores, organises and *selects* them. Do not add image-generation APIs, providers or keys.
-2. **The AI picks visuals only from what exists.** The story engine returns structured visual instructions (background/location, characters present, positions, expressions, poses, outfits, optional illustration). Every reference is validated against the scenario's catalog (`src/lib/visuals/resolve.ts`). Unknown ids are dropped. Missing art falls back (closest match → neutral → main portrait → name plate; background → name match → default location → built-in sky). Never show a broken image.
-3. **Memory must be real, not simulated.** Characters remember through rows in the database (`story_events`, `event_knowledge`, `character_memories`, `story_memories`) that are retrieved and fed back each turn. Do not rely on the model's context window as "memory".
-4. **Decisions must actually matter.** Relationship values, story flags, character memories and pending consequences must change what happens later, not just the next paragraph. Persist them and read them back when planning future turns.
-5. **Get one genuinely playable story working first.** Character uploads → scenario → AI conversation with choices and free text → saving and resuming. Build advanced systems on top of that slice, not before it.
+2. **No AI storytelling.** Decided by Louis on 2026-12-23. Users write every line, choose every image and order every scene themselves. Nothing about creating, saving, previewing or playing a story may call an AI. Stories are linear: no choices or branches.
+3. **Writing must be as simple as writing a document.** Three block types, visual selection of the user's own uploads, no technical terms, no node editor.
+4. **Never lose the user's work or data.** Autosave, no silent overwrites, and stories made with the old AI storyteller stay readable. Never show a broken image.
+5. **Preserve the visual novel presentation** (stage, sprites, dialogue box, themes).
 6. **Reusable visual asset packs** are wanted: save a bundle (e.g. a character's expressions, some backgrounds, some illustrations) and reuse it across stories. Planned right after the playable slice (see Phase 6). Backgrounds and illustrations are already a reusable per-user library, and characters are already reusable across scenarios.
 
-## Phase status
+## Current state (2026-12-23)
+
+The AI storyteller was replaced by a manual script editor. Read [STORY_EDITOR.md](STORY_EDITOR.md) for how stories work now. Everything below about AI turns, memory, relationships in play, choices, branching, save slots, endings and recording (phases 3 to 5, and parts of 6 and 7) is **history**: that code is gone, its database tables and data remain. The rest (authoring, assets, packs, audio, voices, display settings, auth) still applies.
+
+The only AI left is the optional "Describe with AI" button on character art.
+
+## Phase status (history)
 
 | Phase | Status |
 |---|---|

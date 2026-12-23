@@ -91,13 +91,13 @@ function createProvider(id: AIProviderId): LLMProvider {
   if (id === "anthropic") {
     const key = platformAnthropicKey(e);
     if (!key) {
-      throw new AIError("Hosted Claude isn't set up on this server. Pick another storyteller in Settings.", "not_configured");
+      throw new AIError("Hosted Claude isn't set up on this server. Pick another AI in Settings.", "not_configured");
     }
     return new AnthropicProvider(key);
   }
   if (id === "local") {
     if (!e.LOCAL_AI_MODEL) {
-      throw new AIError("The local storyteller isn't set up: LOCAL_AI_MODEL is not set. See docs/LOCAL_AI.md.", "not_configured");
+      throw new AIError("The local AI isn't set up: LOCAL_AI_MODEL is not set. See docs/LOCAL_AI.md.", "not_configured");
     }
     return new LocalProvider({
       baseUrl: e.LOCAL_AI_URL,
@@ -112,7 +112,7 @@ function createProvider(id: AIProviderId): LLMProvider {
 
 export type StorytellerId = AIProviderId | "byok";
 
-/** Which storyteller a player's setting points at. */
+/** Which AI a user's setting points at (the setting keeps its old name, `storyteller`). */
 export function storytellerFor(settings: Pick<UserSettings, "storyteller"> | null | undefined): StorytellerId {
   switch (settings?.storyteller) {
     case "claude":
@@ -126,7 +126,7 @@ export function storytellerFor(settings: Pick<UserSettings, "storyteller"> | nul
   }
 }
 
-/** What Settings shows about each storyteller. */
+/** What Settings shows about each choice. */
 export function storytellerOptions() {
   const available = availableAIProviders();
   return {
@@ -137,8 +137,8 @@ export function storytellerOptions() {
   };
 }
 
-// One orchestrator per storyteller. They share the per-minute limiter, the
-// cost guard and the logger, so limits hold whichever one a player uses.
+// One orchestrator per provider. They share the per-minute limiter, the
+// cost guard and the logger, so limits hold whichever one a user picks.
 const instances = new Map<AIProviderId, AIOrchestrator>();
 let limiter: SlidingWindowLimiter | null = null;
 
@@ -154,7 +154,7 @@ function orchestratorFor(provider: LLMProvider, mode?: AccessMode) {
   });
 }
 
-/** Orchestrator for one server-funded storyteller (the server default when none is given). */
+/** Orchestrator for one server-funded provider (the server default when none is given). */
 export function getAI(id: AIProviderId = resolvedAIProvider()): AIOrchestrator {
   let instance = instances.get(id);
   if (!instance) {
@@ -167,23 +167,23 @@ export function getAI(id: AIProviderId = resolvedAIProvider()): AIOrchestrator {
 /** Orchestrator that bills the player's own Anthropic key. */
 export async function getAIWithOwnKey(userId: string): Promise<AIOrchestrator> {
   if (!availableAIProviders().byok) {
-    throw new AIError("Own API keys are turned off on this server. Pick another storyteller in Settings.", "not_configured");
+    throw new AIError("Own API keys are turned off on this server. Pick another AI in Settings.", "not_configured");
   }
   const key = await loadCredential(userId, "anthropic");
   if (!key) {
-    throw new AIError("You picked your own Claude API key, but no key is saved. Add one in Settings → Storyteller.", "not_configured");
+    throw new AIError("You picked your own Claude API key, but no key is saved. Add one in Settings.", "not_configured");
   }
   return orchestratorFor(new AnthropicProvider(key), "byok");
 }
 
-/** Orchestrator for the storyteller this player picked in Settings. */
+/** Orchestrator for the AI this user picked in Settings. */
 export async function getAIForPlayer(repo: { getProfile(): Promise<{ id: string; settings: UserSettings }> }): Promise<AIOrchestrator> {
   let profile: { id: string; settings: UserSettings } | null = null;
   try {
     profile = await repo.getProfile();
   } catch (err) {
-    // A missing profile shouldn't stop play: use the server's default storyteller.
-    console.error("[ai] couldn't read the player's storyteller setting", err);
+    // A missing profile shouldn't stop them: use the server's default.
+    console.error("[ai] couldn't read the user's AI setting", err);
   }
   const choice = storytellerFor(profile?.settings);
   if (choice === "byok") {

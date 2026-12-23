@@ -17,15 +17,6 @@ export function registerMockResponder(task: AITask, responder: MockResponder) {
   responders.set(task, responder);
 }
 
-registerMockResponder("ping", (req) => {
-  const last = req.messages.at(-1);
-  const text = typeof last?.content === "string" ? last.content : "";
-  return {
-    reply: `The narrator stirs. "I hear you${text ? `: ${text.slice(0, 80)}` : ""}. The demo storyteller is ready."`,
-    mood: "curious",
-  };
-});
-
 /** Stable small hash for deterministic variety. */
 export function mockSeed(input: string) {
   let h = 2166136261;

@@ -14,8 +14,8 @@ const schema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
 
   /**
-   * "anthropic" | "local" | "mock". The default storyteller for players who
-   * haven't picked one. Defaults to anthropic when a key exists, else local
+   * "anthropic" | "local" | "mock". Which AI describes images for users who
+   * haven't picked one (stories never use AI). Defaults to anthropic when a key exists, else local
    * when LOCAL_AI_MODEL is set, else mock.
    */
   AI_PROVIDER: z.enum(["anthropic", "local", "mock"]).optional(),
@@ -35,8 +35,6 @@ const schema = z.object({
   APP_ENV: z.enum(["production", "preview", "development"]).optional(),
   /** Default model for every AI task; per-task overrides via AI_MODEL_<TASK>. */
   AI_MODEL: z.string().min(1).default("claude-opus-5-5"),
-  /** Cheaper model for background bookkeeping (memory upkeep, summaries). */
-  AI_BACKGROUND_MODEL: z.string().min(1).default("claude-haiku-5-5"),
   /** Slack or Discord incoming-webhook URL for spending alerts. */
   AI_ALERT_WEBHOOK_URL: z.url().optional(),
   /**
@@ -50,21 +48,18 @@ const schema = z.object({
   AI_DAILY_LIMIT_PER_USER: z.coerce.number().int().positive().default(400),
 
   /**
-   * Free local storyteller (Ollama, or anything that speaks Ollama's /api/chat).
+   * Free local model for image descriptions (Ollama, or anything that speaks Ollama's /api/chat).
    * Setting LOCAL_AI_MODEL turns it on. The game's server calls this URL, so
    * it must be reachable from wherever the Next.js server runs.
    */
   LOCAL_AI_URL: z.url().default("http://localhost:11434"),
   LOCAL_AI_MODEL: z.string().min(1).optional(),
-  /** Context window asked of the local model, in tokens. Story turns need a large one. */
+  /** Context window asked of the local model, in tokens.  */
   LOCAL_AI_CONTEXT_TOKENS: z.coerce.number().int().min(2048).default(16384),
   /** Optional bearer token, for a local model reached through a protected tunnel. */
   LOCAL_AI_API_KEY: z.string().min(1).optional(),
   /** How long to wait for one local-model reply, in ms. CPU-only computers can need well over 5 minutes. */
   LOCAL_AI_TIMEOUT_MS: z.coerce.number().int().min(10_000).default(300_000),
-
-  /** Which memory retriever picks the memories for each turn. Only "local" (free, built in) exists today. */
-  MEMORY_RETRIEVER: z.enum(["local"]).default("local"),
 
   /** Force demo mode even when Supabase is configured. */
   DEMO_MODE: z.enum(["true", "false"]).optional(),
@@ -133,7 +128,7 @@ export function platformAnthropicKey(e: ServerEnv = env()): string | undefined {
   return perEnv ?? e.ANTHROPIC_API_KEY;
 }
 
-/** The server's default storyteller (players can pick another in Settings). */
+/** The server's default AI (users can pick another in Settings). */
 export function resolvedAIProvider(e: ServerEnv = env()): AIProviderId {
   if (e.AI_PROVIDER) return e.AI_PROVIDER;
   if (platformAnthropicKey(e)) return "anthropic";
@@ -141,7 +136,7 @@ export function resolvedAIProvider(e: ServerEnv = env()): AIProviderId {
   return "mock";
 }
 
-/** Storytellers this server is set up for. The demo storyteller always works. */
+/** AIs this server is set up for. The demo one always works. */
 export function availableAIProviders(e: ServerEnv = env()) {
   return {
     anthropic: Boolean(platformAnthropicKey(e)),
@@ -151,7 +146,7 @@ export function availableAIProviders(e: ServerEnv = env()) {
   } as const;
 }
 
-/** Model name shown to users for a storyteller. */
+/** Model name shown to users. */
 export function aiModelLabel(provider: AIProviderId, e: ServerEnv = env()) {
   if (provider === "mock") return "mock-narrator";
   if (provider === "local") return e.LOCAL_AI_MODEL ?? "local model";

@@ -38,15 +38,15 @@ test.describe("AI cost controls (demo mode)", () => {
     await expect(page.getByTestId("ai-status")).toContainText("Running");
 
     await page.getByLabel("Monthly budget (USD)").fill("42");
-    await page.getByLabel("narrate_turn").fill("claude-sonnet-5-5");
+    await page.getByLabel("analyze_reference_image").fill("claude-sonnet-5-5");
     await page.getByRole("button", { name: "Save controls" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Settings saved" })).toBeVisible();
     await page.reload();
     await expect(page.getByLabel("Monthly budget (USD)")).toHaveValue("42");
-    await expect(page.getByLabel("narrate_turn")).toHaveValue("claude-sonnet-5-5");
+    await expect(page.getByLabel("analyze_reference_image")).toHaveValue("claude-sonnet-5-5");
 
     // Put it back for other tests.
-    await page.getByLabel("narrate_turn").fill("");
+    await page.getByLabel("analyze_reference_image").fill("");
     await page.getByLabel("Monthly budget (USD)").fill("20");
     await page.getByRole("button", { name: "Save controls" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Settings saved" })).toBeVisible();

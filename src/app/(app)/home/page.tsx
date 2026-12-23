@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BookOpen, Compass, LibraryBig, Play, UserRoundPlus } from "lucide-react";
-import { CharacterCard, ScenarioCard, StoryCard } from "@/components/library/cards";
+import { BookOpen, Compass, LibraryBig, PencilLine, Play, UserRoundPlus } from "lucide-react";
+import { CharacterCard, ScenarioCard, ScriptCard } from "@/components/library/cards";
 import { SceneBackdrop } from "@/components/scene/scene-backdrop";
 import { ButtonLink } from "@/components/ui/button";
 import { Badge, EmptyState, Panel, SectionHeader } from "@/components/ui/panel";
@@ -12,18 +12,22 @@ export const metadata: Metadata = { title: "Home" };
 
 export default async function HomePage() {
   const { repo } = await requireSession();
-  const [profile, sessions, scenarios, characters, counts] = await Promise.all([
+  const [profile, scripts, scenarios, characters, counts] = await Promise.all([
     repo.getProfile(),
-    repo.listSessions({ limit: 4 }),
+    repo.listScripts({ limit: 4 }).catch((err) => {
+      console.error("[home] listing stories failed", err);
+      return [];
+    }),
     repo.listScenarios({ limit: 3 }),
     repo.listCharacters({ limit: 6 }),
     repo.counts(),
   ]);
-  const current = sessions.find((s) => s.status === "active") ?? null;
+  const current = scripts[0] ?? null;
+  const reading = !!current?.position && !current.position.finished;
 
   return (
     <div className="space-y-12">
-      {/* Continue playing hero */}
+      {/* Continue writing hero */}
       <section className="relative overflow-hidden rounded-3xl border border-line text-white shadow-panel">
         <SceneBackdrop preset={current ? "sakura" : "twilight"} petals={8} seed={3} />
         <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent" />
@@ -35,24 +39,29 @@ export default async function HomePage() {
             <>
               <div>
                 <Badge tone="accent" className="mb-2 bg-black/30">
-                  Continue playing
+                  Continue writing
                 </Badge>
                 <h1 className="font-display text-3xl font-bold sm:text-4xl">{current.title}</h1>
                 <p className="mt-1 text-sm text-white/75">
-                  {current.scenarioTitle ?? "Untitled scenario"} · last played {relativeTime(current.lastPlayedAt)}
+                  {current.scenarioTitle ? `${current.scenarioTitle} · ` : ""}edited {relativeTime(current.updatedAt)}
                 </p>
               </div>
-              <div>
-                <ButtonLink href={`/play/${current.id}`} size="lg">
-                  Continue
+              <div className="flex flex-wrap gap-3">
+                <ButtonLink href={`/stories/${current.id}/edit`} size="lg" icon={<PencilLine className="h-4 w-4" />}>
+                  Keep writing
                 </ButtonLink>
+                {current.blockCount > 0 && (
+                  <ButtonLink href={reading ? `/play/${current.id}` : `/play/${current.id}?from=start`} size="lg" variant="secondary" icon={<Play className="h-4 w-4" />}>
+                    {reading ? "Continue playing" : "Play"}
+                  </ButtonLink>
+                )}
               </div>
             </>
           ) : (
             <div className="max-w-xl">
               <h1 className="font-display text-3xl font-bold sm:text-4xl">Your first story is waiting.</h1>
               <p className="mt-2 text-sm leading-relaxed text-white/80">
-                Create a cast, write a premise, and step into the opening scene. Nothing is in progress yet.
+                Create your characters, set up a scenario, and write the script. Animeverse turns it into a playable visual novel.
               </p>
             </div>
           )}
@@ -65,20 +74,20 @@ export default async function HomePage() {
         <div className="grid gap-4 sm:grid-cols-3">
           <QuickLink href="/characters/new" icon={<UserRoundPlus />} title="New character" body={`${counts.characters} in your library`} />
           <QuickLink href="/scenarios/new" icon={<LibraryBig />} title="New scenario" body={`${counts.scenarios} saved`} />
-          <QuickLink href="/stories" icon={<BookOpen />} title="Stories" body={`${counts.stories} playthroughs`} />
+          <QuickLink href="/stories" icon={<BookOpen />} title="Stories" body={`${counts.stories} saved`} />
         </div>
       </section>
 
       <section>
-        <SectionHeader kicker="Library" title="Recently played" />
-        {sessions.length ? (
+        <SectionHeader kicker="Library" title="Recent stories" />
+        {scripts.length ? (
           <div className="grid gap-4 sm:grid-cols-2">
-            {sessions.map((s) => (
-              <StoryCard key={s.id} story={s} />
+            {scripts.map((s) => (
+              <ScriptCard key={s.id} script={s} />
             ))}
           </div>
         ) : (
-          <EmptyState icon={<Play />} title="No stories yet" body="Stories you start from a scenario appear here so you can pick up where you left off." />
+          <EmptyState icon={<Play />} title="No stories yet" body="Stories you write appear here so you can pick up where you left off." />
         )}
       </section>
 

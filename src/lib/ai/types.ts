@@ -1,33 +1,23 @@
 import type { z } from "zod";
 
 /**
- * Every AI call is tagged with a task. Tasks are separated (spec §18) so each
- * can have its own model, effort, schema, mock responder and usage metrics.
+ * What AI is used for. Only one thing is left: describing an uploaded
+ * character image, when the user presses "Describe with AI". Stories are
+ * written by hand and played as written; nothing about them uses AI
+ * (tests/unit/no-ai.test.ts keeps it that way).
+ *
+ * Every call is tagged with its task, so each can have its own model, effort,
+ * schema, mock responder and usage numbers.
  */
-export const AI_TASKS = [
-  "ping",
-  "interpret_player_input",
-  "narrate_turn",
-  "character_dialogue",
-  "generate_choices",
-  "character_behavior",
-  "retrieve_memory_queries",
-  "extract_memories",
-  "summarize_story",
-  "consolidate_memories",
-  "update_relationships",
-  "update_story_state",
-  "plan_visuals",
-  "analyze_reference_image",
-] as const;
+export const AI_TASKS = ["analyze_reference_image"] as const;
 export type AITask = (typeof AI_TASKS)[number];
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export type ImagePart = { type: "image"; mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif"; base64: string };
 /**
- * `cache: true` marks the end of a stable prefix (e.g. a story's world and
- * cast, which only change between stories). Providers with prompt caching
+ * `cache: true` marks the end of a stable prefix (e.g. fixed
+ * instructions). Providers with prompt caching
  * cache everything up to and including it; others ignore it.
  */
 export type TextPart = { type: "text"; text: string; cache?: boolean };

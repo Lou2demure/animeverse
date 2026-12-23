@@ -1,25 +1,24 @@
-import type { StoryState, TurnDelta } from "@/lib/story/types";
+import type { StoryState } from "@/lib/story/types";
 import type { VisualCatalog } from "@/lib/visuals/catalog";
 import { resolveStage, type VisualInstruction } from "@/lib/visuals/resolve";
 import { resolveSceneAudio } from "@/lib/audio/schemas";
 import { toRecordedStage, type RecordedFrame, type RecordedLine, type RecordingHeader } from "./format";
 
 /**
- * Turns saved story state into recording frames. Pure: it only reads what is
- * already saved (the turn's lines, its stage and the art that stage resolved
- * to). Used right after each AI turn, and to fill in scenes that were played
- * before recording existed (or that a branch inherited).
+ * Turns the saved state of an old AI story into recording frames. Pure: it
+ * only reads what is already saved (the turn's lines, its stage and the art
+ * that stage resolves to). Used for turns that were played before recording
+ * existed; see lib/story/legacy.ts.
  */
 export function buildFrame(
   state: StoryState,
   turn: number,
   catalog: VisualCatalog,
-  opts: { stage: VisualInstruction | null; locationId: string | null; delta?: TurnDelta; recordedAt: string | null },
+  opts: { stage: VisualInstruction | null; locationId: string | null; recordedAt: string | null },
 ): RecordedFrame {
   const base: VisualInstruction = opts.stage ?? { characters: [] };
   const resolved = resolveStage(base, catalog, { currentLocationId: opts.locationId });
   const messages = state.messages.filter((m) => m.turn === turn).sort((a, b) => a.seq - b.seq);
-  const nameOf = (id: string) => state.snapshot.cast.find((c) => c.characterId === id)?.name ?? "Someone";
 
   const lines: RecordedLine[] = messages.map((m) => {
     let sprite: RecordedLine["sprite"] = null;
@@ -47,32 +46,28 @@ export function buildFrame(
 
   const chapter = [...state.chapters].reverse().find((c) => c.startedTurn <= turn) ?? null;
   const closed = state.chapters.find((c, i) => c.status === "completed" && state.chapters[i + 1]?.startedTurn === turn + 1);
-  const d = opts.delta;
   const playerLine = messages.find((m) => m.kind === "player");
-  const ending = state.session.ending && state.session.ending.turn === turn ? state.session.ending : (d?.ending ?? null);
-  const event = d ? d.event : (state.events.find((e) => e.turn === turn) ?? null);
+  const ending = state.session.ending && state.session.ending.turn === turn ? state.session.ending : null;
+  const event = state.events.find((e) => e.turn === turn) ?? null;
 
   return {
     turn,
     recordedAt: opts.recordedAt,
     chapter: chapter ? { index: chapter.index, title: chapter.title } : null,
-    player: d?.playerInput
-      ? { text: d.playerInput.text, wasFreeText: d.playerInput.wasFreeText, offeredChoices: d.playerInput.offeredChoices }
-      : playerLine
-        ? { text: playerLine.content, wasFreeText: false, offeredChoices: [] }
-        : null,
+    player: playerLine ? { text: playerLine.content, wasFreeText: false, offeredChoices: [] } : null,
     stage: toRecordedStage(resolved),
     lines,
     changes: {
-      relationships: (d?.relationshipChanges ?? []).map((r) => ({ ...r, name: nameOf(r.characterId) })),
-      npcRelationships: (d?.npcRelationshipChanges ?? []).map((r) => ({ ...r, fromName: nameOf(r.fromId), toName: nameOf(r.toId) })),
+      // What changed that turn wasn't kept per turn, so it isn't guessed at.
+      relationships: [],
+      npcRelationships: [],
       event: event ? { title: event.title, description: event.description, importance: event.importance } : null,
-      flags: d?.flags ?? [],
-      movements: (d?.movements ?? []).map((m) => ({ ...m, name: nameOf(m.characterId) })),
-      chapterEnd: d ? d.chapterEnd : closed ? { title: closed.title, summary: closed.summary } : null,
+      flags: [],
+      movements: [],
+      chapterEnd: closed ? { title: closed.title, summary: closed.summary } : null,
     },
     ending: ending ? { title: ending.title, kind: ending.kind, epilogue: ending.epilogue } : null,
-    // Only when the catalog has scene audio loaded (the recorder always loads it).
+    // Only when the catalog has scene audio loaded.
     ...(catalog.audio ? { audio: resolveSceneAudio(catalog.audio, resolved.locationId) } : {}),
   };
 }

@@ -5,8 +5,19 @@ import { env } from "@/lib/config/env";
 import { UserFacingError } from "@/lib/utils/errors";
 import { parseCharacterDisplay, parseLocationDisplay, type StageDisplay } from "@/lib/visuals/display";
 import { NotFoundError, type AssetUsage, type DataRepository, type TurnStage } from "./repository";
-import { RECORDING_FORMAT_VERSION, type NewRecording, type RecordingPatch, type StoredRecording } from "@/lib/replay/format";
-import { applyDeltaToState } from "@/lib/story/delta";
+import type { StoredRecording } from "@/lib/replay/format";
+import {
+  countBlocks,
+  MAX_SCRIPTS,
+  parsePosition,
+  SCRIPT_FORMAT_VERSION,
+  scriptInputSchema,
+  type SaveScriptResult,
+  type ScriptInput,
+  type ScriptPosition,
+  type ScriptSummary,
+  type StoredScript,
+} from "@/lib/scripts/format";
 import {
   audioMetaPatchSchema,
   audioMetaSchema,
@@ -18,7 +29,7 @@ import {
   type SceneAudioCatalog,
   type StoredAudioFile,
 } from "@/lib/audio/schemas";
-import { MAX_SAVES, rewindTo, savePreview, StoryConflictError, takeSnapshot, type StoryInit, type StoryState, type TurnDelta } from "@/lib/story/types";
+import type { StoryState } from "@/lib/story/types";
 import {
   assetPackInputSchema,
   MAX_PACKS,
@@ -72,6 +83,8 @@ export type DemoDocument = {
   recordings?: StoredRecording[];
   /** Audio library (added without a version bump: missing = none). */
   audio?: AudioAsset[];
+  /** Stories written in the script editor (added without a version bump: missing = none). */
+  scripts?: (StoredScript & { sceneCount: number; blockCount: number })[];
 };
 
 export function demoDataDir() {
@@ -476,16 +489,6 @@ export class DemoRepository implements DataRepository {
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
-  async setMessageVoice(sessionId: string, seq: number, clipId: string | null) {
-    await this.mutate((d) => {
-      const s = d.stories.find((x) => x.session.id === sessionId);
-      const m = s?.messages.find((x) => x.seq === seq);
-      if (!m) throw new NotFoundError("Line");
-      if (clipId) m.voiceClipId = clipId;
-      else delete m.voiceClipId;
-    });
-  }
-
   async replaceAudioAssetFile(id: string, file: StoredAudioFile) {
     return this.mutate((d) => {
       const a = d.audio?.find((x) => x.id === id);
@@ -659,6 +662,98 @@ export class DemoRepository implements DataRepository {
       if (d.scenarios.length === before) throw new NotFoundError("Scenario");
       // Stories keep their snapshot (ON DELETE SET NULL).
       for (const st of d.stories) if (st.session.scenarioId === id) st.session.scenarioId = null;
+      for (const sc of d.scripts ?? []) if (sc.scenarioId === id) sc.scenarioId = null;
+    });
+  }
+
+  // ---- story scripts ---------------------------------------------------------
+  async listScripts({ limit = 50 } = {}): Promise<ScriptSummary[]> {
+    const d = await this.read();
+    const titles = new Map(d.scenarios.map((s) => [s.id, s.title]));
+    return [...(d.scripts ?? [])]
+      .sort(byUpdatedDesc)
+      .slice(0, limit)
+      .map((s) => ({
+        id: s.id,
+        title: s.title,
+        description: s.description,
+        scenarioId: s.scenarioId,
+        scenarioTitle: s.scenarioId ? (titles.get(s.scenarioId) ?? null) : null,
+        sceneCount: s.sceneCount,
+        blockCount: s.blockCount,
+        position: parsePosition(s.position),
+        updatedAt: s.updatedAt,
+        lastPlayedAt: s.lastPlayedAt,
+      }));
+  }
+
+  async getScript(id: string): Promise<StoredScript | null> {
+    const d = await this.read();
+    const s = d.scripts?.find((x) => x.id === id);
+    if (!s) return null;
+    const { sceneCount: _s, blockCount: _b, ...script } = s;
+    void [_s, _b];
+    return script;
+  }
+
+  async createScript(scenarioId: string | null, input: ScriptInput) {
+    const data = scriptInputSchema.parse(input);
+    return this.mutate((d) => {
+      if (scenarioId && !d.scenarios.some((s) => s.id === scenarioId)) throw new NotFoundError("Scenario");
+      d.scripts ??= [];
+      if (d.scripts.length >= MAX_SCRIPTS) throw new UserFacingError(`You can have up to ${MAX_SCRIPTS} stories.`);
+      const t = now();
+      const id = crypto.randomUUID();
+      d.scripts.push({
+        id,
+        scenarioId,
+        ...data,
+        sceneCount: data.content.scenes.length,
+        blockCount: countBlocks(data.content),
+        formatVersion: SCRIPT_FORMAT_VERSION,
+        revision: 1,
+        editorId: null,
+        position: null,
+        createdAt: t,
+        updatedAt: t,
+        lastPlayedAt: null,
+      });
+      return id;
+    });
+  }
+
+  async saveScript(id: string, expectedRevision: number, editorId: string, input: ScriptInput): Promise<SaveScriptResult> {
+    const data = scriptInputSchema.parse(input);
+    return this.mutate((d) => {
+      const s = d.scripts?.find((x) => x.id === id);
+      if (!s) throw new NotFoundError("Story");
+      if (s.revision !== expectedRevision) return { ok: false as const, revision: s.revision, sameEditor: s.editorId === editorId };
+      Object.assign(s, data, {
+        sceneCount: data.content.scenes.length,
+        blockCount: countBlocks(data.content),
+        formatVersion: SCRIPT_FORMAT_VERSION,
+        revision: expectedRevision + 1,
+        editorId,
+        updatedAt: now(),
+      });
+      return { ok: true as const, revision: s.revision, updatedAt: s.updatedAt };
+    });
+  }
+
+  async saveScriptPosition(id: string, position: ScriptPosition | null) {
+    await this.mutate((d) => {
+      const s = d.scripts?.find((x) => x.id === id);
+      if (!s) throw new NotFoundError("Story");
+      s.position = position;
+      s.lastPlayedAt = now();
+    });
+  }
+
+  async deleteScript(id: string) {
+    await this.mutate((d) => {
+      const before = d.scripts?.length ?? 0;
+      d.scripts = (d.scripts ?? []).filter((s) => s.id !== id);
+      if (d.scripts.length === before) throw new NotFoundError("Story");
     });
   }
 
@@ -681,39 +776,6 @@ export class DemoRepository implements DataRepository {
       }));
   }
 
-  async createStory(init: StoryInit) {
-    return this.mutate((d) => {
-      const id = crypto.randomUUID();
-      d.stories.push({
-        session: {
-          id,
-          scenarioId: init.snapshot.scenarioId,
-          title: init.title,
-          status: "active",
-          turn: 0,
-          locationId: init.locationId,
-          runningSummary: "",
-          stage: null,
-          shownIllustrationIds: [],
-          pendingChoices: [],
-          createdAt: now(),
-          lastPlayedAt: now(),
-        },
-        snapshot: init.snapshot,
-        messages: [],
-        characters: init.characters,
-        relationships: init.relationships,
-        flags: {},
-        consequences: [],
-        memories: [],
-        events: [],
-        chapters: [{ index: 1, title: "", summary: "", status: "active", startedTurn: 1 }],
-        npcRelationships: [],
-      });
-      return id;
-    });
-  }
-
   async getStory(id: string, { messageLimit = 80 } = {}) {
     const d = await this.read();
     const s = d.stories.find((x) => x.session.id === id);
@@ -728,63 +790,6 @@ export class DemoRepository implements DataRepository {
       events: s.events.slice(0, 20),
       saves: s.saves ?? [],
     };
-  }
-
-  async applyTurn(id: string, expectedTurn: number, delta: TurnDelta) {
-    await this.mutate((d) => {
-      const i = d.stories.findIndex((x) => x.session.id === id);
-      if (i < 0) throw new NotFoundError("Story");
-      if (d.stories[i].session.turn !== expectedTurn || delta.turn !== expectedTurn + 1) throw new StoryConflictError();
-      const next = applyDeltaToState(d.stories[i], delta, () => crypto.randomUUID(), now());
-      next.turnSnapshots = [...(next.turnSnapshots ?? []), takeSnapshot(next)];
-      d.stories[i] = next;
-    });
-  }
-
-  async branchStory(id: string, title: string, atTurn?: number) {
-    return this.mutate((d) => {
-      const src = d.stories.find((x) => x.session.id === id);
-      if (!src) throw new NotFoundError("Story");
-      let copy = structuredClone(src);
-      if (atTurn !== undefined && atTurn !== src.session.turn) {
-        const snap = src.turnSnapshots?.find((t) => t.turn === atTurn);
-        if (!snap || atTurn > src.session.turn) throw new UserFacingError("This story can't be branched from that turn.");
-        copy = rewindTo(copy, snap);
-        copy.turnSnapshots = copy.turnSnapshots?.filter((t) => t.turn <= atTurn);
-      }
-      const newId = crypto.randomUUID();
-      const t = now();
-      copy.session = { ...copy.session, id: newId, title: title.trim().slice(0, 200) || src.session.title, createdAt: t, lastPlayedAt: t, parentId: id };
-      for (const m of copy.memories) m.id = crypto.randomUUID();
-      for (const e of copy.events) e.id = crypto.randomUUID();
-      for (const c of copy.consequences) c.id = crypto.randomUUID();
-      copy.saves = [];
-      d.stories.push(copy);
-      return newId;
-    });
-  }
-
-  async saveStoryPoint(id: string, name: string) {
-    return this.mutate((d) => {
-      const s = d.stories.find((x) => x.session.id === id);
-      if (!s) throw new NotFoundError("Story");
-      if (s.session.status !== "active") throw new UserFacingError("This story has ended, so there is nothing to save.");
-      if (s.session.turn < 1) throw new UserFacingError("Begin the story before saving.");
-      s.saves ??= [];
-      if (s.saves.length >= MAX_SAVES) throw new UserFacingError(`A story can have up to ${MAX_SAVES} saves. Delete one first.`);
-      const save = { id: crypto.randomUUID(), name: name.trim().slice(0, 80) || `Turn ${s.session.turn}`, turn: s.session.turn, preview: savePreview(s.messages), createdAt: now() };
-      s.saves.unshift(save);
-      return save.id;
-    });
-  }
-
-  async deleteStorySave(storyId: string, saveId: string) {
-    await this.mutate((d) => {
-      const s = d.stories.find((x) => x.session.id === storyId);
-      const before = s?.saves?.length ?? 0;
-      if (s) s.saves = (s.saves ?? []).filter((x) => x.id !== saveId);
-      if (!s || s.saves!.length === before) throw new NotFoundError("Save");
-    });
   }
 
   async deleteStory(id: string) {
@@ -823,18 +828,6 @@ export class DemoRepository implements DataRepository {
     return r ? { id: r.id, status: r.status, turns: r.frames.map((f) => f.turn) } : null;
   }
 
-  async createRecording(input: NewRecording) {
-    return this.mutate((d) => {
-      d.recordings ??= [];
-      if (input.kind === "live" && input.sessionId && d.recordings.some((r) => r.sessionId === input.sessionId && r.kind === "live")) {
-        throw new UserFacingError("This story is already being recorded.");
-      }
-      const id = crypto.randomUUID();
-      d.recordings.push({ ...structuredClone(input), id, formatVersion: RECORDING_FORMAT_VERSION, position: null, frames: [] });
-      return id;
-    });
-  }
-
   async putRecordingFrames(id: string, frames: { turn: number; frame: unknown }[]) {
     await this.mutate((d) => {
       const r = d.recordings?.find((x) => x.id === id);
@@ -846,14 +839,6 @@ export class DemoRepository implements DataRepository {
         else r.frames.push(row);
       }
       r.frames.sort((a, b) => a.turn - b.turn);
-    });
-  }
-
-  async updateRecording(id: string, patch: RecordingPatch) {
-    await this.mutate((d) => {
-      const r = d.recordings?.find((x) => x.id === id);
-      if (!r) throw new NotFoundError("Recording");
-      Object.assign(r, structuredClone(patch));
     });
   }
 
@@ -878,7 +863,7 @@ export class DemoRepository implements DataRepository {
     return {
       characters: doc.characters.length,
       scenarios: doc.scenarios.length,
-      stories: doc.stories.length,
+      stories: doc.stories.length + (doc.scripts?.length ?? 0),
     };
   }
 }

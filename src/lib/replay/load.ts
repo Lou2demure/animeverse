@@ -4,8 +4,8 @@ import { parseRecording, recordingAssetIds, RecordingUnreadableError, type Recor
 
 /**
  * Loads a recording for Replay Mode. Reads only the recording and the list of
- * the user's art (to say which saved images were deleted since). There is no
- * AI anywhere on this path, and nothing is regenerated: a damaged or missing
+ * the user's art (to say which saved images were deleted since). Nothing is
+ * regenerated: a damaged or missing
  * scene is reported, not filled in.
  */
 export type LoadedReplay =

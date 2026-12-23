@@ -90,7 +90,7 @@ function DialogueThemePanel({ value, set, catalog }: WithCatalog) {
     <Shell
       kicker="Visuals"
       title="Dialogue box"
-      description="The look of the dialogue box and choices in this story. Characters with their own theme (Character → Display) keep it when they speak."
+      description="The look of the dialogue box in stories set in this scenario. Characters with their own theme (Character → Display) keep it when they speak."
     >
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <StageFrame
@@ -99,7 +99,7 @@ function DialogueThemePanel({ value, set, catalog }: WithCatalog) {
           speaker={first?.name ?? "Narrator"}
           nameColor={first?.nameColor}
           theme={theme}
-          line="Every line of the story appears in this box, with the choices underneath."
+          line="Every line of the story appears in this box."
         />
         <ThemePicker value={theme} onChange={(t) => set("dialogueTheme", t)} inheritLabel="App default (Sakura)" />
       </div>
@@ -191,7 +191,7 @@ function LocationsPanel({ value, set, errors, library, catalog, onAudioUploaded 
                   maxLength={1000}
                   className="min-h-0 text-sm"
                   value={loc.description}
-                  placeholder="What's it like? Helps the storyteller describe it."
+                  placeholder="What's it like? Notes for when you write."
                   onChange={(e) => update(i, { description: e.target.value })}
                 />
                 <div className="flex items-center justify-between">
@@ -306,7 +306,7 @@ function IllustrationsPanel({ value, set, errors, options, library }: Props) {
     <Shell
       kicker="Visuals"
       title="Cinematic illustrations"
-      description="Special artwork shown full-screen when something important happens. The storyteller only shows one when its condition is met."
+      description="Plan the special artwork for this scenario and the moments it belongs to. In the script editor you choose the exact block where an illustration appears."
     >
       {errors.illustrationLinks && (
         <p className="mb-3 text-sm text-danger" role="alert">
@@ -349,12 +349,12 @@ function IllustrationsPanel({ value, set, errors, options, library }: Props) {
                       </Select>
                     </div>
                     <Textarea
-                      aria-label="When should it appear?"
+                      aria-label="Which moment is it for?"
                       rows={2}
                       maxLength={1000}
                       className="min-h-0 text-sm"
                       value={link.condition}
-                      placeholder="When should it appear? e.g. Hikari confesses on the rooftop"
+                      placeholder="Which moment is it for? e.g. Hikari confesses on the rooftop"
                       onChange={(e) => update(i, { condition: e.target.value })}
                     />
                     <div className="grid gap-2 sm:grid-cols-3">

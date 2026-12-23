@@ -105,3 +105,14 @@ export function EmptyState({
     </div>
   );
 }
+
+/** Something couldn't be shown; says what and that nothing was lost. */
+export function ErrorNotice({ title, body, action }: { title: string; body: string; action?: React.ReactNode }) {
+  return (
+    <div className="vn-panel mx-auto grid max-w-xl gap-3 rounded-2xl px-6 py-6 text-center" role="alert" data-testid="error-notice">
+      <p className="font-display text-xl font-semibold text-ink">{title}</p>
+      <p className="text-sm text-ink-muted">{body}</p>
+      {action && <div>{action}</div>}
+    </div>
+  );
+}

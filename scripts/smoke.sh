@@ -10,7 +10,6 @@ echo "health: $health"
 if echo "$health" | grep -q '"schema":"up to date"'; then echo "✓ database schema up to date"
 elif echo "$health" | grep -q 'demo store'; then echo "✗ running in demo mode (Supabase variables missing, or DEMO_MODE=true)"; fail=1
 else echo "✗ database schema is not up to date (see missingMigrations)"; fail=1; fi
-echo "$health" | grep -q '"aiProvider":"anthropic"' || echo "! AI provider is not anthropic (demo storyteller in use)"
 echo "$health" | grep -q '"auth":"supabase"' || echo "! auth is not supabase (demo mode)"
 
 for path in / /login; do

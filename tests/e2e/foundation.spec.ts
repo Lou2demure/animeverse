@@ -6,7 +6,7 @@ test.describe("Phase 1 foundation (demo mode)", () => {
     page.on("pageerror", (e) => errors.push(e.message));
 
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Play your own anime series." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Write your own anime series." })).toBeVisible();
 
     // Protected routes bounce to login and come back afterwards
     await page.goto("/settings");
@@ -42,8 +42,7 @@ test.describe("Phase 1 foundation (demo mode)", () => {
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
     // AI pipeline works with the mock provider
-    await page.getByRole("button", { name: "Test AI connection" }).click();
-    await expect(page.getByText("Demo storyteller (mock)")).toBeVisible();
+    await expect(page.getByText("No AI needed")).toBeVisible();
 
     // Sign out returns to landing and protects the app again
     const signOut = page.getByRole("button", { name: "Sign out" });
@@ -57,8 +56,8 @@ test.describe("Phase 1 foundation (demo mode)", () => {
   });
 
   test("unauthenticated API calls are rejected", async ({ request }) => {
-    const res = await request.post("/api/ai/ping", { data: { message: "hi" } });
-    expect(res.status()).toBe(401);
+    const upload = await request.post("/api/assets/upload", { multipart: { target: "background" } });
+    expect(upload.status()).toBe(401);
     const files = await request.get("/api/files/character-images/someone/x.png");
     expect(files.status()).toBe(401);
   });

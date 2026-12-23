@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { scenarioInputSchema, toAssetKey, imageMetaSchema, type Background, type CharacterImage, type Illustration } from "@/lib/data/schemas";
-import { buildVisualCatalog, describeCatalogForPrompt } from "@/lib/visuals/catalog";
+import { buildVisualCatalog, characterVocabulary } from "@/lib/visuals/catalog";
 import { resolveStage } from "@/lib/visuals/resolve";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -64,11 +64,9 @@ describe("visual catalog", () => {
   it("lists only real assets with short refs, excluding reference sheets", () => {
     expect(catalog.locations.map((l) => l.ref)).toEqual(["L1", "L2"]);
     expect(catalog.characters[0].images.map((i) => i.id)).not.toContain(uuid(104));
-    const text = describeCatalogForPrompt(catalog);
-    expect(text).toContain("L1: Rooftop [default]");
-    expect(text).toContain("C1: Hikari (expressions: neutral, angry, happy; outfits: swimsuit)");
-    expect(text).toContain("I1: Confession");
-    expect(text).not.toContain(BG_ROOF); // refs, not raw ids
+    expect(catalog.locations[0]).toMatchObject({ name: "Rooftop", isDefault: true });
+    expect(characterVocabulary(catalog.characters[0].images)).toEqual({ expressions: ["neutral", "angry", "happy"], poses: [], outfits: ["swimsuit"] });
+    expect(catalog.illustrations.map((i) => i.ref)).toEqual(["I1"]);
   });
 });
 

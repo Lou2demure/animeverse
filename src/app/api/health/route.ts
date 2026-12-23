@@ -22,6 +22,7 @@ const SCHEMA_PROBES: { migration: string; table: string; columns?: string }[] = 
   { migration: "20261217000023_audio", table: "audio_assets" },
   { migration: "20261217000023_audio", table: "scenario_locations", columns: "audio" },
   { migration: "20261218000024_character_voices", table: "audio_assets", columns: "character_id, voice_emotion" },
+  { migration: "20261223000025_story_scripts", table: "story_scripts" },
 ];
 
 /**

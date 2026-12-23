@@ -1,63 +1,118 @@
 import type { Metadata } from "next";
-import { Film, ScrollText } from "lucide-react";
-import { StoryCard } from "@/components/library/cards";
-import { DeleteStoryButton } from "@/components/play/story-card-actions";
-import { RecordingCard } from "@/components/replay/recording-card";
+import { ScrollText } from "lucide-react";
+import { ScriptCard, StoryCard } from "@/components/library/cards";
 import { PageHeader } from "@/components/layout/page-header";
+import { RecordingCard } from "@/components/replay/recording-card";
+import { CopyToEditorButton, DeleteLegacyStoryButton, DeleteScriptButton, DuplicateScriptButton, NewStoryButton } from "@/components/scripts/story-actions";
 import { EmptyState, SectionHeader } from "@/components/ui/panel";
 import { requireSession } from "@/lib/auth/session";
 
 export const metadata: Metadata = { title: "Stories" };
 
+/** One list failing never hides the others. */
+const orNull = <T,>(what: string, p: Promise<T>): Promise<T | null> =>
+  p.catch((err) => {
+    console.error(`[stories] listing ${what} failed`, err);
+    return null;
+  });
+
 export default async function StoriesPage() {
   const { repo } = await requireSession();
-  const [sessions, recordings, scenarios] = await Promise.all([
-    repo.listSessions(),
-    repo.listRecordings().catch((err) => {
-      console.error("[stories] listing recordings failed", err);
-      return null;
-    }),
+  const [scripts, sessions, recordings, scenarios] = await Promise.all([
+    orNull("scripts", repo.listScripts({ limit: 500 })),
+    orNull("stories", repo.listSessions({ limit: 500 })),
+    orNull("recordings", repo.listRecordings()),
     repo.listScenarios({ limit: 500 }),
   ]);
-  const ready = new Set(scenarios.filter((s) => s.status === "ready").map((s) => s.id));
   const completed = recordings?.filter((r) => r.status === "completed") ?? [];
   return (
     <>
       <PageHeader
-        kicker="Your playthroughs"
+        kicker="Your visual novels"
         title="Stories"
-        description="Every story you start is saved after each turn, with its dialogue, decisions, relationships and memories. Pick one to continue."
+        description="Write your scenes, dialogue and narration, then play them as a visual novel."
+        actions={<NewStoryButton scenarios={scenarios} />}
       />
-      <section id="completed-playthroughs" className="mb-10 scroll-mt-6" data-testid="completed-playthroughs">
-        <SectionHeader kicker="Replay without AI" title="Completed Playthroughs" />
-        <p className="mb-4 max-w-3xl text-sm text-ink-muted">
-          Each story you finish is saved here as a script, and so is any story you save with &ldquo;To script&rdquo; while playing. Replays show the original
-          dialogue, art and scenes in order, with no choices and no AI, so they cost nothing to watch.
-        </p>
-        {recordings === null ? (
-          <p className="text-sm text-danger" role="alert">
-            Your recordings couldn&rsquo;t be loaded right now.
-          </p>
-        ) : completed.length ? (
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {completed.map((r) => (
-              <RecordingCard key={r.id} rec={r} canStartNew={!!r.scenarioId && ready.has(r.scenarioId)} />
+      <section data-testid="scripts">
+        {scripts === null ? (
+          <LoadError what="Your stories" />
+        ) : scripts.length ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {scripts.map((s) => (
+              <ScriptCard
+                key={s.id}
+                script={s}
+                actions={
+                  <>
+                    <DuplicateScriptButton scriptId={s.id} />
+                    <DeleteScriptButton scriptId={s.id} title={s.title} />
+                  </>
+                }
+              />
             ))}
           </div>
         ) : (
-          <EmptyState icon={<Film className="h-8 w-8" />} title="No completed playthroughs yet" body="Reach an ending, or press “To script” while playing, and the story is saved here to replay for free." />
+          <EmptyState
+            icon={<ScrollText className="h-8 w-8" />}
+            title="Write your first story"
+            body={scenarios.length ? "Pick a scenario and start writing. Every line you add becomes part of a playable visual novel." : "Stories are set in a scenario, with its characters and places. Create one to begin."}
+            action={<NewStoryButton scenarios={scenarios} />}
+          />
         )}
       </section>
-      <SectionHeader kicker="Play with the AI" title="Your AI playthroughs" />
-      {sessions.length ? (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {sessions.map((s) => (
-            <StoryCard key={s.id} story={s} actions={<DeleteStoryButton storyId={s.id} title={s.title} />} />
-          ))}
-        </div>
-      ) : (
-        <EmptyState icon={<ScrollText className="h-8 w-8" />} title="No stories yet" body="Start a story from one of your scenarios and it will be saved here." />
+
+      {(sessions === null || sessions.length > 0) && (
+        <section className="mt-12" data-testid="legacy-stories">
+          <SectionHeader kicker="From before the script editor" title="Earlier stories" />
+          <p className="mb-4 max-w-3xl text-sm text-ink-muted">
+            Stories you played before Animeverse had a script editor. You can read them from start to finish, or copy one to the editor to change it and write what happens next. The original always
+            stays as it is.
+          </p>
+          {sessions === null ? (
+            <LoadError what="Your earlier stories" />
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {sessions.map((s) => (
+                <StoryCard
+                  key={s.id}
+                  story={s}
+                  actions={
+                    <>
+                      {s.messageCount > 0 && <CopyToEditorButton from={{ storyId: s.id }} />}
+                      <span className="ml-auto">
+                        <DeleteLegacyStoryButton storyId={s.id} title={s.title} />
+                      </span>
+                    </>
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {(recordings === null || completed.length > 0) && (
+        <section id="completed-playthroughs" className="mt-12 scroll-mt-6" data-testid="completed-playthroughs">
+          <SectionHeader kicker="Saved replays" title="Completed playthroughs" />
+          {recordings === null ? (
+            <LoadError what="Your recordings" />
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {completed.map((r) => (
+                <RecordingCard key={r.id} rec={r} />
+              ))}
+            </div>
+          )}
+        </section>
       )}
     </>
+  );
+}
+
+function LoadError({ what }: { what: string }) {
+  return (
+    <p className="text-sm text-danger" role="alert">
+      {what} couldn&rsquo;t be loaded right now. Nothing was deleted; try again in a moment.
+    </p>
   );
 }

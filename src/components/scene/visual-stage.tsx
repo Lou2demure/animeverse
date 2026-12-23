@@ -29,6 +29,8 @@ export function VisualStage({
   motion?: boolean;
 }) {
   const [illustrationDismissed, setDismissed] = useState<string | null>(null);
+  // Forget a dismissed illustration once it is gone, so showing it again later works.
+  if (!stage.illustration && illustrationDismissed) setDismissed(null);
   const showIllustration = stage.illustration && illustrationDismissed !== stage.illustration.id;
 
   // Background cross-fade: keep the previous scenery under the new one.

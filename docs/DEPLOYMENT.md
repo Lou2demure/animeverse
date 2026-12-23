@@ -1,6 +1,6 @@
 # Deploying Animeverse
 
-This is the checklist for the first real deployment (Supabase + Anthropic + Vercel). Demo mode needs none of it.
+This is the checklist for the first real deployment (Supabase + Vercel, and optionally Anthropic). Demo mode needs none of it.
 
 ## 1. Supabase
 
@@ -35,16 +35,18 @@ This is the checklist for the first real deployment (Supabase + Anthropic + Verc
    | `…0022_playthrough_recordings` | Saved playthroughs for AI-free replay (`story_recordings`, `story_recording_frames`; see [REPLAY.md](REPLAY.md)) |
    | `…0023_audio` | Audio library and scene audio (`audio_assets`, private bucket `audio-assets`, `scenario_locations.audio`; see [AUDIO.md](AUDIO.md)) |
    | `…0024_character_voices` | Character voice clips (`audio_assets.character_id`, `voice_emotion`, category `voice`; see [AUDIO.md](AUDIO.md#character-voices)) |
+   | `…0025_story_scripts` | Stories written in the script editor (`story_scripts`; see [STORY_EDITOR.md](STORY_EDITOR.md)). Only adds a table |
 3. **Auth** → URL configuration: set **Site URL** to the app's URL and add `<app-url>/auth/callback` to **Redirect URLs** (add the Vercel preview pattern too if you use previews, e.g. `https://*-<team>.vercel.app/auth/callback`).
 4. **Auth** → Providers: email is on by default. Decide whether to require email confirmation; the app handles both.
 5. Storage needs no manual setup: the migrations create the private buckets `character-images` and `scene-assets` (10 MB per file, PNG/JPEG/WebP/GIF) and `audio-assets` (15 MB per file, MP3/WAV/OGG/M4A).
 
-## 2. Anthropic
+## 2. Anthropic (optional)
+
+Stories never use AI. You only need a key if you want "Describe with AI" on character art to work with hosted Claude. Without one, skip this section; everything else works.
 
 1. In the Claude Console, create a workspace for production (and one for development), set a **workspace spend limit** on each, and create a key in each. Set them as `ANTHROPIC_API_KEY_PRODUCTION` / `ANTHROPIC_API_KEY_DEVELOPMENT` (or one `ANTHROPIC_API_KEY`). The spend limit is the last line of defence if everything else fails.
-2. Defaults: story turns use `AI_MODEL` (`claude-opus-5-5`), background bookkeeping uses `AI_BACKGROUND_MODEL` (`claude-haiku-5-5`). Override one task with `AI_MODEL_<TASK>`, or from the dashboard.
+2. The model is `AI_MODEL` (`claude-opus-5-5`), or set another one on the dashboard.
 3. Budgets, per-player limits, credits, rate and concurrency limits live in the database and are edited at **/admin/ai**. See [AI_COSTS.md](AI_COSTS.md), including how to make yourself an admin.
-4. Latency: `narrate_turn` runs at high effort with up to 16k output tokens (`src/lib/ai/model-config.ts`). If turns feel slow, try `medium` effort there first.
 
 ## 3. Vercel
 
@@ -55,7 +57,7 @@ This is the checklist for the first real deployment (Supabase + Anthropic + Verc
    |---|---|
    | `NEXT_PUBLIC_SUPABASE_URL` | Supabase Project URL |
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key |
-   | `ANTHROPIC_API_KEY_PRODUCTION` | Claude API key for the live site (Production only) |
+   | `ANTHROPIC_API_KEY_PRODUCTION` | Optional: Claude API key for the live site (Production only) |
    | `ANTHROPIC_API_KEY_PREVIEW` | Optional separate key for preview deployments |
    | `AI_KEY_ENCRYPTION_SECRET` | `openssl rand -base64 48`; turns on players' own API keys |
    | `AI_ALERT_WEBHOOK_URL` | Optional Slack/Discord webhook for spending alerts |
@@ -64,14 +66,14 @@ This is the checklist for the first real deployment (Supabase + Anthropic + Verc
    | `DEMO_MODE` | Leave **unset** (setting it to `true` forces demo mode) |
 
    Never set `SUPABASE_SERVICE_ROLE_KEY` unless a feature needs it (none does yet). It must never get a `NEXT_PUBLIC_` prefix.
-3. Function duration: the play, scenario, character and assets pages set `maxDuration = 300` because a story turn is one long AI call. On a plan without fluid compute the platform caps this lower. If turns time out, lower the effort as above.
+3. Function duration: the character and assets pages set `maxDuration = 300` because an image description is one long AI call.
 4. Deploy, then put the production URL into Supabase Auth (step 1.3).
 
 ## 4. After deploying: smoke test
 
 Run `bash scripts/smoke.sh https://your-app.vercel.app`. It checks:
 - `/api/health?deep=1` reports `"schema": "up to date"`. Otherwise it lists the missing migrations.
-- the AI provider is `anthropic` and auth is `supabase` (not demo mode);
+- auth is `supabase` (not demo mode);
 - the landing and login pages load.
 
 Then by hand (about 10 minutes):
@@ -79,14 +81,12 @@ Then by hand (about 10 minutes):
 2. Create a character, then upload a portrait and one expression in Artwork.
 3. Upload a background, and create a pack with the character and the background.
 4. Create a scenario, add the pack to it, finish the steps and mark it ready.
-5. Press **Start story**. Play three turns: a choice, free text, then "Stay quiet". Reload: the story resumes at the same turn.
-6. Open Story notes: memories, relationships and events are there.
-7. **Branch** from the current point and from an earlier turn in the Backlog.
-8. Settings → **Test AI connection**.
-9. Sign in as a second user in another browser and check you can't open the first user's story, character or image URLs (you should get 404s).
+5. Press **Write a story**. Add dialogue, narration and a player line, pick an expression and change the background. Wait for "Saved", reload: everything is still there.
+6. Press **Preview**, then **Play**, and click through to the end.
+7. Open an earlier AI story, if you have one, and read it.
+8. Sign in as a second user in another browser and check you can't open the first user's story, character or image URLs (you should get 404s).
 
 ## Known limits at first deployment
 
-- The Supabase code path has been played end to end against a live Supabase project (sign-in, uploads, scenario builder, turns, chapters, saves, branching, endings) with the demo storyteller. Run the smoke test before inviting anyone.
+- The Supabase code path has been played end to end against a live Supabase project (sign-in, uploads, scenario builder, turns, chapters, saves, branching, endings) before the script editor existed. Run the smoke test before inviting anyone.
 - For local development, Supabase's default **Site URL** is already `http://localhost:3000`, so sign-up confirmation links work without changing Auth settings.
-- The real storyteller prompt has only been exercised through the demo storyteller in tests. Expect to tune `NARRATE_SYSTEM` (`src/lib/story/narrate.ts`) after the first sessions.

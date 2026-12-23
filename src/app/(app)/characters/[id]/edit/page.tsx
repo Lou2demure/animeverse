@@ -6,7 +6,7 @@ import { requireSession } from "@/lib/auth/session";
 import type { CharacterInput } from "@/lib/data/schemas";
 import { assetUrl } from "@/lib/visuals/urls";
 
-/** Story and image-description AI calls run as server actions on this page; give them room on Vercel. */
+/** "Describe with AI" runs as a server action on this page; give it room on Vercel. */
 export const maxDuration = 300;
 
 export const metadata: Metadata = { title: "Edit character" };

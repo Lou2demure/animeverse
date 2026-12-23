@@ -4,7 +4,7 @@ import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 import { Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Select, Toggle } from "@/components/ui/field";
+import { Field, Input, Select } from "@/components/ui/field";
 import { Panel, SectionHeader } from "@/components/ui/panel";
 import {
   adjustCreditsAction,
@@ -61,7 +61,7 @@ const NUM: { name: keyof AdminSettings; label: string; hint?: string; step?: str
   { name: "user_daily_request_limit", label: "Hosted calls per player per day" },
   { name: "rate_limit_per_minute", label: "Requests per player per minute", hint: "All modes, including own keys and local." },
   { name: "max_concurrent_per_user", label: "Requests running at once per player" },
-  { name: "max_output_tokens", label: "Max output tokens per call", hint: "Includes thinking. Too low makes turns fail and retry." },
+  { name: "max_output_tokens", label: "Max output tokens per call", hint: "Includes thinking. Too low makes calls fail and retry." },
 ];
 
 export function SettingsEditor({ settings, tasks, defaults }: { settings: AdminSettings; tasks: { task: string; current: string }[]; defaults: string }) {
@@ -80,12 +80,6 @@ export function SettingsEditor({ settings, tasks, defaults }: { settings: AdminS
             <Input id="alert_thresholds" name="alert_thresholds" defaultValue={settings.alert_thresholds.join(", ")} />
           </Field>
         </div>
-        <Toggle
-          name="batch_background"
-          defaultChecked={settings.batch_background}
-          label="Batch background work (50% off)"
-          description="Reserved for non-interactive jobs. See docs/AI_COSTS.md for what runs through the Batch API."
-        />
         <div>
           <h3 className="mb-1 text-sm font-medium text-ink">Model routing</h3>
           <p className="mb-3 text-xs text-ink-muted">Leave blank to use the server default. {defaults}</p>

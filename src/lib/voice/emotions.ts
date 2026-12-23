@@ -2,8 +2,8 @@
  * Voice emotions: the categories a character's voice clips are filed under,
  * and how a dialogue line's emotion is worked out. Pure module.
  *
- * A line's emotion comes from the expression it already has (the storyteller
- * or creator picks it, and the sprite shows it). We never invent a second
+ * A line's emotion comes from the expression it already has (the creator
+ * picks the image, and the sprite shows it). We never invent a second
  * emotion system: the expression is mapped to a voice category. Only when
  * the line has no expression, or a neutral one, do a few text cues help
  * ("?" → questioning, "Hello" → greeting, "haha" → laughing).

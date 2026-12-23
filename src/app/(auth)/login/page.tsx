@@ -18,7 +18,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         <>
           <p className="mb-6 mt-2 text-sm text-ink-muted">
             Supabase isn&apos;t configured, so Animeverse is running in <Badge tone="gold">demo mode</Badge>. Your data is
-            stored locally on this server and AI replies come from the built-in demo storyteller.
+            stored locally on this server.
           </p>
           <DemoEntryForm next={next} />
         </>

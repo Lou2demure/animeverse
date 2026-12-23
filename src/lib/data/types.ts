@@ -14,7 +14,8 @@ export const userSettingsSchema = z.object({
   showRelationshipHud: z.boolean().default(false),
   dialogueFontScale: z.number().min(0.8).max(1.5).default(1),
   /**
-   * Who tells the story: "default" (the server's choice), "claude" (hosted
+   * Which AI describes images when the user presses "Describe with AI" (the name is
+   * from when it also told stories; saved choices keep working): "default" (the server's choice), "claude" (hosted
    * Claude, paid from the player's AI credits), "byok" (Claude on the
    * player's own API key) or "local" (a free model on the player's computer).
    */

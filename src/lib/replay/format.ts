@@ -173,21 +173,6 @@ export type StoredRecording = {
 };
 export type RecordingSummary = Omit<StoredRecording, "frames">;
 
-export type NewRecording = {
-  sessionId: string | null;
-  scenarioId: string | null;
-  kind: RecordingKind;
-  status: RecordingStatus;
-  title: string;
-  header: RecordingHeader;
-  ending: RecordingEnding | null;
-  turnCount: number;
-  durationSeconds: number | null;
-  startedAt: string;
-  completedAt: string | null;
-};
-export type RecordingPatch = Partial<Pick<NewRecording, "status" | "title" | "header" | "ending" | "turnCount" | "durationSeconds" | "completedAt">>;
-
 export type Recording = {
   id: string;
   kind: RecordingKind;

@@ -18,6 +18,7 @@ function SaveButton() {
   );
 }
 
+/** The AI providers a user can pick for image descriptions. */
 export type StorytellerOptions = {
   serverDefault: "anthropic" | "local" | "mock";
   claude: { available: boolean; model: string };
@@ -25,7 +26,7 @@ export type StorytellerOptions = {
   local: { available: boolean; model: string };
 };
 
-const PROVIDER_NAME = { anthropic: "Claude", local: "Local model", mock: "Demo storyteller" } as const;
+const PROVIDER_NAME = { anthropic: "Claude", local: "Local model", mock: "Demo" } as const;
 
 export function SettingsForm({
   displayName,
@@ -47,7 +48,7 @@ export function SettingsForm({
     <form action={action} className="space-y-8">
       <Panel className="p-6">
         <SectionHeader kicker="Profile" title="How you appear" />
-        <Field label="Display name" htmlFor="displayName" hint="Characters use this when you play as yourself.">
+        <Field label="Display name" htmlFor="displayName" hint="Shown on your dashboard.">
           <Input id="displayName" name="displayName" defaultValue={displayName} maxLength={60} required />
         </Field>
       </Panel>
@@ -73,36 +74,8 @@ export function SettingsForm({
         </div>
       </Panel>
 
-      <Panel className="p-6" data-testid="storyteller-settings">
-        <SectionHeader kicker="Story AI" title="Storyteller" />
-        <Field
-          label="Who tells your stories"
-          htmlFor="storyteller"
-          hint="Hosted Claude uses your AI credits. Your own Claude API key bills your Anthropic account instead. A local model runs free on your own computer."
-        >
-          <Select id="storyteller" name="storyteller" defaultValue={settings.storyteller}>
-            <option value="default">Server default ({PROVIDER_NAME[storytellers.serverDefault]})</option>
-            <option value="local" disabled={!storytellers.local.available && settings.storyteller !== "local"}>
-              Local model, free{storytellers.local.available ? ` (${storytellers.local.model})` : " (not set up)"}
-            </option>
-            <option value="claude" disabled={!storytellers.claude.available && settings.storyteller !== "claude"}>
-              Hosted Claude, uses credits{storytellers.claude.available ? ` (${storytellers.claude.model})` : " (not set up)"}
-            </option>
-            <option value="byok" disabled={(!storytellers.byok.available || !hasOwnKey) && settings.storyteller !== "byok"}>
-              Claude on my own API key{!storytellers.byok.available ? " (turned off)" : hasOwnKey ? "" : " (add a key first)"}
-            </option>
-          </Select>
-        </Field>
-        {!storytellers.local.available && (
-          <p className="mt-3 text-sm text-ink-muted">
-            To play free and unlimited, install Ollama and set <code>LOCAL_AI_MODEL</code> in <code>.env.local</code>.
-            The steps are in <code>docs/LOCAL_AI.md</code>.
-          </p>
-        )}
-      </Panel>
-
       <Panel className="p-6">
-        <SectionHeader kicker="Gameplay" title="Reading and story" />
+        <SectionHeader kicker="Reading" title="Text and pace" />
         <div className="grid gap-6 sm:grid-cols-2">
           <Field label={`Text speed · ${textSpeed === 0 ? "instant" : `${textSpeed} chars/s`}`} htmlFor="textSpeed">
             <input
@@ -143,14 +116,6 @@ export function SettingsForm({
               className="w-full accent-[var(--accent)]"
             />
           </Field>
-          <div className="self-end">
-            <Toggle
-              name="showRelationshipHud"
-              defaultChecked={settings.showRelationshipHud}
-              label="Show relationship overview"
-              description="Relationship values are hidden by default to keep characters unpredictable."
-            />
-          </div>
         </div>
         <p
           className="mt-6 rounded-xl bg-black/30 px-5 py-4 leading-relaxed text-white/90"
@@ -158,6 +123,37 @@ export function SettingsForm({
         >
           &ldquo;You came back. I wasn&apos;t sure you would.&rdquo;
         </p>
+      </Panel>
+
+      <Panel className="p-6" data-testid="image-ai-settings">
+        <SectionHeader kicker="Optional" title="AI image descriptions" />
+        <p className="-mt-2 mb-5 text-sm text-ink-muted">
+          Only used when you press &ldquo;Describe with AI&rdquo; on a character&rsquo;s artwork. Writing and playing stories never uses AI.
+        </p>
+        <Field
+          label="Which AI describes images"
+          htmlFor="storyteller"
+          hint="Hosted Claude uses your AI credits. Your own Claude API key bills your Anthropic account instead. A local model runs free on your own computer."
+        >
+          <Select id="storyteller" name="storyteller" defaultValue={settings.storyteller}>
+            <option value="default">Server default ({PROVIDER_NAME[storytellers.serverDefault]})</option>
+            <option value="local" disabled={!storytellers.local.available && settings.storyteller !== "local"}>
+              Local model, free{storytellers.local.available ? ` (${storytellers.local.model})` : " (not set up)"}
+            </option>
+            <option value="claude" disabled={!storytellers.claude.available && settings.storyteller !== "claude"}>
+              Hosted Claude, uses credits{storytellers.claude.available ? ` (${storytellers.claude.model})` : " (not set up)"}
+            </option>
+            <option value="byok" disabled={(!storytellers.byok.available || !hasOwnKey) && settings.storyteller !== "byok"}>
+              Claude on my own API key{!storytellers.byok.available ? " (turned off)" : hasOwnKey ? "" : " (add a key first)"}
+            </option>
+          </Select>
+        </Field>
+        {!storytellers.local.available && (
+          <p className="mt-3 text-sm text-ink-muted">
+            To use a free model on your own computer, install Ollama and set <code>LOCAL_AI_MODEL</code>. The steps are in{" "}
+            <code>docs/LOCAL_AI.md</code>.
+          </p>
+        )}
       </Panel>
 
       <div className="flex items-center gap-4">

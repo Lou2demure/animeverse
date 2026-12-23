@@ -141,7 +141,7 @@ test.describe("Phase 2 authoring (demo mode)", () => {
     await expect(page).toHaveURL(/\/scenarios\/[0-9a-f-]{36}\/edit$/);
     await expect(page.getByLabel("Title")).toHaveValue("Secrets of Seiran Academy (copy)");
     await page.goto("/scenarios");
-    await expect(page.getByRole("heading", { name: "Ready to play" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Finished scenarios" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Drafts" })).toBeVisible();
 
     // delete the copy

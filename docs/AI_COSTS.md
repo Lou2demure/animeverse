@@ -1,5 +1,7 @@
 # AI costs: controls, access modes and credits
 
+> **Since 2026-12-23 stories don't use AI at all**, so none of this applies to writing or playing. The only AI left is the optional "Describe with AI" button on character art, and these controls still guard it. Sections 1 and 2 mention story turns, memory upkeep, the batch API and background models: that code was removed, and past rows stay visible on the dashboard.
+
 Goal: hosted AI (the platform's own Anthropic account) can never cost more than
 the budgets you set, while players who bring their own key or run a local model
 can play as much as they like at no cost to you.
@@ -50,7 +52,7 @@ server, and over-reporting is capped at twice the reserved estimate.
 
 ### Access modes
 
-| Setting (Settings → Storyteller) | Mode | Who pays | Limits applied |
+| Setting (Settings → AI image descriptions) | Mode | Who pays | Limits applied |
 |---|---|---|---|
 | Hosted Claude | `platform` | You (credits charged to the player) | all |
 | Claude on my own API key | `byok` | The player's Anthropic account | rate + concurrency |

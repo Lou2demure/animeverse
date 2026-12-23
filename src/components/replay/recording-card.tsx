@@ -1,5 +1,5 @@
 import { Clock, Film, Users } from "lucide-react";
-import { StartStoryButton } from "@/components/play/start-story-button";
+import { CopyToEditorButton } from "@/components/scripts/story-actions";
 import { AssetImage } from "@/components/ui/asset-image";
 import { ButtonLink } from "@/components/ui/button";
 import { Badge, Panel } from "@/components/ui/panel";
@@ -7,8 +7,8 @@ import { recordingEndingSchema, recordingHeaderSchema, replayPositionSchema, typ
 import { ENDING_LABEL, ENDING_TONE } from "@/lib/story/types";
 import { DeleteRecordingButton, RestartReplayButton } from "./recording-actions";
 
-/** One saved playthrough in the Completed Playthroughs library. */
-export function RecordingCard({ rec, canStartNew }: { rec: RecordingSummary; canStartNew: boolean }) {
+/** One saved playthrough of an old AI story. */
+export function RecordingCard({ rec }: { rec: RecordingSummary }) {
   const header = recordingHeaderSchema.safeParse(rec.header);
   const ending = rec.ending ? recordingEndingSchema.safeParse(rec.ending) : null;
   const position = rec.position ? replayPositionSchema.safeParse(rec.position) : null;
@@ -28,7 +28,7 @@ export function RecordingCard({ rec, canStartNew }: { rec: RecordingSummary; can
             <Badge tone="gold">Saved at scene {rec.turnCount}</Badge>
           )}
           <Badge tone={playable ? "success" : "danger"} data-testid="replay-availability">
-            {playable ? "Replay ready · no AI" : "Can't be replayed"}
+            {playable ? "Ready to replay" : "Can't be replayed"}
           </Badge>
         </div>
       </div>
@@ -63,12 +63,11 @@ export function RecordingCard({ rec, canStartNew }: { rec: RecordingSummary; can
               <RestartReplayButton recordingId={rec.id} />
             </>
           )}
-          {canStartNew && rec.scenarioId && <StartStoryButton scenarioId={rec.scenarioId} label="New AI playthrough" size="sm" variant="secondary" />}
+          {playable && <CopyToEditorButton from={{ recordingId: rec.id }} />}
           <span className="ml-auto">
             <DeleteRecordingButton recordingId={rec.id} title={rec.title} />
           </span>
         </div>
-        {!canStartNew && <p className="text-xs text-ink-faint">The original scenario was deleted or isn&rsquo;t ready, so a new AI playthrough can&rsquo;t start. This replay still works.</p>}
       </div>
     </Panel>
   );

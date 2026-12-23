@@ -14,7 +14,6 @@ const PROTECTED_PREFIXES = [
   "/admin",
   "/play",
   "/replay",
-  "/api/ai",
   "/api/files",
   "/api/me",
   "/api/assets",
