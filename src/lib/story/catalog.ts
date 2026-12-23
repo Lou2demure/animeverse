@@ -5,8 +5,7 @@ import type { StoryState } from "./types";
 
 /**
  * The visual catalog for a story: its snapshot plus the user's current art. With `withDisplay`, also the live sprite
- * placement / dialogue theme settings and scene audio (the game screen and
- * the recorder need them; the storyteller doesn't).
+ * placement / dialogue theme settings and scene audio.
  */
 export async function loadStoryCatalog(repo: DataRepository, state: StoryState, opts: { withDisplay?: boolean } = {}): Promise<VisualCatalog> {
   const castIds = state.snapshot.cast.map((c) => c.characterId);

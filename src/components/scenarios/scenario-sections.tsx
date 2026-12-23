@@ -51,7 +51,7 @@ export function PremiseSection({ value, set, errors }: SectionProps) {
   const toggleGenre = (g: string) =>
     set("genres", value.genres.includes(g) ? value.genres.filter((x) => x !== g) : [...value.genres, g].slice(0, 8));
   return (
-    <SectionShell kicker="Step 1" title="Premise" description="What is this story about? Write it the way you'd pitch it to a friend. The AI builds the opening scene from this.">
+    <SectionShell kicker="Step 1" title="Premise" description="What is this story about? Write it the way you'd pitch it to a friend.">
       <div className="grid gap-5">
         <Field label="Title" htmlFor="sc-title" error={errors.title}>
           <Input id="sc-title" value={value.title} maxLength={120} onChange={(e) => set("title", e.target.value)} placeholder="Secrets of Seiran Academy" />
@@ -119,7 +119,7 @@ export function WorldSection({ value, set, errors }: SectionProps) {
   const facts = value.worldFacts;
   const updateFact = (i: number, patch: Partial<WorldFact>) => set("worldFacts", facts.map((f, j) => (j === i ? { ...f, ...patch } : f)));
   return (
-    <SectionShell kicker="Step 2" title="World" description="Where and when the story happens, and the rules that never bend. Established facts keep the AI consistent.">
+    <SectionShell kicker="Step 2" title="World" description="Where and when the story happens, and the rules that never bend. Established facts keep your story consistent while you write.">
       <div className="grid gap-5">
         <Field label="Setting" htmlFor="sc-setting" hint="Place, era and atmosphere.">
           <Textarea id="sc-setting" rows={3} value={value.setting} onChange={(e) => set("setting", e.target.value)} placeholder="Seiran Academy, a prestigious boarding school on a misty island off the coast of Japan, present day." />
@@ -192,7 +192,7 @@ export function ProtagonistSection({ value, set, errors, displayName }: SectionP
     });
 
   return (
-    <SectionShell kicker="Step 3" title="Protagonist" description="You control the protagonist's words and decisions. The AI will never decide them for you.">
+    <SectionShell kicker="Step 3" title="Protagonist" description="The person the reader plays as. You write their lines in the script.">
       {!p ? (
         <div className="grid gap-4 sm:grid-cols-2">
           <ModeCard icon={<UserRound className="h-6 w-6" />} title="Play as myself" body={`Characters will know you as ${displayName}. Add as much or as little about yourself as you like.`} onClick={() => start("self")} />
@@ -230,10 +230,10 @@ export function ProtagonistSection({ value, set, errors, displayName }: SectionP
               <Input id="pr-pronouns" value={p.pronouns ?? ""} maxLength={40} placeholder="she/her, he/him, they/them…" onChange={(e) => setP({ pronouns: e.target.value })} />
             </Field>
           </div>
-          <Field label="Appearance" htmlFor="pr-appearance" hint="Used when characters describe you, and for artwork.">
+          <Field label="Appearance" htmlFor="pr-appearance" hint="For your reference while you write.">
             <Textarea id="pr-appearance" rows={3} value={p.appearance} onChange={(e) => setP({ appearance: e.target.value })} />
           </Field>
-          <Field label="Personality" htmlFor="pr-personality" hint="How others perceive you at first. Your actual choices are always yours.">
+          <Field label="Personality" htmlFor="pr-personality" hint="How others perceive them at first.">
             <Textarea id="pr-personality" rows={2} value={p.personality} onChange={(e) => setP({ personality: e.target.value })} />
           </Field>
           {p.mode === "fictional" && (
@@ -298,7 +298,7 @@ export function CastSection({ value, set, errors, options }: SectionProps & { op
   const rels = value.npcRelationships;
 
   return (
-    <SectionShell kicker="Step 4" title="Cast" description="Who is in this story, and where do they stand? Every character keeps their own goals, opinions and memories.">
+    <SectionShell kicker="Step 4" title="Cast" description="Who is in this story, and where do they stand? These are the characters you can use when you write stories in this scenario.">
       {errors.cast && <p className="mb-4 text-sm text-danger">{errors.cast}</p>}
       {options.length === 0 ? (
         <p className="text-sm text-ink-muted">
@@ -469,7 +469,7 @@ export function OpeningSection({ value, set, errors, options }: SectionProps & {
           <Textarea id="sc-conflict" rows={3} value={value.initialConflict} onChange={(e) => set("initialConflict", e.target.value)} placeholder="She clearly doesn't want a partner, and someone has been leaving anonymous letters in her shoe locker." />
         </Field>
         <div className="rounded-2xl border border-line p-5">
-          <p className="mb-3 text-xs font-medium uppercase tracking-[0.14em] text-ink-muted">Ready to play?</p>
+          <p className="mb-3 text-xs font-medium uppercase tracking-[0.14em] text-ink-muted">Is the scenario finished?</p>
           <ul className="mb-4 space-y-1.5 text-sm">
             {checks.map((c) => (
               <li key={c.label} className={c.ok ? "text-success" : "text-ink-faint"}>
@@ -489,7 +489,7 @@ export function OpeningSection({ value, set, errors, options }: SectionProps & {
               Mark as ready <Badge tone={value.status === "ready" ? "success" : "default"}>{value.status}</Badge>
             </span>
           </label>
-          <p className="mt-2 text-xs text-ink-faint">Drafts can be unfinished. Ready scenarios can be started once gameplay arrives in Phase 3.</p>
+          <p className="mt-2 text-xs text-ink-faint">This only sorts your scenario library. You can write stories in a draft too.</p>
         </div>
       </div>
     </SectionShell>

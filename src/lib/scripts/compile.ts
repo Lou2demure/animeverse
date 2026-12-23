@@ -1,0 +1,261 @@
+import { NO_SCENE_AUDIO, resolveSceneAudio, type ResolvedSceneAudio } from "@/lib/audio/schemas";
+import type { CatalogImage, VisualCatalog } from "@/lib/visuals/catalog";
+import { placeSprite, PLAYER_NAME_COLOR, type DialogueTheme } from "@/lib/visuals/display";
+import { DEFAULT_LAYOUT, MAX_ON_STAGE, pickCharacterImage, POSITION_X, STAGE_POSITIONS, type ResolvedStage, type StagePosition } from "@/lib/visuals/resolve";
+import type { BackgroundRef, ScriptContent, ScriptPosition } from "./format";
+
+/**
+ * Turns a script into what the visual novel player shows: for every block,
+ * the line, the full stage (background, characters, illustration) and the
+ * sound. The player and the editor's previews both use this, so a preview is
+ * exactly what plays. Pure and deterministic: no AI, no network, no writes.
+ *
+ * Rules (the editor explains the same ones in plain words):
+ *  - The background stays until a scene or a block changes it, across scenes.
+ *    A story with none chosen starts at the scenario's default location.
+ *  - Characters appear when they first speak and stay until the scene ends. A
+ *    block can also set exactly who is on screen.
+ *  - A line shows the image chosen for it, or the character's default image.
+ *    Everyone else keeps the last image they had.
+ *  - At most four characters fit; whoever has been silent longest steps out.
+ *  - Blocks with no text aren't shown, but their background and characters
+ *    still take effect.
+ *  - Anything deleted since falls back (default image, previous background,
+ *    no sprite) and is listed in `problems`. The story always plays.
+ */
+export type CompiledLine = {
+  kind: "dialogue" | "narration" | "player";
+  speakerId: string | null;
+  speakerName: string | null;
+  content: string;
+  expression: string | null;
+  voiceClipId: string | null;
+};
+
+export type CompiledBlock = {
+  blockId: string;
+  sceneId: string;
+  sceneIndex: number;
+  line: CompiledLine;
+  stage: ResolvedStage;
+  look: { nameColor: string | undefined; theme: DialogueTheme | null };
+  audio: ResolvedSceneAudio;
+  audioKey: string;
+  /** False for blocks with no text yet: the player skips them. */
+  shown: boolean;
+};
+
+export type ScriptProblem = { sceneId: string; blockId: string | null; message: string };
+
+export type CompiledScript = {
+  /** Every block, including empty ones (for previews in the editor). */
+  blocks: CompiledBlock[];
+  /** What the player shows, in order. */
+  lines: CompiledBlock[];
+  problems: ScriptProblem[];
+};
+
+type OnStage = { characterId: string; image: CatalogImage | null; position: StagePosition | null; lastActive: number };
+
+/** The image a character has when none is chosen: their main image, or the closest thing to a neutral one. */
+export function defaultImage(images: CatalogImage[]): CatalogImage | null {
+  return images.find((i) => i.isPrimary) ?? pickCharacterImage(images, { expression: null, pose: null, outfit: null }).image;
+}
+
+export function defaultLocationRef(catalog: VisualCatalog): BackgroundRef | null {
+  const l = catalog.locations.find((x) => x.isDefault) ?? catalog.locations[0];
+  return l ? { kind: "location", id: l.id } : null;
+}
+
+type Scenery = { locationId: string | null; locationName: string | null; background: ResolvedStage["background"]; audio: ResolvedSceneAudio; key: string };
+
+export function resolveScenery(ref: BackgroundRef, catalog: VisualCatalog): Scenery | null {
+  if (ref.kind === "location") {
+    const l = catalog.locations.find((x) => x.id === ref.id);
+    if (!l) return null;
+    const bg = l.backgroundId ? catalog.backgrounds.find((b) => b.id === l.backgroundId) : undefined;
+    return {
+      locationId: l.id,
+      locationName: l.name,
+      background: bg ? { id: bg.id, name: bg.name, src: bg.src, fallback: "none" } : { id: null, name: null, src: null, fallback: "gradient" },
+      audio: resolveSceneAudio(catalog.audio, l.id),
+      key: l.id,
+    };
+  }
+  const bg = catalog.backgrounds.find((b) => b.id === ref.id);
+  if (!bg) return null;
+  // Not a scenario location: no title card, no music of its own.
+  return { locationId: null, locationName: null, background: { id: bg.id, name: bg.name, src: bg.src, fallback: "none" }, audio: NO_SCENE_AUDIO, key: `bg:${bg.id}` };
+}
+
+export function compileScript(content: ScriptContent, catalog: VisualCatalog, playerName: string): CompiledScript {
+  const characters = new Map(catalog.characters.map((c) => [c.id, c]));
+  const illustrations = new Map(catalog.illustrations.map((i) => [i.id, i]));
+  const problems: ScriptProblem[] = [];
+  const blocks: CompiledBlock[] = [];
+
+  const start = defaultLocationRef(catalog);
+  let scenery: Scenery = (start && resolveScenery(start, catalog)) ?? {
+    locationId: null,
+    locationName: null,
+    background: { id: null, name: null, src: null, fallback: "gradient" },
+    audio: NO_SCENE_AUDIO,
+    key: "none",
+  };
+  let music: ResolvedSceneAudio["music"] = scenery.audio.music;
+  const moveTo = (ref: BackgroundRef, sceneId: string, blockId: string | null) => {
+    const next = resolveScenery(ref, catalog);
+    if (!next) {
+      problems.push({ sceneId, blockId, message: `The ${ref.kind === "location" ? "location" : "background"} chosen here was deleted. The previous background stays.` });
+      return;
+    }
+    scenery = next;
+    // "Keep playing" means whatever played before, so jumping into the middle sounds right too.
+    if (next.audio.music.mode !== "keep") music = next.audio.music;
+  };
+
+  content.scenes.forEach((scene, sceneIndex) => {
+    if (scene.background) moveTo(scene.background, scene.id, null);
+    let onStage: OnStage[] = [];
+
+    for (const [i, block] of scene.blocks.entries()) {
+      const problem = (message: string) => problems.push({ sceneId: scene.id, blockId: block.id, message });
+      if (block.background) moveTo(block.background, scene.id, block.id);
+
+      const imageFor = (characterId: string, imageId: string | undefined): CatalogImage | null => {
+        const images = characters.get(characterId)?.images ?? [];
+        if (!imageId) return defaultImage(images);
+        const img = images.find((x) => x.id === imageId);
+        if (!img) problem(`The image chosen for ${characters.get(characterId)?.name ?? "a character"} was deleted. Their default image is shown.`);
+        return img ?? defaultImage(images);
+      };
+
+      if (block.onScreen) {
+        onStage = [];
+        for (const c of block.onScreen) {
+          if (onStage.some((o) => o.characterId === c.characterId)) continue;
+          if (!characters.has(c.characterId)) {
+            problem(`${content.names[c.characterId] ?? "A character"} was deleted, so they aren't shown on screen.`);
+            continue;
+          }
+          onStage.push({ characterId: c.characterId, image: imageFor(c.characterId, c.imageId), position: c.position ?? null, lastActive: i });
+        }
+      }
+
+      const speaker = block.type === "dialogue" && block.characterId ? characters.get(block.characterId) : undefined;
+      if (block.type === "dialogue") {
+        if (!block.characterId) problem("Choose who says this line.");
+        else if (!speaker) problem(`${content.names[block.characterId] ?? "The character who says this line"} was deleted. Choose another character, or the line plays without artwork.`);
+      }
+      if (speaker) {
+        const here = onStage.find((o) => o.characterId === speaker.id);
+        const placedNow = block.onScreen?.some((c) => c.characterId === speaker.id && c.imageId) ?? false;
+        // The line's own image wins; an image set for them on this same block comes next; otherwise their default.
+        if (here) {
+          if (block.imageId || !placedNow) here.image = imageFor(speaker.id, block.imageId);
+          here.lastActive = i;
+        } else {
+          onStage.push({ characterId: speaker.id, image: imageFor(speaker.id, block.imageId), position: null, lastActive: i });
+          if (onStage.length > MAX_ON_STAGE) {
+            const quietest = onStage.filter((o) => o.characterId !== speaker.id).reduce((a, b) => (b.lastActive < a.lastActive ? b : a));
+            onStage = onStage.filter((o) => o !== quietest);
+          }
+        }
+      }
+
+      let illustration: ResolvedStage["illustration"] = null;
+      if (block.illustrationId) {
+        const ill = illustrations.get(block.illustrationId);
+        if (ill) illustration = { id: ill.id, name: ill.name, src: ill.src };
+        else problem("The illustration chosen here was deleted.");
+      }
+
+      const location = scenery.locationId ? catalog.locations.find((l) => l.id === scenery.locationId) : undefined;
+      const positions = layOut(onStage);
+      const expression = speaker ? (onStage.find((o) => o.characterId === speaker.id)?.image?.expression ?? null) : null;
+      const kind = block.type;
+      blocks.push({
+        blockId: block.id,
+        sceneId: scene.id,
+        sceneIndex,
+        line: {
+          kind,
+          speakerId: kind === "dialogue" ? (block.characterId ?? null) : null,
+          speakerName: kind === "player" ? playerName : kind === "dialogue" ? (speaker?.name ?? (block.characterId ? (content.names[block.characterId] ?? null) : null)) : null,
+          content: block.text.trim(),
+          expression,
+          voiceClipId: (kind === "dialogue" && block.voiceClipId) || null,
+        },
+        stage: {
+          locationId: scenery.locationId,
+          locationName: scenery.locationName,
+          background: scenery.background,
+          characters: onStage.map((o, k) => {
+            const ch = characters.get(o.characterId)!;
+            return {
+              characterId: o.characterId,
+              name: ch.name,
+              position: positions[k],
+              image: o.image,
+              requested: { expression: null, pose: null, outfit: null },
+              match: o.image ? "exact" : "none",
+              placement: placeSprite(ch.display, location?.characterDisplay[ch.id], POSITION_X[positions[k]]),
+              nameColor: ch.nameColor,
+              theme: ch.display.theme,
+            };
+          }),
+          illustration,
+          warnings: [],
+        },
+        look:
+          kind === "player"
+            ? { nameColor: PLAYER_NAME_COLOR, theme: catalog.theme }
+            : speaker
+              ? { nameColor: speaker.nameColor, theme: speaker.display.theme ?? catalog.theme }
+              : { nameColor: undefined, theme: catalog.theme },
+        audio: scenery.audio.music.mode === "keep" ? { ...scenery.audio, music } : scenery.audio,
+        audioKey: scenery.key,
+        shown: block.text.trim().length > 0,
+      });
+    }
+  });
+
+  return { blocks, lines: blocks.filter((b) => b.shown), problems };
+}
+
+/** Chosen positions first, then the automatic layout for everyone else. */
+function layOut(onStage: OnStage[]): StagePosition[] {
+  const out: (StagePosition | null)[] = onStage.map(() => null);
+  const taken = new Set<StagePosition>();
+  onStage.forEach((o, i) => {
+    if (o.position && !taken.has(o.position)) {
+      out[i] = o.position;
+      taken.add(o.position);
+    }
+  });
+  const layout = DEFAULT_LAYOUT[onStage.length] ?? [];
+  onStage.forEach((_, i) => {
+    if (out[i]) return;
+    const p = (layout[i] && !taken.has(layout[i]) ? layout[i] : undefined) ?? layout.find((x) => !taken.has(x)) ?? STAGE_POSITIONS.find((x) => !taken.has(x))!;
+    out[i] = p;
+    taken.add(p);
+  });
+  return out as StagePosition[];
+}
+
+/** The line to start from for a saved place, or for a block picked in the editor (the next one shown if it is empty). */
+export function lineIndexOf(compiled: CompiledScript, blockId: string | null | undefined): number {
+  if (!blockId) return 0;
+  const direct = compiled.lines.findIndex((l) => l.blockId === blockId);
+  if (direct >= 0) return direct;
+  const at = compiled.blocks.findIndex((b) => b.blockId === blockId);
+  if (at < 0) return 0;
+  const next = compiled.blocks.slice(at).find((b) => b.shown);
+  return next ? compiled.lines.indexOf(next) : Math.max(0, compiled.lines.length - 1);
+}
+
+/** Where to open a story: the saved place, unless it was finished or its block is gone. */
+export function resumeIndex(compiled: CompiledScript, position: ScriptPosition | null): number {
+  if (!position || position.finished) return 0;
+  return compiled.blocks.some((b) => b.blockId === position.blockId) ? lineIndexOf(compiled, position.blockId) : 0;
+}

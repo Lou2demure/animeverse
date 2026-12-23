@@ -11,10 +11,9 @@ import { voiceClipsByCharacter } from "@/lib/audio/schemas";
 export const metadata: Metadata = { title: "Replay" };
 
 /**
- * Replay Mode. A separate route from /play on purpose: it loads a saved
- * recording and nothing else. No story engine, no AI client and no AI
- * settings are imported anywhere on this path (tests/unit/replay.test.ts
- * checks the imports), so a replay can't make an AI request.
+ * Replay Mode: plays a saved recording of an old AI story and loads nothing
+ * else. No AI client or AI settings are imported anywhere on this path
+ * (tests/unit/no-ai.test.ts checks the imports).
  */
 export default async function ReplayPage({ params, searchParams }: PageProps<"/replay/[id]">) {
   const { id } = await params;
@@ -29,7 +28,6 @@ export default async function ReplayPage({ params, searchParams }: PageProps<"/r
           <AlertTriangle className="mx-auto h-8 w-8 text-gold" aria-hidden />
           <p className="font-display text-xl font-semibold text-ink">This replay can&rsquo;t be played</p>
           <p className="text-sm text-ink-muted">{loaded.error}</p>
-          <p className="text-xs text-ink-faint">Nothing was regenerated and no AI was used.</p>
           <div>
             <ButtonLink href="/stories#completed-playthroughs" size="sm" variant="secondary">
               Back to the library

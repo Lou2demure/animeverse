@@ -1,11 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { addBlock, clickOn, createCharacter, createScenario, enterDemo, waitSaved, writeStory } from "./helpers";
 
 /**
  * Phase 1 audio: the Audio library, scene music and environmental sounds,
  * crossfades between scenes, interface sounds, settings that persist, the
- * autoplay gate, and audio in replays. Runs in demo mode (local storage).
+ * autoplay gate. Runs in demo mode (local storage).
  *
  * What is playing is read from the engine's own inspector
  * (window.__animeverseAudio.inspect()), so the checks see the real audio
@@ -35,18 +36,6 @@ async function chooseFiles(page: Page, trigger: Locator, files: Parameters<impor
   await (await chooser).setFiles(files);
 }
 
-async function skipToEnd(page: Page) {
-  const skip = page.getByRole("button", { name: "Skip to choices" });
-  if (await skip.isEnabled()) await skip.click();
-}
-
-async function say(page: Page, text: string, nextTurn: number) {
-  await skipToEnd(page);
-  await page.getByPlaceholder("Or write what you say or do…").fill(text);
-  await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", String(nextTurn), { timeout: 15_000 });
-}
-
 async function rowId(page: Page, name: string) {
   const id = await page.getByTestId("audio-row").filter({ hasText: name }).getAttribute("data-id");
   expect(id).toBeTruthy();
@@ -56,7 +45,7 @@ async function rowId(page: Page, name: string) {
 test.describe("Phase 1: audio", () => {
   test.skip(({ isMobile }) => isMobile, "Desktop flow; the player's audio controls are covered by the responsive checks");
 
-  test("library → scene music and ambience → transitions, settings, interface sounds, autoplay gate and replay", async ({ page, context }) => {
+  test("library → scene music and ambience → transitions, settings, interface sounds and autoplay gate", async ({ page, context }) => {
     test.setTimeout(150_000);
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -187,11 +176,21 @@ test.describe("Phase 1: audio", () => {
     await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
     await page.getByRole("button", { name: "Done" }).click();
 
-    // ================= Playing: music follows the scene =================
-    await page.getByRole("button", { name: "Start story" }).click();
-    await expect(page).toHaveURL(/\/play\/[0-9a-f-]{36}$/, { timeout: 15_000 });
-    const playUrl = page.url();
+    // ================= Playing: music follows the script =================
+    const storyId = await writeStory(page);
+    for (const t of ["Rain.", "More rain.", "Still raining."]) await addBlock(page, "Scene narration", t);
+    await addBlock(page, "Character dialogue", "Let's go to the library.");
+    await page.getByTestId("block").nth(3).getByRole("button", { name: "Change background" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Library/ }).click();
+    await page.getByRole("button", { name: "Add scene", exact: true }).click();
+    await page.getByTestId("scene-background").click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Gate/ }).click();
+    for (const t of ["Back at the gate.", "The end."]) await addBlock(page, "Scene narration", t);
+    await waitSaved(page);
+    const playUrl = `/play/${storyId}`;
+    await page.goto(playUrl);
     const state = page.getByTestId("audio-state");
+    await page.getByRole("heading", { level: 1 }).click(); // a first interaction lets the page play sound
     await expect(state).toHaveAttribute("data-status", "ready");
     await expect(state).toHaveAttribute("data-music", morningId);
     await expect(state).toHaveAttribute("data-ambience", rainId);
@@ -202,18 +201,12 @@ test.describe("Phase 1: audio", () => {
     const startedAtGate = a.started;
 
     // Advancing dialogue never restarts the music
-    for (let i = 0; i < 4; i++) await page.getByTestId("dialogue").click();
-    await skipToEnd(page);
-    expect((await inspect(page))!.started).toBe(startedAtGate);
-
-    // A choice: plays the choice sound, same scene, still no restart
-    await page.getByRole("button", { name: "Stay quiet and let the scene continue" }).click();
-    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "2", { timeout: 15_000 });
-    expect((await inspect(page))!.ui).toContainEqual("choice:soft");
+    await clickOn(page);
+    await clickOn(page);
     expect((await inspect(page))!.started).toBe(startedAtGate);
 
     // Moving to the library crossfades to its track; the rain stops
-    await say(page, "Let's go to the library.", 3);
+    await clickOn(page);
     await expect(state).toHaveAttribute("data-music", libraryId);
     await expect(state).toHaveAttribute("data-ambience", "");
     a = (await inspect(page))!;
@@ -221,8 +214,8 @@ test.describe("Phase 1: audio", () => {
     expect(a.music).toMatchObject({ id: libraryId, loop: true });
     await expect.poll(async () => (await inspect(page))!.leaving.length, { timeout: 5_000 }).toBe(0); // the old track faded out and was released
 
-    // And back again
-    await say(page, "Let's go to the gate.", 4);
+    // And back again in the next scene
+    await clickOn(page);
     await expect(state).toHaveAttribute("data-music", morningId);
     await expect(state).toHaveAttribute("data-ambience", rainId);
 
@@ -244,7 +237,7 @@ test.describe("Phase 1: audio", () => {
 
     // Settings persist after a refresh, and the story's music is unchanged by them
     await page.reload();
-    await page.getByTestId("dialogue").click(); // a first interaction lets the page play sound
+    await page.getByRole("heading", { level: 1 }).click(); // a first interaction lets the page play sound
     await expect(state).toHaveAttribute("data-music", morningId);
     await expect.poll(async () => (await inspect(page))?.music?.volume, { timeout: 5_000 }).toBeCloseTo(0.16, 2);
     expect((await inspect(page))!.ambience[0]?.paused).toBe(true);
@@ -306,26 +299,6 @@ test.describe("Phase 1: audio", () => {
     expect((await inspect(fresh))!.music?.id).toBe(morningId);
     await fresh.close();
 
-    // ================= Replay keeps the scene audio =================
-    await page.goto(playUrl);
-    await page.getByRole("button", { name: "Convert current playthrough to script" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Save as script" }).click();
-    await expect(page.getByTestId("converted-notice")).toContainText("Saved as a script");
-    await page.goto("/stories");
-    await page.getByTestId("recording-card").filter({ hasText: "Saved at scene" }).getByRole("link", { name: "Replay" }).click();
-    await expect(page).toHaveURL(/\/replay\/[0-9a-f-]{36}/);
-    await page.keyboard.press("Space");
-    const replayState = page.getByTestId("audio-state");
-    await expect(replayState).toHaveAttribute("data-music", morningId);
-    await expect(replayState).toHaveAttribute("data-ambience", rainId);
-    let reached = false;
-    for (let i = 0; i < 120 && !reached; i++) {
-      await page.keyboard.press("Space");
-      reached = (await replayState.getAttribute("data-music")) === libraryId;
-    }
-    expect(reached).toBe(true);
-    await expect(replayState).toHaveAttribute("data-ambience", "");
-
     // ================= A deleted sound is skipped, nothing breaks =================
     await page.goto("/assets?tab=audio");
     await page.getByRole("button", { name: "Edit Soft rain" }).click();
@@ -342,33 +315,13 @@ test.describe("Phase 1: audio", () => {
   });
 
   test("a story without audio plays silently with no sound prompt", async ({ page }) => {
-    await page.goto("/login");
-    await page.getByLabel("What should the characters call you?").fill("Sora");
-    await page.getByRole("button", { name: "Enter demo" }).click();
-    await expect(page).toHaveURL(/\/home$/);
-    await page.goto("/characters/new");
-    await page.getByLabel("Name", { exact: true }).fill("Hikari");
-    await page.getByRole("button", { name: "Create character" }).click();
-    await expect(page).toHaveURL(/tab=references/);
-    await page.goto("/scenarios/new");
-    await page.getByLabel("Title").fill("Quiet Story");
-    await page.getByLabel("Story premise").fill("Nothing to hear here.");
-    await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
-    await page.getByRole("button", { name: "Next" }).click();
-    await page.getByRole("button", { name: "Next" }).click();
-    await page.getByRole("button", { name: /Play as myself/ }).click();
-    await page.getByRole("button", { name: "Next" }).click();
-    await page.getByRole("button", { name: /Hikari/ }).click();
-    await page.getByRole("button", { name: "Next" }).click();
-    await page.getByRole("button", { name: "Next" }).click();
-    await page.getByLabel("Opening situation").fill("A quiet morning.");
-    await page.getByLabel(/Mark as ready/).check();
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
-    await page.getByRole("button", { name: "Done" }).click();
-    await page.getByRole("button", { name: "Start story" }).click();
-    await expect(page).toHaveURL(/\/play\/[0-9a-f-]{36}$/, { timeout: 15_000 });
-    await page.reload();
+    await enterDemo(page, "Sora");
+    await createCharacter(page, "Hikari");
+    await createScenario(page, "Quiet Story", ["Hikari"]);
+    const id = await writeStory(page);
+    await addBlock(page, "Scene narration", "A quiet morning.");
+    await waitSaved(page);
+    await page.goto(`/play/${id}`);
     await expect(page.getByTestId("audio-state")).toHaveAttribute("data-music", "");
     await expect(page.getByTestId("enable-sound")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Audio settings" })).toBeVisible();

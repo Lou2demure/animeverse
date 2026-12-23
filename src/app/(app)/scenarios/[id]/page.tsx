@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { StartStoryButton } from "@/components/play/start-story-button";
+import { WriteStoryButton } from "@/components/scripts/story-actions";
 import { ScenarioActions } from "@/components/scenarios/scenario-actions";
 import { SceneBackdrop } from "@/components/scene/scene-backdrop";
 import { Badge, Panel } from "@/components/ui/panel";
@@ -10,10 +10,6 @@ import { AssetImage } from "@/components/ui/asset-image";
 import { assetUrl, thumbUrl } from "@/lib/visuals/urls";
 import { requireSession } from "@/lib/auth/session";
 import { PACING, RELATIONSHIP_TYPES } from "@/lib/data/schemas";
-import { ENDING_KINDS, ENDING_LABEL, ENDING_TONE } from "@/lib/story/types";
-
-/** Story and image-description AI calls run as server actions on this page; give them room on Vercel. */
-export const maxDuration = 300;
 
 export const metadata: Metadata = { title: "Scenario" };
 
@@ -28,9 +24,9 @@ export default async function ScenarioPage({ params }: PageProps<"/scenarios/[id
   const bgOf = new Map(backgrounds.map((b) => [b.id, b]));
   const defaultLoc = s.locations.find((l) => l.isDefault) ?? s.locations[0];
   const heroBg = defaultLoc?.backgroundId ? bgOf.get(defaultLoc.backgroundId) : undefined;
-  const stories = (await repo.listSessions()).filter((x) => x.scenarioId === s.id);
-  const endings = stories.filter((x) => x.ending);
-  const kindsFound = new Set(endings.map((x) => x.ending!.kind));
+  const [scripts, earlier] = await Promise.all([repo.listScripts({ limit: 500 }).catch(() => []), repo.listSessions({ limit: 500 }).catch(() => [])]);
+  const stories = scripts.filter((x) => x.scenarioId === s.id);
+  const earlierHere = earlier.filter((x) => x.scenarioId === s.id).length;
 
   return (
     <div className="space-y-8">
@@ -59,19 +55,7 @@ export default async function ScenarioPage({ params }: PageProps<"/scenarios/[id
       </section>
 
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          {s.status === "ready" && s.protagonist && s.cast.length > 0 ? (
-            <StartStoryButton scenarioId={s.id} />
-          ) : (
-            <span className="text-sm text-ink-muted" data-testid="start-blocked">
-              {s.status !== "ready"
-                ? "Mark this scenario ready (last step of the editor) to start a story."
-                : !s.protagonist
-                  ? "Add a protagonist to start a story."
-                  : "Add at least one character to the cast to start a story."}
-            </span>
-          )}
-        </div>
+        <WriteStoryButton scenarioId={s.id} />
         <ScenarioActions scenarioId={s.id} title={s.title} />
       </div>
 
@@ -98,33 +82,27 @@ export default async function ScenarioPage({ params }: PageProps<"/scenarios/[id
         </div>
 
         <aside className="space-y-6">
-          {stories.length > 0 && (
-            <Panel className="p-6" data-testid="scenario-endings">
-              <h2 className="mb-1 font-display text-xl font-semibold">Endings you&rsquo;ve found</h2>
-              <p className="mb-3 text-xs text-ink-muted">
-                {kindsFound.size} of {ENDING_KINDS.length} kinds of ending · {stories.length} playthrough{stories.length === 1 ? "" : "s"}
-              </p>
-              {endings.length ? (
-                <ul className="space-y-2">
-                  {endings.map((x) => (
-                    <li key={x.id} className="text-sm">
-                      <Link href={`/play/${x.id}`} className="text-ink hover:text-accent">
-                        {x.ending!.title}
-                      </Link>{" "}
-                      <Badge tone={ENDING_TONE[x.ending!.kind]}>{ENDING_LABEL[x.ending!.kind]}</Badge>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-ink-faint">No endings yet. Play on: your choices decide how it ends.</p>
-              )}
-              {stories.length > endings.length && (
-                <p className="mt-3 border-t border-line pt-3 text-xs text-ink-muted">
-                  {stories.length - endings.length} still in progress ·{" "}
-                  <Link href="/stories" className="text-accent hover:underline">
-                    Continue a story
-                  </Link>
-                </p>
+          {(stories.length > 0 || earlierHere > 0) && (
+            <Panel className="p-6" data-testid="scenario-stories">
+              <h2 className="mb-3 font-display text-xl font-semibold">Stories</h2>
+              <ul className="space-y-2">
+                {stories.map((x) => (
+                  <li key={x.id} className="flex items-baseline justify-between gap-3 text-sm">
+                    <Link href={`/stories/${x.id}/edit`} className="min-w-0 truncate text-ink hover:text-accent">
+                      {x.title}
+                    </Link>
+                    {x.blockCount > 0 && (
+                      <Link href={`/play/${x.id}?from=start`} className="shrink-0 text-xs text-accent hover:underline" aria-label={`Play ${x.title}`}>
+                        Play
+                      </Link>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {earlierHere > 0 && (
+                <Link href="/stories" className="mt-3 block text-xs text-ink-muted hover:text-accent">
+                  {earlierHere} earlier {earlierHere === 1 ? "story" : "stories"} from before the script editor
+                </Link>
               )}
             </Panel>
           )}
@@ -200,7 +178,7 @@ export default async function ScenarioPage({ params }: PageProps<"/scenarios/[id
               </ul>
               {s.illustrationLinks.length > 0 && (
                 <p className="mt-4 border-t border-line pt-3 text-xs text-ink-muted">
-                  {s.illustrationLinks.length} cinematic illustration{s.illustrationLinks.length === 1 ? "" : "s"} linked to story moments
+                  {s.illustrationLinks.length} cinematic illustration{s.illustrationLinks.length === 1 ? "" : "s"} planned for this scenario
                 </p>
               )}
             </Panel>

@@ -24,14 +24,14 @@ export default async function AICostDashboard() {
   const monthPct = s.monthly_budget_usd > 0 ? Math.min(100, (o.month.spent_usd / s.monthly_budget_usd) * 100) : 0;
   const maxDay = Math.max(s.daily_budget_usd, ...o.daily.map((d) => d.spent_usd), 0.0001);
   const tasks = AI_TASKS.map((task) => ({ task, current: taskConfig(task).model }));
-  const totalSaved = savings.cacheUsd + savings.batchUsd + savings.routingUsd;
+  const totalSaved = savings.cacheUsd + savings.batchUsd;
 
   return (
     <>
       <PageHeader
         kicker="Admin"
         title="AI costs"
-        description="What hosted AI costs you this month, who and what drives it, and the controls that keep it bounded. Own-key and local AI never touch this budget."
+        description="What AI image descriptions cost you this month, and the controls that keep it bounded. Stories don't use AI. Own-key and local AI never touch this budget."
       />
 
       <Panel className="mb-8 flex flex-wrap items-center justify-between gap-4 p-5" data-testid="ai-status">
@@ -46,7 +46,7 @@ export default async function AICostDashboard() {
         <Tile label="Hosted spend this month" value={usd(o.month.spent_usd)} sub={`${monthPct.toFixed(0)}% of ${usd(s.monthly_budget_usd)} budget`} />
         <Tile label="Remaining monthly budget" value={usd(remaining)} sub={o.month.held_usd > 0 ? `${usd(o.month.held_usd)} held by calls in flight` : "Nothing in flight"} />
         <Tile label="Hosted spend today" value={usd(o.today.spent_usd)} sub={`of ${usd(s.daily_budget_usd)} daily budget · ${int(o.today.requests)} calls`} />
-        <Tile label="Measured savings this month" value={usd(totalSaved)} sub={`cache ${usd(savings.cacheUsd)} · cheaper models ${usd(savings.routingUsd)} · batch ${usd(savings.batchUsd)}`} />
+        <Tile label="Measured savings this month" value={usd(totalSaved)} sub={`cache ${usd(savings.cacheUsd)} · batch ${usd(savings.batchUsd)}`} />
         <Tile label="Output tokens generated" value={int(o.totals.output_tokens)} sub={`${int(o.totals.input_tokens)} uncached input tokens`} />
         <Tile
           label="Cache hit rate"
@@ -116,7 +116,7 @@ export default async function AICostDashboard() {
         </Panel>
         <Panel className="p-6">
           <SectionHeader kicker="This month" title="Most expensive scenarios" />
-          <Table head={["Scenario", "Calls", "Cost"]} rows={o.top_scenarios.map((x) => [x.title, int(x.requests), usd(x.cost_usd)])} empty="No story turns yet." />
+          <Table head={["Scenario", "Calls", "Cost"]} rows={o.top_scenarios.map((x) => [x.title, int(x.requests), usd(x.cost_usd)])} empty="Nothing yet." />
         </Panel>
       </div>
 
@@ -149,7 +149,7 @@ export default async function AICostDashboard() {
         <SettingsEditor
           settings={s}
           tasks={tasks}
-          defaults={`Main model: ${env().AI_MODEL}. Background tasks: ${env().AI_BACKGROUND_MODEL}.`}
+          defaults={`Main model: ${env().AI_MODEL}.`}
         />
         <div className="space-y-8">
           <CreditsEditor />

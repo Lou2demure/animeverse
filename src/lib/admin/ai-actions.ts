@@ -51,7 +51,6 @@ const settingsSchema = z.object({
     .string()
     .transform((s) => s.split(/[\s,]+/).filter(Boolean).map(Number))
     .pipe(z.array(z.number().int().min(1).max(1000)).max(10)),
-  batch_background: z.literal("on").optional(),
 });
 
 export async function saveSettingsAction(_prev: AdminActionState, form: FormData): Promise<AdminActionState> {
@@ -67,7 +66,7 @@ export async function saveSettingsAction(_prev: AdminActionState, form: FormData
         routing[task] = model;
       }
     }
-    const patch: Partial<AdminSettings> = { ...parsed.data, batch_background: parsed.data.batch_background === "on", model_routing: routing };
+    const patch: Partial<AdminSettings> = { ...parsed.data, model_routing: routing };
     await updateAdminSettings(patch);
     return done("Settings saved. They apply to new requests within 30 seconds.");
   } catch (err) {

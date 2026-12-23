@@ -94,7 +94,7 @@ test.describe("User-uploaded visual assets (demo mode)", () => {
     await page.getByLabel("Location name").fill("Rooftop");
     await page.getByLabel("Background", { exact: true }).selectOption({ label: "School rooftop" });
     await page.getByRole("button", { name: "Link an illustration" }).click();
-    await page.getByLabel("When should it appear?").fill("Hikari confesses on the rooftop");
+    await page.getByLabel("Which moment is it for?").fill("Hikari confesses on the rooftop");
 
     // stage preview resolves uploaded art with fallbacks
     const stage = page.getByTestId("visual-stage");
@@ -118,11 +118,11 @@ test.describe("User-uploaded visual assets (demo mode)", () => {
     // reload keeps the visuals
     await page.reload();
     await expect(page.getByLabel("Location name")).toHaveValue("Rooftop");
-    await expect(page.getByLabel("When should it appear?")).toHaveValue("Hikari confesses on the rooftop");
+    await expect(page.getByLabel("Which moment is it for?")).toHaveValue("Hikari confesses on the rooftop");
 
     await page.goto(scenarioUrl);
     await expect(page.getByRole("heading", { name: "Locations" })).toBeVisible();
-    await expect(page.getByText("1 cinematic illustration linked to story moments")).toBeVisible();
+    await expect(page.getByText("1 cinematic illustration planned for this scenario")).toBeVisible();
 
     // ---- usage, replace, delete ----
     await page.goto("/assets?tab=backgrounds");

@@ -25,14 +25,14 @@ export function OwnKeyPanel({ enabled, hint }: { enabled: boolean; hint: string 
 
   return (
     <Panel className="p-6" data-testid="own-key">
-      <SectionHeader kicker="Story AI" title="Your own Claude API key" />
+      <SectionHeader kicker="Optional" title="Your own Claude API key" />
       {!enabled ? (
         <p className="text-sm text-ink-muted">Own API keys are turned off on this server.</p>
       ) : (
         <>
           <p className="mb-4 text-sm text-ink-muted">
-            Play on your own Anthropic account: turns are billed to your key and don&rsquo;t use credits. The key is
-            encrypted on the server and never shown again.
+            Only for &ldquo;Describe with AI&rdquo; on character art: descriptions are billed to your Anthropic account and
+            don&rsquo;t use credits. The key is encrypted on the server and never shown again.
           </p>
           {shownHint && (
             <div className="mb-4 flex items-center justify-between gap-3 text-sm">
@@ -57,7 +57,7 @@ export function OwnKeyPanel({ enabled, hint }: { enabled: boolean; hint: string 
             {state?.error && <p className="text-sm text-danger">{state.error}</p>}
             {state?.ok && (
               <p className="text-sm text-success">
-                {state.note ?? "Key saved."} Pick &ldquo;Claude on my own API key&rdquo; under Storyteller to use it.
+                {state.note ?? "Key saved."} Pick &ldquo;Claude on my own API key&rdquo; under AI image descriptions to use it.
               </p>
             )}
           </form>

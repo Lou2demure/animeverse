@@ -19,8 +19,8 @@ export type SceneLine = {
 /**
  * The visual novel scene: the stage (background, sprites, illustration) with
  * the dialogue box over its lower part, typewriter text and click-to-advance.
- * Shared by the AI player and Replay Mode, so a replay looks exactly like the
- * original session.
+ * Shared by the story player, the script editor's preview and Replay Mode, so
+ * they all look exactly the same.
  */
 export function VnScene({
   stage,
@@ -121,7 +121,7 @@ export function Typewriter({ text, cps, full, onDone }: { text: string; cps: num
     return () => clearTimeout(t);
   }, [n, done, cps, text.length, onDone]);
   return (
-    <span aria-hidden data-testid="dialogue-text" data-text={text} data-done={done || undefined} className={cn(!done && "after:ml-0.5 after:content-['▍']")}>
+    <span aria-hidden data-testid="dialogue-text" data-text={text} data-done={done || undefined} className={cn("whitespace-pre-line", !done && "after:ml-0.5 after:content-['▍']")}>
       {done ? text : text.slice(0, n)}
     </span>
   );

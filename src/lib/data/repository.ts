@@ -22,9 +22,10 @@ import type {
   ScenarioSummary,
   StorySessionSummary,
 } from "./types";
-import type { StoryInit, StoryState, TurnDelta } from "@/lib/story/types";
+import type { StoryState } from "@/lib/story/types";
 import type { VisualInstruction } from "@/lib/visuals/resolve";
-import type { NewRecording, RecordingPatch, RecordingSummary, StoredRecording } from "@/lib/replay/format";
+import type { SaveScriptResult, ScriptInput, ScriptPosition, ScriptSummary, StoredScript } from "@/lib/scripts/format";
+import type { RecordingSummary, StoredRecording } from "@/lib/replay/format";
 
 /**
  * User-scoped data access. Each implementation only ever reads/writes the
@@ -95,8 +96,6 @@ export interface DataRepository {
   updateAudioAsset(id: string, patch: AudioMetaPatch): Promise<void>;
   /** Voice clips of these characters (all of the user's characters when omitted). */
   listVoiceClips(characterIds?: string[]): Promise<AudioAsset[]>;
-  /** Sets (or clears, with null) the voice clip chosen for one line of a story. */
-  setMessageVoice(sessionId: string, seq: number, clipId: string | null): Promise<void>;
   /** Points the asset at a new file. Returns the previous file so it can be removed. */
   replaceAudioAssetFile(id: string, file: StoredAudioFile): Promise<StoredAudioFile>;
   /** Scenes that used it simply skip it from then on. */
@@ -123,23 +122,28 @@ export interface DataRepository {
   duplicateScenario(id: string): Promise<string>;
   deleteScenario(id: string): Promise<void>;
 
-  // stories (play)
+  // stories written in the script editor
+  /** Every script, last edited first, without its content. */
+  listScripts(opts?: { limit?: number }): Promise<ScriptSummary[]>;
+  /** A script with its content (raw JSON; check with parseScript). */
+  getScript(id: string): Promise<StoredScript | null>;
+  createScript(scenarioId: string | null, input: ScriptInput): Promise<string>;
+  /**
+   * Replaces the script if it is still at `expectedRevision`. Otherwise it
+   * changes nothing and says which revision is stored, and whether this same
+   * editor window wrote it (its last save arrived but the answer was lost).
+   */
+  saveScript(id: string, expectedRevision: number, editorId: string, input: ScriptInput): Promise<SaveScriptResult>;
+  /** Remembers where the reader stopped. Never touches the script or its revision. */
+  saveScriptPosition(id: string, position: ScriptPosition | null): Promise<void>;
+  deleteScript(id: string): Promise<void>;
+
+  // stories played with the old AI storyteller (kept, read-only)
   listSessions(opts?: { limit?: number }): Promise<StorySessionSummary[]>;
-  createStory(init: StoryInit): Promise<string>;
   /** Full play state. Messages are the most recent `messageLimit` (default 80). */
   getStory(id: string, opts?: { messageLimit?: number }): Promise<StoryState | null>;
-  /** Saves one validated turn atomically. Throws StoryConflictError if the story moved on. */
-  applyTurn(id: string, expectedTurn: number, delta: TurnDelta): Promise<void>;
   deleteStory(id: string): Promise<void>;
-  /**
-   * Copies the story into a new story (a branch) and returns the new id.
-   * With `atTurn`, the copy is the story as it was right after that turn.
-   */
-  branchStory(id: string, title: string, atTurn?: number): Promise<string>;
-  /** Saves the story's current point under a name (blank: "Turn N"). Returns the save id. */
-  saveStoryPoint(id: string, name: string): Promise<string>;
-  deleteStorySave(storyId: string, saveId: string): Promise<void>;
-  /** The stage saved after each turn (for recording scenes played before recording existed). */
+  /** The stage saved after each turn (to rebuild scenes played before recording existed). */
   getTurnStages(storyId: string): Promise<TurnStage[]>;
 
   // playthrough recordings (replayed without AI; see src/lib/replay)
@@ -149,10 +153,8 @@ export interface DataRepository {
   getRecording(id: string): Promise<StoredRecording | null>;
   /** The recording that grows with this story, and which turns it already has. */
   findLiveRecording(sessionId: string): Promise<{ id: string; status: StoredRecording["status"]; turns: number[] } | null>;
-  createRecording(input: NewRecording): Promise<string>;
   /** Adds or replaces frames by turn. */
   putRecordingFrames(id: string, frames: { turn: number; frame: unknown }[]): Promise<void>;
-  updateRecording(id: string, patch: RecordingPatch): Promise<void>;
   /** null clears it. */
   saveReplayPosition(id: string, position: unknown | null): Promise<void>;
   deleteRecording(id: string): Promise<void>;

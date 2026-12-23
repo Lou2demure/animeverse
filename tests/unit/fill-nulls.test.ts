@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { fillMissingNulls } from "@/lib/ai/fill-nulls";
-import { turnOutputSchema } from "@/lib/story/narrate";
 
 describe("fillMissingNulls", () => {
   const schema = z.object({
@@ -28,19 +27,5 @@ describe("fillMissingNulls", () => {
   it("passes through values of the wrong shape untouched", () => {
     expect(fillMissingNulls(schema, "nope")).toBe("nope");
     expect(fillMissingNulls(schema, { beats: "x" })).toEqual({ beats: "x", state: undefined });
-  });
-
-  it("repairs a turn whose narration beat omits expression", () => {
-    const turn = {
-      beats: [{ kind: "narration", speaker: null, text: "Petals fall." }],
-      visual: { location: null, background: null, characters: [], illustration: null },
-      choices: [{ text: "Wave" }, { text: "Leave" }],
-      state: {
-        relationshipChanges: [], npcRelationshipChanges: [], memories: [], event: null, knowledge: [], flags: [],
-        scheduleConsequences: [], firedConsequences: [], entering: [], leaving: [], agendas: [], moods: [], summary: null, ending: null, chapterEnd: null,
-      },
-    };
-    expect(turnOutputSchema.safeParse(turn).success).toBe(false);
-    expect(turnOutputSchema.safeParse(fillMissingNulls(turnOutputSchema, turn)).success).toBe(true);
   });
 });

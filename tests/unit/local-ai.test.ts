@@ -35,7 +35,7 @@ describe("LocalProvider (Ollama)", () => {
       eval_count: 15,
     });
     const r = await provider(fetchImpl).generateStructured({
-      task: "ping",
+      task: "analyze_reference_image",
       system: "sys",
       messages: [{ role: "user", content: "hello" }],
       schema,
@@ -55,7 +55,7 @@ describe("LocalProvider (Ollama)", () => {
   it("uses plain JSON mode with the schema in the prompt for large (tool mode) schemas", async () => {
     const { calls, fetchImpl } = fakeOllama({ message: { content: '```json\n{"reply":"a","mood":"b","note":null}\n```' } });
     const r = await provider(fetchImpl, "secret").generateStructured({
-      task: "narrate_turn",
+      task: "analyze_reference_image",
       system: "Tell the story.",
       messages: [{ role: "user", content: [{ type: "text", text: "go" }, { type: "image", mediaType: "image/png", base64: "AAAA" }] }],
       schema,
@@ -74,21 +74,21 @@ describe("LocalProvider (Ollama)", () => {
   it("explains a missing model and an unreachable server", async () => {
     const missing = fakeOllama({ error: 'model "qwen3:8b" not found, try pulling it first' }, 404);
     await expect(
-      provider(missing.fetchImpl).generateStructured({ task: "ping", system: "", messages: [], schema, config }),
+      provider(missing.fetchImpl).generateStructured({ task: "analyze_reference_image", system: "", messages: [], schema, config }),
     ).rejects.toThrow(/ollama pull qwen3:8b/);
 
     const down = (async () => {
       throw new TypeError("fetch failed");
     }) as unknown as typeof fetch;
     await expect(
-      provider(down).generateStructured({ task: "ping", system: "", messages: [], schema, config }),
+      provider(down).generateStructured({ task: "analyze_reference_image", system: "", messages: [], schema, config }),
     ).rejects.toThrow(/Is Ollama running/);
   });
 
   it("flags a non-JSON reply as retryable invalid output", async () => {
     const { fetchImpl } = fakeOllama({ message: { content: "Sorry, I can't do JSON." } });
     const err = await provider(fetchImpl)
-      .generateStructured({ task: "ping", system: "", messages: [], schema, config })
+      .generateStructured({ task: "analyze_reference_image", system: "", messages: [], schema, config })
       .catch((e) => e);
     expect(err).toBeInstanceOf(AIError);
     expect(err.code).toBe("invalid_output");
@@ -117,7 +117,7 @@ describe("orchestrator with a free local model", () => {
       },
     });
     for (let i = 0; i < 3; i++) {
-      await ai.run({ task: "ping", system: "s", messages: [{ role: "user", content: "x" }], schema }, { userId: "u1" });
+      await ai.run({ task: "analyze_reference_image", system: "s", messages: [{ role: "user", content: "x" }], schema }, { userId: "u1" });
     }
     expect(logs.map((l) => l.status)).toEqual(["ok", "ok", "ok"]);
     expect(logs[0].provider).toBe("local");

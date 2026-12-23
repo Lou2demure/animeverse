@@ -2,9 +2,20 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { UserFacingError } from "@/lib/utils/errors";
 import { NotFoundError, type AssetUsage, type DataRepository, type TurnStage } from "./repository";
-import { RECORDING_FORMAT_VERSION, type NewRecording, type RecordingPatch, type RecordingSummary, type StoredRecording } from "@/lib/replay/format";
+import type { RecordingSummary, StoredRecording } from "@/lib/replay/format";
 import type { VisualInstruction } from "@/lib/visuals/resolve";
-import { keywordsOf } from "@/lib/story/memory";
+import {
+  countBlocks,
+  MAX_SCRIPTS,
+  parsePosition,
+  SCRIPT_FORMAT_VERSION,
+  scriptInputSchema,
+  type SaveScriptResult,
+  type ScriptInput,
+  type ScriptPosition,
+  type ScriptSummary,
+  type StoredScript,
+} from "@/lib/scripts/format";
 import {
   audioMetaSchema,
   parseLocationAudio,
@@ -18,7 +29,7 @@ import {
 } from "@/lib/audio/schemas";
 import { isVoiceEmotion } from "@/lib/voice/emotions";
 import { dialogueThemeSchema, parseCharacterDisplay, parseLocationDisplay, type StageDisplay } from "@/lib/visuals/display";
-import { StoryConflictError, type EndingKind, type KnowledgeHow, type StoryInit, type StorySnapshot, type StoryState, type TurnDelta } from "@/lib/story/types";
+import type { EndingKind, KnowledgeHow, StorySnapshot, StoryState } from "@/lib/story/types";
 import {
   backgroundSchema,
   behaviorSchema,
@@ -793,23 +804,6 @@ export class SupabaseRepository implements DataRepository {
     return ((data as unknown[]) ?? []).map(toAudioAsset);
   }
 
-  async setMessageVoice(sessionId: string, seq: number, clipId: string | null) {
-    const { data: row, error } = await this.db
-      .from("dialogue_messages")
-      .select("meta")
-      .eq("session_id", sessionId)
-      .eq("seq", seq)
-      .eq("owner_id", this.userId)
-      .maybeSingle();
-    if (error) fail("Load line", error);
-    if (!row) throw new NotFoundError("Line");
-    const meta = { ...((row.meta as Record<string, unknown> | null) ?? {}) };
-    if (clipId) meta.voiceClipId = clipId;
-    else delete meta.voiceClipId;
-    const { error: upd } = await this.db.from("dialogue_messages").update({ meta }).eq("session_id", sessionId).eq("seq", seq).eq("owner_id", this.userId);
-    if (upd) fail("Save line voice", upd);
-  }
-
   async replaceAudioAssetFile(id: string, file: StoredAudioFile) {
     const prev = await this.getAudioAsset(id);
     if (!prev) throw new NotFoundError("Sound");
@@ -891,6 +885,103 @@ export class SupabaseRepository implements DataRepository {
     return this.scenarios("public", limit);
   }
 
+  // ---- story scripts ---------------------------------------------------------
+  async listScripts({ limit = 50 } = {}): Promise<ScriptSummary[]> {
+    const { data, error } = await this.db
+      .from("story_scripts")
+      .select("id, title, description, scenario_id, scene_count, block_count, position, updated_at, last_played_at, scenarios(title)")
+      .eq("owner_id", this.userId)
+      .order("updated_at", { ascending: false })
+      .limit(limit);
+    if (error) fail("List stories", error);
+    return (data ?? []).map((s) => ({
+      id: s.id,
+      title: s.title,
+      description: s.description,
+      scenarioId: s.scenario_id,
+      scenarioTitle: (s.scenarios as unknown as { title: string } | null)?.title ?? null,
+      sceneCount: s.scene_count,
+      blockCount: s.block_count,
+      position: parsePosition(s.position),
+      updatedAt: s.updated_at,
+      lastPlayedAt: s.last_played_at,
+    }));
+  }
+
+  async getScript(id: string): Promise<StoredScript | null> {
+    const { data, error } = await this.db
+      .from("story_scripts")
+      .select("id, scenario_id, title, description, player_name, format_version, content, revision, editor_id, position, created_at, updated_at, last_played_at")
+      .eq("id", id)
+      .eq("owner_id", this.userId)
+      .maybeSingle();
+    if (error) fail("Story", error);
+    if (!data) return null;
+    return {
+      id: data.id,
+      scenarioId: data.scenario_id,
+      title: data.title,
+      description: data.description,
+      playerName: data.player_name,
+      formatVersion: data.format_version,
+      content: data.content,
+      revision: data.revision,
+      editorId: data.editor_id,
+      position: data.position,
+      createdAt: data.created_at,
+      updatedAt: data.updated_at,
+      lastPlayedAt: data.last_played_at,
+    };
+  }
+
+  async createScript(scenarioId: string | null, input: ScriptInput) {
+    const { count, error: countError } = await this.base("story_scripts");
+    if (countError) fail("Create story", countError);
+    if ((count ?? 0) >= MAX_SCRIPTS) throw new UserFacingError(`You can have up to ${MAX_SCRIPTS} stories.`);
+    const { data, error } = await this.db
+      .from("story_scripts")
+      .insert({ owner_id: this.userId, scenario_id: scenarioId, ...scriptRow(input) })
+      .select("id")
+      .single();
+    if (error?.code === "23503") throw new NotFoundError("Scenario");
+    if (error) fail("Create story", error);
+    return data!.id as string;
+  }
+
+  async saveScript(id: string, expectedRevision: number, editorId: string, input: ScriptInput): Promise<SaveScriptResult> {
+    const updatedAt = new Date().toISOString();
+    const { data, error } = await this.db
+      .from("story_scripts")
+      .update({ ...scriptRow(input), revision: expectedRevision + 1, editor_id: editorId, updated_at: updatedAt })
+      .eq("id", id)
+      .eq("owner_id", this.userId)
+      .eq("revision", expectedRevision)
+      .select("revision");
+    if (error) fail("Save story", error);
+    if (data?.length) return { ok: true, revision: expectedRevision + 1, updatedAt };
+    const { data: cur, error: e } = await this.db.from("story_scripts").select("revision, editor_id").eq("id", id).eq("owner_id", this.userId).maybeSingle();
+    if (e) fail("Save story", e);
+    if (!cur) throw new NotFoundError("Story");
+    return { ok: false, revision: cur.revision, sameEditor: cur.editor_id === editorId };
+  }
+
+  async saveScriptPosition(id: string, position: ScriptPosition | null) {
+    const { data, error } = await this.db
+      .from("story_scripts")
+      .update({ position, last_played_at: new Date().toISOString() })
+      .eq("id", id)
+      .eq("owner_id", this.userId)
+      .select("id");
+    if (error) fail("Save place", error);
+    if (!data?.length) throw new NotFoundError("Story");
+  }
+
+  async deleteScript(id: string) {
+    const { data, error } = await this.db.from("story_scripts").delete().eq("id", id).eq("owner_id", this.userId).select("id");
+    if (error) fail("Delete story", error);
+    if (!data?.length) throw new NotFoundError("Story");
+  }
+
   async listSessions({ limit = 50 } = {}): Promise<StorySessionSummary[]> {
     const { data, error } = await this.db
       .from("story_sessions")
@@ -910,24 +1001,6 @@ export class SupabaseRepository implements DataRepository {
       messageCount: s.message_count,
       lastPlayedAt: s.last_played_at,
     }));
-  }
-
-  // ---- story play ------------------------------------------------------------
-  async createStory(init: StoryInit) {
-    const { data, error } = await this.db.rpc("start_story", {
-      p: {
-        title: init.title,
-        snapshot: init.snapshot,
-        locationId: init.locationId,
-        relationships: init.relationships,
-        characters: init.characters.map((c) => ({
-          ...c,
-          ...init.snapshot.cast.find((m) => m.characterId === c.characterId),
-        })),
-      },
-    });
-    if (error) fail("Start story", error);
-    return data as string;
   }
 
   async getStory(id: string, { messageLimit = 80 } = {}): Promise<StoryState | null> {
@@ -1058,41 +1131,6 @@ export class SupabaseRepository implements DataRepository {
     };
   }
 
-  async applyTurn(id: string, expectedTurn: number, delta: TurnDelta) {
-    const { error } = await this.db.rpc("apply_story_turn", {
-      p_session: id,
-      p_expected_turn: expectedTurn,
-      p: {
-        ...delta,
-        playerKeywords: delta.playerInput ? keywordsOf(delta.playerInput.text) : [],
-        chapterKeywords: delta.chapterEnd ? keywordsOf(delta.chapterEnd.title) : [],
-      },
-    });
-    if (error?.code === "40001") throw new StoryConflictError();
-    if (error) fail("Story", error);
-  }
-
-  async branchStory(id: string, title: string, atTurn?: number) {
-    const { data, error } = await this.db.rpc("branch_story", { p_session: id, p_title: title, p_turn: atTurn ?? null });
-    if (error?.code === "P0001") throw new UserFacingError(error.message);
-    if (error) fail("Story", error);
-    return data as string;
-  }
-
-  async saveStoryPoint(id: string, name: string) {
-    const { data, error } = await this.db.rpc("save_story_point", { p_session: id, p_name: name });
-    if (error?.code === "P0002") throw new NotFoundError("Story");
-    if (error?.code === "P0001" || error?.code === "54000") throw new UserFacingError(error.message);
-    if (error) fail("Save", error);
-    return data as string;
-  }
-
-  async deleteStorySave(storyId: string, saveId: string) {
-    const { data, error } = await this.db.from("story_saves").delete().eq("id", saveId).eq("session_id", storyId).eq("owner_id", this.userId).select("id");
-    if (error) fail("Delete save", error);
-    if (!data?.length) throw new NotFoundError("Save");
-  }
-
   async deleteStory(id: string) {
     const { data, error } = await this.db.from("story_sessions").delete().eq("id", id).eq("owner_id", this.userId).select("id");
     if (error) fail("Delete story", error);
@@ -1167,31 +1205,6 @@ export class SupabaseRepository implements DataRepository {
     return { id: data.id as string, status: data.status as StoredRecording["status"], turns };
   }
 
-  async createRecording(input: NewRecording) {
-    const { data, error } = await this.db
-      .from("story_recordings")
-      .insert({
-        owner_id: this.userId,
-        session_id: input.sessionId,
-        scenario_id: input.scenarioId,
-        kind: input.kind,
-        status: input.status,
-        format_version: RECORDING_FORMAT_VERSION,
-        title: input.title.slice(0, 300),
-        header: input.header,
-        ending: input.ending,
-        turn_count: input.turnCount,
-        duration_seconds: input.durationSeconds,
-        started_at: input.startedAt,
-        completed_at: input.completedAt,
-      })
-      .select("id")
-      .single();
-    if (error?.code === "23505") throw new UserFacingError("This story is already being recorded.");
-    if (error) fail("Create recording", error);
-    return data!.id as string;
-  }
-
   async putRecordingFrames(id: string, frames: { turn: number; frame: unknown }[]) {
     // Chunked so a long backfill stays under request size limits.
     for (let i = 0; i < frames.length; i += 100) {
@@ -1200,20 +1213,6 @@ export class SupabaseRepository implements DataRepository {
         .upsert(frames.slice(i, i + 100).map((f) => ({ recording_id: id, owner_id: this.userId, turn: f.turn, frame: f.frame })), { onConflict: "recording_id,turn" });
       if (error) fail("Save recording", error);
     }
-  }
-
-  async updateRecording(id: string, patch: RecordingPatch) {
-    const row: Record<string, unknown> = { updated_at: new Date().toISOString() };
-    if (patch.status !== undefined) row.status = patch.status;
-    if (patch.title !== undefined) row.title = patch.title.slice(0, 300);
-    if (patch.header !== undefined) row.header = patch.header;
-    if (patch.ending !== undefined) row.ending = patch.ending;
-    if (patch.turnCount !== undefined) row.turn_count = patch.turnCount;
-    if (patch.durationSeconds !== undefined) row.duration_seconds = patch.durationSeconds;
-    if (patch.completedAt !== undefined) row.completed_at = patch.completedAt;
-    const { data, error } = await this.db.from("story_recordings").update(row).eq("id", id).eq("owner_id", this.userId).select("id");
-    if (error) fail("Update recording", error);
-    if (!data?.length) throw new NotFoundError("Recording");
   }
 
   async saveReplayPosition(id: string, position: unknown | null) {
@@ -1236,12 +1235,14 @@ export class SupabaseRepository implements DataRepository {
       if (error) fail(`Count ${table}`, error);
       return count ?? 0;
     };
-    const [characters, scenarios, stories] = await Promise.all([
+    const [characters, scenarios, stories, scripts] = await Promise.all([
       count("characters", (q) => q.eq("is_archived", false)),
       count("scenarios", (q) => q.neq("status", "archived")),
       count("story_sessions"),
+      // Never lets the home page fail over a count (e.g. before the story_scripts migration is applied).
+      count("story_scripts").catch((err) => (console.error("[counts]", err), 0)),
     ]);
-    return { characters, scenarios, stories };
+    return { characters, scenarios, stories: stories + scripts };
   }
 
   private base(table: string) {
@@ -1250,6 +1251,19 @@ export class SupabaseRepository implements DataRepository {
       .select("id", { count: "exact", head: true })
       .eq("owner_id", this.userId);
   }
+}
+
+function scriptRow(input: ScriptInput) {
+  const d = scriptInputSchema.parse(input);
+  return {
+    title: d.title,
+    description: d.description,
+    player_name: d.playerName,
+    format_version: SCRIPT_FORMAT_VERSION,
+    content: d.content,
+    scene_count: d.content.scenes.length,
+    block_count: countBlocks(d.content),
+  };
 }
 
 const RECORDING_COLS =

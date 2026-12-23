@@ -1,10 +1,8 @@
 import "server-only";
-import { env, isDemoMode } from "@/lib/config/env";
+import { isDemoMode } from "@/lib/config/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { costGuard, invalidateCostPolicy, memoryCostGuard } from "./index";
-import { isBackgroundTask } from "./model-config";
-import { costOf, priceFor, type ModelPrice } from "./cost/prices";
-import { AI_TASKS, type AITask } from "./types";
+import type { ModelPrice } from "./cost/prices";
 
 /**
  * The AI cost dashboard's data. Live mode reads ai_admin_overview() (admins
@@ -130,32 +128,14 @@ export async function upsertPrice(p: { provider: string; model: string; input: n
  * Measured savings this month. Each figure comes from real token counts:
  * - cache: cached tokens read at the cache price instead of the input price,
  *   minus the premium paid to write the cache;
- * - batch: batch calls cost half, so they saved what they cost;
- * - routing: background calls priced at the main model's rates (same token
- *   counts) minus what they cost on the cheaper model.
+ * - batch: batch calls cost half, so they saved what they cost.
  */
-export function savingsOf(o: AdminOverview, mainModel = env().AI_MODEL) {
-  const prices: ModelPrice[] = o.prices.map((p) => ({
-    provider: p.provider,
-    model: p.model,
-    input: p.input_usd_per_mtok,
-    output: p.output_usd_per_mtok,
-    cacheRead: p.cache_read_usd_per_mtok,
-    cacheWrite: p.cache_write_usd_per_mtok,
-    batchDiscount: 0.5,
-  }));
-  let routing = 0;
-  for (const r of o.by_task_model) {
-    if (!(AI_TASKS as readonly string[]).includes(r.task) || !isBackgroundTask(r.task as AITask) || r.model === mainModel) continue;
-    const usage = { inputTokens: r.input_tokens, outputTokens: r.output_tokens, cacheReadTokens: r.cache_read_tokens, cacheWriteTokens: r.cache_creation_tokens };
-    routing += costOf(priceFor(r.provider, mainModel, prices), usage) - r.cost_usd;
-  }
+export function savingsOf(o: AdminOverview) {
   const t = o.totals;
   const promptTokens = t.input_tokens + t.cache_read_tokens + t.cache_creation_tokens;
   return {
     cacheUsd: t.cache_savings_usd,
     batchUsd: t.batch_savings_usd,
-    routingUsd: Math.max(0, Math.round(routing * 1e6) / 1e6),
     cacheHitRate: promptTokens ? t.cache_read_tokens / promptTokens : 0,
   };
 }

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/layout/page-header";
-import { AIConnectionTest } from "@/components/settings/ai-status";
 import { OwnKeyPanel } from "@/components/settings/own-key-panel";
 import { SettingsForm } from "@/components/settings/settings-form";
 import { AudioSettingsPanel } from "@/components/audio/audio-settings-panel";
@@ -12,9 +11,10 @@ import { listCredentials } from "@/lib/ai/credentials";
 import Link from "next/link";
 
 const TASK_LABEL: Record<string, string> = {
-  narrate_turn: "Story turns",
-  consolidate_memories: "Memory upkeep",
   analyze_reference_image: "Image descriptions",
+  // Only in the history of past months.
+  narrate_turn: "Story turns (retired)",
+  consolidate_memories: "Memory upkeep (retired)",
   ping: "Connection tests",
 };
 
@@ -71,13 +71,16 @@ export default async function SettingsPage() {
 
           <Panel className="p-6">
             <SectionHeader kicker="System" title="Engine status" />
-            <dl className="mb-5 space-y-2 text-sm">
+            <dl className="space-y-2 text-sm">
               <Row label="Data">
                 {mode.demoMode ? <Badge tone="gold">Demo store</Badge> : <Badge tone="success">Supabase</Badge>}
               </Row>
-              <Row label="Story AI">
+              <Row label="Stories">
+                <Badge tone="success">No AI needed</Badge>
+              </Row>
+              <Row label="Image descriptions">
                 {active === "mock" ? (
-                  <Badge tone="gold">Demo storyteller</Badge>
+                  <Badge tone="gold">Demo</Badge>
                 ) : active === "byok" ? (
                   <Badge tone={ownKey ? "success" : "danger"}>{ownKey ? `Your key · ${storytellers.byok.model}` : "Your key (none saved)"}</Badge>
                 ) : active === "local" ? (
@@ -94,11 +97,10 @@ export default async function SettingsPage() {
                 <Badge tone="violet">Your uploads</Badge>
               </Row>
             </dl>
-            <AIConnectionTest />
           </Panel>
 
           <Panel className="p-6" data-testid="ai-credits">
-            <SectionHeader kicker="Hosted AI" title="Your AI credits" />
+            <SectionHeader kicker="Image descriptions" title="Your AI credits" />
             {credits === null ? (
               <p className="text-sm text-ink-faint">Credits couldn&rsquo;t be loaded right now.</p>
             ) : (
@@ -112,7 +114,7 @@ export default async function SettingsPage() {
                   {credits.paid.toLocaleString()} bought or granted
                 </p>
                 <p className="mt-3 text-sm text-ink-muted">
-                  Hosted Claude turns are charged by what they actually use: about {credits.creditsPerUsd.toLocaleString()} credits per US dollar
+                  Only &ldquo;Describe with AI&rdquo; with hosted Claude uses credits: about {credits.creditsPerUsd.toLocaleString()} credits per US dollar
                   of model cost. Your own API key and local models don&rsquo;t use credits.
                 </p>
                 <dl className="mt-3 space-y-1 text-xs text-ink-muted">
@@ -123,7 +125,7 @@ export default async function SettingsPage() {
                     ${credits.monthSpentUsd.toFixed(3)} of ${credits.monthLimitUsd.toFixed(2)}
                   </Row>
                 </dl>
-                {credits.paused && <p className="mt-3 text-sm text-danger">Hosted AI is paused right now.</p>}
+                {credits.paused && <p className="mt-3 text-sm text-danger">AI image descriptions are paused right now.</p>}
                 {showAdmin && (
                   <Link href="/admin/ai" className="mt-4 inline-block text-sm text-accent underline">
                     AI cost dashboard
@@ -134,7 +136,7 @@ export default async function SettingsPage() {
           </Panel>
 
           <Panel className="p-6" data-testid="ai-usage">
-            <SectionHeader kicker="Usage" title="AI this month" />
+            <SectionHeader kicker="Usage" title="AI image descriptions this month" />
             {usage === null ? (
               <p className="text-sm text-ink-faint">Usage couldn&rsquo;t be loaded right now.</p>
             ) : (

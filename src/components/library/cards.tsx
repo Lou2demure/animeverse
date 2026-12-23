@@ -1,10 +1,12 @@
 import { AssetImage } from "@/components/ui/asset-image";
 import { assetUrl } from "@/lib/visuals/urls";
 import Link from "next/link";
-import { Clock, Images, Users } from "lucide-react";
+import { Clock, Images, PencilLine, Play, Users } from "lucide-react";
 import type { CharacterSummary, ScenarioSummary, StorySessionSummary } from "@/lib/data/types";
+import type { ScriptSummary } from "@/lib/scripts/format";
 import { relativeTime } from "@/lib/utils/cn";
 import { ENDING_LABEL, ENDING_TONE } from "@/lib/story/types";
+import { ButtonLink } from "@/components/ui/button";
 import { Badge, Panel } from "@/components/ui/panel";
 
 export function CharacterCard({ character }: { character: CharacterSummary }) {
@@ -70,43 +72,60 @@ export function ScenarioCard({ scenario, href }: { scenario: ScenarioSummary; hr
   );
 }
 
-export function StoryCard({ story, actions }: { story: StorySessionSummary; actions?: React.ReactNode }) {
+/** A story written in the script editor. */
+export function ScriptCard({ script, actions }: { script: ScriptSummary; actions?: React.ReactNode }) {
+  const resumable = script.position && !script.position.finished;
   return (
-    <Panel className="relative p-5 transition hover:-translate-y-0.5 hover:shadow-glow" data-testid="story-card">
-      <div className="mb-2 flex gap-1.5">
-        <Badge tone={story.status === "active" ? "accent" : story.status === "completed" ? "success" : "default"}>
-          {story.status === "completed" ? "ended" : story.status}
-        </Badge>
-        {story.ending ? (
-          <Badge tone={ENDING_TONE[story.ending.kind]} data-testid="ending-badge">
-            {ENDING_LABEL[story.ending.kind]}
-          </Badge>
-        ) : (
-          story.chapterIndex && <Badge tone="gold">Chapter {story.chapterIndex}</Badge>
-        )}
-      </div>
-      <Link href={`/play/${story.id}`} className="font-display text-lg font-semibold text-ink after:absolute after:inset-0">
-        {story.title}
+    <Panel className="flex h-full flex-col gap-1 p-5 transition hover:-translate-y-0.5 hover:shadow-glow" data-testid="script-card">
+      <Link href={`/stories/${script.id}/edit`} className="font-display text-lg font-semibold text-ink hover:text-accent">
+        {script.title}
       </Link>
-      {story.scenarioTitle && <p className="text-sm text-ink-muted">{story.scenarioTitle}</p>}
-      {story.ending && <p className="mt-1 text-sm italic text-ink-muted">&ldquo;{story.ending.title}&rdquo;</p>}
-      <div className="mt-3 flex items-center justify-between gap-2">
-        <p className="text-xs text-ink-faint">
-          {story.messageCount} lines · played {relativeTime(story.lastPlayedAt)}
-        </p>
-        {actions && <div className="relative z-10 flex items-center gap-1">{actions}</div>}
+      {script.scenarioTitle && <p className="text-sm text-ink-muted">{script.scenarioTitle}</p>}
+      {script.description && <p className="line-clamp-2 text-sm text-ink-muted">{script.description}</p>}
+      <p className="mt-1 text-xs text-ink-faint">
+        {script.sceneCount} scene{script.sceneCount === 1 ? "" : "s"} · {script.blockCount} block{script.blockCount === 1 ? "" : "s"} · edited {relativeTime(script.updatedAt)}
+      </p>
+      <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
+        {script.blockCount > 0 && (
+          <ButtonLink href={resumable ? `/play/${script.id}` : `/play/${script.id}?from=start`} size="sm" icon={<Play className="h-4 w-4" />}>
+            {resumable ? "Continue" : "Play"}
+          </ButtonLink>
+        )}
+        <ButtonLink href={`/stories/${script.id}/edit`} size="sm" variant="secondary" icon={<PencilLine className="h-4 w-4" />}>
+          Edit
+        </ButtonLink>
+        {actions && <span className="ml-auto flex items-center">{actions}</span>}
       </div>
     </Panel>
   );
 }
 
-export function PhaseNotice({ phase, children }: { phase: number; children: React.ReactNode }) {
+/** A story played with the old AI storyteller: kept, and read-only. */
+export function StoryCard({ story, actions }: { story: StorySessionSummary; actions?: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-3 rounded-xl border border-violet/30 bg-violet/10 px-4 py-3 text-sm text-ink-muted">
-      <Badge tone="violet" className="mt-0.5 shrink-0">
-        Phase {phase}
-      </Badge>
-      <p>{children}</p>
-    </div>
+    <Panel className="flex h-full flex-col gap-1 p-5 transition hover:-translate-y-0.5 hover:shadow-glow" data-testid="story-card">
+      <div className="mb-1 flex flex-wrap gap-1.5">
+        <Badge tone="violet">Earlier story</Badge>
+        {story.ending && (
+          <Badge tone={ENDING_TONE[story.ending.kind]} data-testid="ending-badge">
+            {ENDING_LABEL[story.ending.kind]}
+          </Badge>
+        )}
+      </div>
+      <Link href={`/play/${story.id}`} className="font-display text-lg font-semibold text-ink hover:text-accent">
+        {story.title}
+      </Link>
+      {story.scenarioTitle && <p className="text-sm text-ink-muted">{story.scenarioTitle}</p>}
+      {story.ending && <p className="text-sm italic text-ink-muted">&ldquo;{story.ending.title}&rdquo;</p>}
+      <p className="mt-1 text-xs text-ink-faint">
+        {story.messageCount} lines · played {relativeTime(story.lastPlayedAt)}
+      </p>
+      <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
+        <ButtonLink href={`/play/${story.id}`} size="sm" icon={<Play className="h-4 w-4" />}>
+          Read
+        </ButtonLink>
+        {actions}
+      </div>
+    </Panel>
   );
 }

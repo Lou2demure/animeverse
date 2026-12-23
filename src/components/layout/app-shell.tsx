@@ -69,7 +69,7 @@ export function AppShell({
         <Logo compact />
         <div className="flex items-center gap-1">
           {mode.demoMode && (
-            <Badge tone="gold" title="Demo mode: local data, demo AI">
+            <Badge tone="gold" title="Demo mode: local data">
               Demo
             </Badge>
           )}
@@ -95,8 +95,7 @@ function DemoNotice() {
       <p className="mb-1 flex items-center gap-1.5 font-medium text-gold">
         <FlaskConical className="h-3.5 w-3.5" /> Demo mode
       </p>
-      Data is stored on this server only and AI replies come from the demo storyteller. Add Supabase and Anthropic keys
-      to go live.
+      Data is stored on this server only. Connect Supabase to go live.
     </div>
   );
 }

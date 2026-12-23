@@ -22,10 +22,11 @@ import { cn } from "@/lib/utils/cn";
 import { PLAYER_NAME_COLOR } from "@/lib/visuals/display";
 
 /**
- * Replay Mode. Plays a saved recording in the same visual novel scene as the
- * AI player (same stage, sprites, dialogue box, typewriter, transitions), but
- * from saved lines only: there are no choices, no free text and no story
- * engine. Its only server calls save the reading position.
+ * Replay Mode. Plays a saved recording of an old AI story in the same visual
+ * novel scene as every other story, from saved lines only. Its only server
+ * calls save the reading position (and a voice picked for a line); with
+ * `readOnly` it makes none, for stories that have no complete recording to
+ * save anything into.
  */
 export function ReplayScreen({
   recording,
@@ -33,6 +34,7 @@ export function ReplayScreen({
   settings,
   fromStart,
   voices = {},
+  readOnly = false,
 }: {
   recording: Recording;
   problems: string[];
@@ -40,6 +42,7 @@ export function ReplayScreen({
   fromStart: boolean;
   /** The cast's voice clips. */
   voices?: VoiceLibrary;
+  readOnly?: boolean;
 }) {
   const frames = recording.frames;
   const items = useMemo(() => buildPlaylist(frames), [frames]);
@@ -136,13 +139,13 @@ export function ReplayScreen({
     [frame.turn, shown?.lineIndex, atEnd, speed, stage],
   );
   useEffect(() => {
-    if (!moved.current) return;
+    if (readOnly || !moved.current) return;
     const t = setTimeout(async () => {
       const res = await saveReplayPositionAction(recording.id, position);
       setSaveError(res.ok ? null : "Your place in this replay couldn't be saved.");
     }, 700);
     return () => clearTimeout(t);
-  }, [position, recording.id]);
+  }, [position, recording.id, readOnly]);
 
   const sceneNo = frames.indexOf(frame) + 1;
   // The music and environmental sounds that were recorded with this scene.
@@ -158,9 +161,9 @@ export function ReplayScreen({
         <div className="min-w-0 flex-1 basis-[calc(100%-8rem)] sm:basis-0">
           <h1 className="flex min-w-0 items-center gap-2 font-display text-lg font-semibold text-ink">
             <span className="truncate">{recording.title}</span>
-            <Badge tone="violet" className="shrink-0 font-sans" data-testid="mode-indicator" title="This is a saved recording. Nothing is generated and no AI is used.">
+            <Badge tone="violet" className="shrink-0 font-sans" data-testid="mode-indicator" title="A saved story, shown exactly as it was played.">
               <Film className="mr-1 inline h-3 w-3" aria-hidden />
-              Replay · no AI
+              Replay
             </Badge>
           </h1>
           <p className="text-xs text-ink-faint" data-testid="replay-status">
@@ -218,7 +221,7 @@ export function ReplayScreen({
               setAuto(false);
               moved.current = false;
               setState({ i: 0, revealed: -1 });
-              await resetReplayAction(recording.id);
+              if (!readOnly) await resetReplayAction(recording.id);
             }}
           >
             <span className="hidden sm:inline">Restart</span>
@@ -233,7 +236,7 @@ export function ReplayScreen({
             {problems.map((p) => (
               <li key={p}>{p}</li>
             ))}
-            <li className="text-xs text-ink-faint">Nothing is regenerated: Replay Mode only shows what was saved.</li>
+            <li className="text-xs text-ink-faint">Only what was saved is shown.</li>
           </ul>
         </div>
       )}
@@ -262,7 +265,7 @@ export function ReplayScreen({
       <CharacterVoice line={item.type === "line" ? line : undefined} lineKey={`${recording.id}:${lineId}:${item.type}`} voices={voices} />
 
       <div className="mx-auto grid w-full gap-3 sm:w-[min(100%,calc((100dvh-9rem)*16/9))]" data-testid="below-scene">
-        {item.type === "line" && line?.speakerId && (
+        {!readOnly && item.type === "line" && line?.speakerId && (
           <LineVoiceControl
             line={line}
             clips={voices[line.speakerId] ?? []}
@@ -286,7 +289,7 @@ export function ReplayScreen({
             <p className="text-xs uppercase tracking-[0.3em] text-accent">{ending ? ENDING_LABEL[ending.kind] : "End of the recording"}</p>
             <p className="mt-1 font-display text-3xl font-semibold text-ink">{ending?.title ?? `Saved at scene ${frames.at(-1)?.turn ?? ""}`}</p>
             {ending?.epilogue && <p className="mx-auto mt-3 max-w-2xl whitespace-pre-line text-sm leading-relaxed text-ink-muted">{ending.epilogue}</p>}
-            {!ending && <p className="mx-auto mt-2 max-w-2xl text-sm text-ink-muted">This is where the story was when it was saved as a script.</p>}
+            {!ending && <p className="mx-auto mt-2 max-w-2xl text-sm text-ink-muted">This is where the story stopped.</p>}
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               <Button
                 size="sm"
@@ -294,7 +297,7 @@ export function ReplayScreen({
                 onClick={async () => {
                   moved.current = false;
                   setState({ i: 0, revealed: -1 });
-                  await resetReplayAction(recording.id);
+                  if (!readOnly) await resetReplayAction(recording.id);
                 }}
               >
                 Replay again

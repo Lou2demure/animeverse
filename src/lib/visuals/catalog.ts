@@ -1,6 +1,5 @@
 import type { SceneAudioCatalog } from "@/lib/audio/schemas";
 import type { Background, Character, CharacterImage, Illustration, Scenario } from "@/lib/data/schemas";
-import { assetKeyLabel } from "@/lib/data/asset-schemas";
 import { assetUrl, thumbUrl } from "./urls";
 import {
   autoNameColor,
@@ -13,17 +12,17 @@ import {
 } from "./display";
 
 /**
- * Everything the story engine is allowed to show for one scenario: its
- * locations, the user's uploaded backgrounds, the cast's uploaded character
- * images and the illustrations linked to the scenario.
- *
- * The AI only ever sees short refs from this catalog (L1, B2, C1, I3); the
- * resolver maps them back and rejects anything that isn't listed. Pure
+ * Everything that can be shown for one scenario: its locations, the user's
+ * uploaded backgrounds, the characters' uploaded images and illustrations.
+ * Scripts point into it by id (lib/scripts/compile.ts); old AI stories used
+ * the short refs (L1, B2, C1, I3), which the resolver still maps back. Pure
  * module, safe on server and client.
  */
 export type CatalogImage = {
   id: string;
   category: CharacterImage["category"];
+  /** The creator's own name for the image, if they gave it one. */
+  label?: string;
   expression: string | null;
   pose: string | null;
   outfit: string | null;
@@ -131,6 +130,7 @@ export function buildVisualCatalog(input: {
           .map((img) => ({
             id: img.id,
             category: img.category,
+            ...(img.label ? { label: img.label } : {}),
             expression: img.expression,
             pose: img.pose,
             outfit: img.outfit,
@@ -164,41 +164,10 @@ export function buildVisualCatalog(input: {
   };
 }
 
-/** Distinct keys a character has art for (what the AI may ask for). */
+/** Distinct keys a character has art for. */
 export function characterVocabulary(images: CatalogImage[]) {
   const uniq = (xs: (string | null)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort();
   const expressions = uniq(images.map((i) => i.expression));
   if (!expressions.includes("neutral") && images.some((i) => i.category === "main" && !i.expression)) expressions.unshift("neutral");
   return { expressions, poses: uniq(images.map((i) => i.pose)), outfits: uniq(images.map((i) => i.outfit)) };
-}
-
-/**
- * Text block given to the story model so it can only pick assets that exist.
- * Deterministic (same catalog → same text) so it caches well in the prompt.
- */
-export function describeCatalogForPrompt(catalog: VisualCatalog): string {
-  const lines: string[] = [];
-  const nameOf = new Map(catalog.characters.map((c) => [c.id, c.name]));
-  lines.push("LOCATIONS (set `location` to one ref):");
-  if (!catalog.locations.length) lines.push("- (none defined; leave location null)");
-  for (const l of catalog.locations) {
-    lines.push(`- ${l.ref}: ${l.name}${l.isDefault ? " [default]" : ""}${l.description ? ` — ${l.description}` : ""}`);
-  }
-  lines.push("", "CHARACTERS (use the ref; ask only for listed expressions/poses/outfits):");
-  for (const c of catalog.characters) {
-    const v = characterVocabulary(c.images);
-    const parts = [`expressions: ${v.expressions.map(assetKeyLabel).join(", ") || "none"}`];
-    if (v.poses.length) parts.push(`poses: ${v.poses.map(assetKeyLabel).join(", ")}`);
-    if (v.outfits.length) parts.push(`outfits: ${v.outfits.map(assetKeyLabel).join(", ")}`);
-    lines.push(`- ${c.ref}: ${c.name} (${parts.join("; ")})`);
-  }
-  if (catalog.illustrations.length) {
-    lines.push("", "CINEMATIC ILLUSTRATIONS (set `illustration` only when the condition has just happened):");
-    for (const i of catalog.illustrations) {
-      const who = i.characterIds.map((id) => nameOf.get(id)).filter(Boolean).join(", ");
-      const extra = [i.chapter ? `chapter ${i.chapter}+` : "", who ? `with ${who}` : "", i.playOnce ? "once" : ""].filter(Boolean).join(", ");
-      lines.push(`- ${i.ref}: ${i.name} — ${i.trigger.replace(/_/g, " ")}: ${i.condition}${extra ? ` (${extra})` : ""}`);
-    }
-  }
-  return lines.join("\n");
 }

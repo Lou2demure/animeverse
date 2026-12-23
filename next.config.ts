@@ -6,6 +6,13 @@ const nextConfig: NextConfig = {
   // for public pages (landing, explore) if static shells become worthwhile.
   cacheComponents: false,
   poweredByHeader: false,
+  experimental: {
+    serverActions: {
+      // Autosave sends the whole script. The editor's own limit is just under this
+      // (MAX_SCRIPT_BYTES); Vercel accepts up to 4.5 MB.
+      bodySizeLimit: "4mb",
+    },
+  },
   turbopack: {
     rules: {
       "*.css": {

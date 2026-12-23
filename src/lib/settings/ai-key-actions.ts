@@ -11,7 +11,7 @@ export type OwnKeyState = { ok?: boolean; error?: string; hint?: string; note?: 
 /**
  * Saves the player's own Anthropic key (encrypted on the server; the browser
  * only gets the hint back). The key is checked with a free Models API call
- * first, so a typo is caught now rather than on the next story turn.
+ * first, so a typo is caught now rather than on first use.
  */
 export async function saveOwnKeyAction(_prev: OwnKeyState, form: FormData): Promise<OwnKeyState> {
   const { user } = await requireSession();
@@ -26,7 +26,7 @@ export async function saveOwnKeyAction(_prev: OwnKeyState, form: FormData): Prom
     if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
       return { error: "Anthropic rejected that key. Check that you copied all of it and that it is active." };
     }
-    // Network trouble isn't the key's fault: save it, and the first turn will tell.
+    // Network trouble isn't the key's fault: save it, and the first use will tell.
     note = "Saved, but the key couldn't be checked right now.";
     console.warn("[settings] couldn't verify an own API key", err instanceof Error ? err.message : err);
   }

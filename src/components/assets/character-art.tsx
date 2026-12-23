@@ -29,7 +29,7 @@ import { thumbUrl, assetUrl } from "@/lib/visuals/urls";
 type Slot = Partial<Pick<ImageMeta, "category" | "expression" | "pose" | "outfit">>;
 
 /**
- * Character art organised the way the story engine uses it: main portrait,
+ * Character art organised the way stories use it: main portrait,
  * the six standard expressions, custom expressions, poses, outfits, and
  * other references. Every slot is optional; one image is enough to play.
  */

@@ -1,263 +1,254 @@
-import path from "node:path";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { addBlock, chooseFile, clickOn, createCharacter, createScenario, enterDemo, readStory, shownLine, waitSaved, writeStory } from "./helpers";
 
-const fixture = (f: string) => path.join(process.cwd(), "tests", "fixtures", f);
+test.describe("Writing and playing a story", () => {
+  test.skip(({ isMobile }) => isMobile, "Desktop flow; phones are covered in responsive.spec.ts");
 
-async function chooseFile(page: Page, trigger: Locator, file: string) {
-  const chooser = page.waitForEvent("filechooser");
-  await trigger.click();
-  await (await chooser).setFiles(fixture(file));
-}
-
-/** Clicks through the current turn's lines until the choices appear. */
-async function finishTurn(page: Page) {
-  const panel = page.getByTestId("action-panel");
-  for (let i = 0; i < 30 && !(await panel.isVisible()); i++) {
-    await page.getByTestId("dialogue").click();
-  }
-  await expect(panel).toBeVisible();
-}
-
-/** Jumps to the end of the current turn (Skip is disabled once there). */
-async function skipToEnd(page: Page) {
-  const skip = page.getByRole("button", { name: "Skip to choices" });
-  if (await skip.isEnabled()) await skip.click();
-}
-
-async function turnOf(page: Page) {
-  return Number(await page.getByTestId("play-screen").getAttribute("data-turn"));
-}
-
-test.describe("Phase 3: a playable story (demo mode)", () => {
-  test.skip(({ isMobile }) => isMobile, "Desktop flow; mobile layout covered in foundation tests");
-
-  test("start → choices and free text → reload resumes with memories, relationships and consequences", async ({ page }) => {
-    test.setTimeout(120_000);
+  test("write a script with characters, expressions, backgrounds and scenes → preview → reopen → play to the end, without AI", async ({ page }) => {
+    test.setTimeout(150_000);
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    const outside: string[] = [];
+    page.on("request", (r) => {
+      if (/^https?:/.test(r.url()) && (new URL(r.url()).hostname !== "localhost" || r.url().includes("/api/ai"))) outside.push(r.url());
+    });
 
-    await page.goto("/login");
-    await page.getByLabel("What should the characters call you?").fill("Aoi");
-    await page.getByRole("button", { name: "Enter demo" }).click();
-    await expect(page).toHaveURL(/\/home$/);
-
-    // A character with a main portrait and a happy expression
-    await page.goto("/characters/new");
-    await page.getByLabel("Name", { exact: true }).fill("Hikari");
-    await page.getByRole("button", { name: "Create character" }).click();
-    await expect(page).toHaveURL(/tab=references/);
-    await chooseFile(page, page.getByRole("button", { name: "Upload Main portrait" }), "hikari.png");
-    await expect(page.getByTestId("art-tile")).toHaveCount(1);
-    await chooseFile(page, page.getByRole("button", { name: "Upload happy" }), "hikari.png");
-    await expect(page.getByTestId("art-tile")).toHaveCount(2);
-
-    // A minimal ready scenario
-    await page.goto("/scenarios/new");
-    await page.getByLabel("Title").fill("Seiran Mornings");
-    await page.getByLabel("Story premise").fill("A transfer student and the council president keep crossing paths.");
-    await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
-    await page.getByRole("button", { name: "Next" }).click();
-    await page.getByRole("button", { name: "Next" }).click();
-    await page.getByRole("button", { name: /Play as myself/ }).click();
-    await page.getByRole("button", { name: "Next" }).click();
-    await page.getByRole("button", { name: /Hikari/ }).click();
-    await page.getByRole("button", { name: "Next" }).click();
-    await page.getByRole("button", { name: "Next" }).click();
-    await page.getByLabel("Opening situation").fill("First morning; Hikari is waiting at the gate.");
-    await page.getByLabel(/Mark as ready/).check();
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
-    await page.getByRole("button", { name: "Done" }).click();
-
-    // ---- Start ----
-    await page.getByRole("button", { name: "Start story" }).click();
-    await expect(page).toHaveURL(/\/play\/[0-9a-f-]{36}$/, { timeout: 15_000 });
-    const playUrl = page.url();
-    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "1");
-    await expect(page.getByTestId("dialogue-text")).toHaveAttribute("data-text", /First morning/);
-    await finishTurn(page);
-    // Hikari is on stage with uploaded art
-    const sprite = page.getByTestId("stage-character");
-    await expect(sprite).toHaveAttribute("data-character", "Hikari");
-    await expect(sprite.locator("img")).toBeVisible();
-
-    // ---- Turn 2: a cold choice ----
-    await page.getByTestId("choice").filter({ hasText: "Ignore Hikari" }).click();
-    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "2", { timeout: 15_000 });
-    await expect(page.getByTestId("play-status")).toContainText("Saved");
-    await finishTurn(page);
-    await expect(page.getByTestId("stage-character")).toHaveAttribute("data-match", /closest|neutral|portrait|any/);
-
-    // ---- Turn 3: free text; she remembers being ignored ----
-    await page.getByPlaceholder("Or write what you say or do…").fill("Sorry about earlier. Thank you for waiting for me.");
-    await page.getByRole("button", { name: "Send" }).click();
-    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "3", { timeout: 15_000 });
-    const lines: string[] = [];
-    const panel = page.getByTestId("action-panel");
-    for (let i = 0; i < 30 && !(await panel.isVisible()); i++) {
-      lines.push((await page.getByTestId("dialogue-text").getAttribute("data-text")) ?? "");
-      await page.getByTestId("dialogue").click();
+    await enterDemo(page, "Aoi");
+    await createCharacter(page, "Hikari", true);
+    await createCharacter(page, "Ren");
+    await page.goto("/assets?tab=backgrounds");
+    for (const [i, f] of ["rooftop.png", "confession.jpg"].entries()) {
+      await chooseFile(page, page.getByRole("button", { name: "Upload backgrounds" }), f);
+      await page.getByRole("button", { name: "Import image" }).click();
+      await expect(page.getByTestId("background-card")).toHaveCount(i + 1);
     }
-    expect(lines.join("\n")).toContain("I haven't forgotten");
-    // warm reply uses the uploaded "happy" expression
-    await expect(page.getByTestId("stage-character")).toHaveAttribute("data-match", "exact");
+    await createScenario(page, "Seiran Mornings", ["Hikari", "Ren"], [{ name: "Rooftop", background: "rooftop" }]);
 
-    // Notes show memories recalled for that turn
-    await page.getByRole("button", { name: "Story notes" }).click();
-    const notes = page.getByTestId("story-notes");
-    await expect(notes.getByTestId("memory").filter({ hasText: "Ignore Hikari" }).first()).toBeVisible();
-    await expect(notes.locator("[data-used]").first()).toBeVisible();
-    await expect(notes.getByTestId("flags")).toContainText("met hikari");
-    await expect(notes.getByTestId("pending-threads")).toBeVisible();
-    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    // ---- Create a story and its settings ----
+    const id = await writeStory(page);
+    await page.getByLabel("Story title").fill("The first morning");
+    await page.getByLabel("Description").fill("Two rivals share an umbrella.");
+    await page.getByLabel("Player's name").fill("Aoi");
 
-    // ---- Reload: everything comes back from storage ----
+    // ---- The three block types ----
+    const narration = await addBlock(page, "Scene narration", "The bell rings twice.");
+    await expect(narration).toHaveAttribute("data-type", "narration");
+    await expect(narration.getByLabel(/Who speaks/)).toHaveCount(0);
+    const hikari = await addBlock(page, "Character dialogue", "You're late again.", "Hikari");
+    await addBlock(page, "Player dialogue", "The train stopped. Honest.");
+    await addBlock(page, "Character dialogue", "He says that every day.", "Ren");
+
+    // ---- Expression, chosen from the uploaded images ----
+    await hikari.locator("textarea").click();
+    const strip = hikari.getByTestId("image-strip");
+    await expect(strip.getByRole("radio")).toHaveCount(3); // default + two uploads
+    await expect(strip.getByRole("radio", { name: "Default" })).toHaveAttribute("aria-checked", "true");
+    await strip.getByRole("radio").nth(2).click();
+    await expect(strip.getByRole("radio").nth(2)).toHaveAttribute("aria-checked", "true");
+    // The side preview shows the block with the real art
+    const side = page.getByTestId("side-preview");
+    await expect(side).toContainText("You're late again.");
+    await expect(side.getByRole("img", { name: "Hikari" })).toBeVisible();
+
+    // ---- Change the background at a block; it stays until changed ----
+    await page.getByTestId("block").nth(2).locator("textarea").click();
+    await page.getByTestId("block").nth(2).getByRole("button", { name: "Change background" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^confession/i }).click();
+    await expect(page.getByTestId("block").nth(2)).toContainText(/Background: confession/i);
+
+    // ---- Duplicate, edit, delete (with undo) and reorder ----
+    await page.getByRole("button", { name: "Duplicate block 1" }).click();
+    await expect(page.getByTestId("block")).toHaveCount(5);
+    await page.getByTestId("block").nth(1).locator("textarea").fill("Rain begins to fall.");
+    await page.getByRole("button", { name: "Delete block 1" }).click();
+    await expect(page.getByTestId("block")).toHaveCount(4);
+    await page.getByTestId("undo").getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByTestId("block")).toHaveCount(5);
+    const texts = () => page.getByTestId("block").locator("textarea").evaluateAll((els) => els.map((e) => (e as HTMLTextAreaElement).value));
+    expect((await texts()).slice(0, 2)).toEqual(["The bell rings twice.", "Rain begins to fall."]);
+    await page.getByRole("button", { name: "Move block 2 up" }).click();
+    expect((await texts()).slice(0, 2)).toEqual(["Rain begins to fall.", "The bell rings twice."]);
+    // Drag and drop with the mouse: the first block goes below the second
+    const handle = (await page.getByRole("button", { name: "Drag block 1 to reorder" }).boundingBox())!;
+    const [from, to] = [(await page.getByTestId("block").nth(0).boundingBox())!, (await page.getByTestId("block").nth(1).boundingBox())!];
+    const [x, y] = [handle.x + handle.width / 2, handle.y + 12];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 20, { steps: 5 });
+    await page.mouse.move(x, y + (to.y + to.height / 2) - (from.y + from.height / 2), { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(async () => (await texts()).slice(0, 2)).toEqual(["The bell rings twice.", "Rain begins to fall."]);
+
+    // ---- Insert between blocks, and change a block's type ----
+    await page.getByTestId("insert-row").nth(1).hover();
+    await page.getByRole("button", { name: "Add a block here" }).nth(1).click();
+    await page.getByTestId("insert-row").nth(1).getByRole("button", { name: "Player", exact: true }).click();
+    await page.keyboard.type("Inserted here.");
+    expect((await texts())[1]).toBe("Inserted here.");
+    await page.getByLabel("Type of block 2").selectOption("narration");
+    await expect(page.getByTestId("block").nth(1)).toHaveAttribute("data-type", "narration");
+
+    // ---- A second scene; blocks can move between scenes ----
+    await page.getByRole("button", { name: "Add scene", exact: true }).click();
+    await page.getByLabel("Scene name").fill("After class");
+    await page.getByTestId("scene-background").click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Rooftop/ }).first().click();
+    await addBlock(page, "Character dialogue", "You came.", "Hikari");
+    await page.getByTestId("scene-tabs").getByRole("button", { name: /Scene 1/ }).click();
+    await page.getByTestId("block").nth(1).locator("textarea").click();
+    await page.getByLabel("Move block 2 to another scene").selectOption({ label: "After class" });
+    await expect(page.getByTestId("block")).toHaveCount(5);
+    await page.getByTestId("scene-tabs").getByRole("button", { name: /After class/ }).click();
+    expect(await texts()).toEqual(["You came.", "Inserted here."]);
+    await waitSaved(page);
+
+    // ---- Live preview, from a chosen block and from one scene ----
+    await page.getByRole("button", { name: "Preview scene" }).click();
+    const player = page.getByTestId("script-player");
+    await expect(player).toHaveAttribute("data-mode", "preview");
+    expect((await shownLine(page)).text).toBe("You came.");
+    await expect(page.getByTestId("play-status")).toContainText("Scene 2 of 2 · After class");
+    await page.getByRole("button", { name: "Back to editor" }).click();
+    await expect(player).toHaveCount(0);
+    await page.getByTestId("scene-tabs").getByRole("button", { name: /Scene 1/ }).click();
+    await page.getByRole("button", { name: "Preview from block 3" }).click();
+    expect(await shownLine(page)).toEqual({ who: "Hikari", text: "You're late again." });
+    await clickOn(page);
+    await page.keyboard.press("Escape");
+    // Back in the editor at the block that was on screen
+    await expect(page.getByTestId("side-preview")).toContainText("The train stopped. Honest.");
+
+    // ---- Refresh and navigate away: everything is still there ----
+    await page.getByTestId("block").nth(4).locator("textarea").fill("He says that every single day.");
+    await page.goto("/stories"); // before the save timer ran out
+    const card = page.getByTestId("script-card");
+    await expect(card).toContainText("The first morning");
+    await expect(card).toContainText("Seiran Mornings");
+    await card.getByRole("link", { name: "Edit" }).click();
+    await expect(page.getByLabel("Story title")).toHaveValue("The first morning");
+    await expect.poll(async () => (await texts())[4]).toBe("He says that every single day.");
+    await waitSaved(page);
     await page.reload();
-    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "3");
-    await page.getByRole("button", { name: "Backlog" }).click();
-    await expect(page.getByTestId("backlog")).toContainText("Sorry about earlier");
-    await expect(page.getByTestId("backlog")).toContainText("Ignore Hikari");
-    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await expect(page.getByLabel("Player's name")).toHaveValue("Aoi");
+    await expect(page.getByLabel("Description")).toHaveValue("Two rivals share an umbrella.");
+    expect(await texts()).toEqual(["The bell rings twice.", "Rain begins to fall.", "You're late again.", "The train stopped. Honest.", "He says that every single day."]);
+    await page.getByTestId("block").nth(2).locator("textarea").click();
+    await expect(page.getByTestId("block").nth(2).getByTestId("image-strip").getByRole("radio").nth(2)).toHaveAttribute("aria-checked", "true");
 
-    // Skip jumps straight to the choices
-    await page.getByRole("button", { name: "Skip to choices" }).click();
-    await expect(page.getByTestId("action-panel")).toBeVisible();
+    // ---- Play from start to end ----
+    await page.goto(`/play/${id}?from=start`);
+    await expect(player).toHaveAttribute("data-mode", "play");
+    await expect(page.getByTestId("choice")).toHaveCount(0);
+    expect(await readStory(page)).toEqual([
+      { who: "", text: "The bell rings twice." },
+      { who: "", text: "Rain begins to fall." },
+      { who: "Hikari", text: "You're late again." },
+      { who: "Aoi", text: "The train stopped. Honest." },
+      { who: "Ren", text: "He says that every single day." },
+      { who: "Hikari", text: "You came." },
+      { who: "", text: "Inserted here." },
+    ]);
+    await expect(page.getByTestId("story-end")).toContainText("The first morning");
+    await page.getByRole("button", { name: "Play again" }).click();
+    await clickOn(page);
+    await clickOn(page);
 
-    // ---- Turn 4: the earlier choice catches up ----
-    await page.getByRole("button", { name: "Stay quiet and let the scene continue" }).click();
-    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "4", { timeout: 15_000 });
-    // Auto mode plays the lines by itself
-    await page.getByRole("button", { name: "Auto" }).click();
-    await expect(page.getByTestId("action-panel")).toBeVisible({ timeout: 20_000 });
-    await page.getByRole("button", { name: "Auto" }).click();
-    const texts: string[] = [];
-    await page.getByRole("button", { name: "Backlog" }).click();
-    texts.push((await page.getByTestId("backlog").textContent()) ?? "");
-    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
-    for (let i = 0; i < 30 && !(await panel.isVisible()); i++) {
-      texts.push((await page.getByTestId("dialogue-text").getAttribute("data-text")) ?? "");
-      await page.getByTestId("dialogue").click();
-    }
-    expect(texts.join("\n")).toMatch(/catches up with you: Hikari tells others/);
-    expect(await turnOf(page)).toBe(4);
+    // Two characters share the stage; the background changed at the player's line and the next scene has its own
+    const stage = page.getByTestId("visual-stage");
+    const backdrop = (name: RegExp) => stage.getByRole("img", { name });
+    await expect(page.getByTestId("stage-character")).toHaveCount(1);
+    await expect(page.getByTestId("stage-character").locator("img")).toBeVisible();
+    await expect(backdrop(/^rooftop/i)).toBeVisible();
+    await clickOn(page);
+    await expect(backdrop(/^confession/i)).toBeVisible();
+    await clickOn(page);
+    await expect(page.getByTestId("stage-character")).toHaveCount(2);
+    await expect(backdrop(/^confession/i)).toBeVisible();
 
-    // ---- Turn 5: chapter 1 closes ----
-    await page.getByRole("button", { name: "Stay quiet and let the scene continue" }).click();
-    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "5", { timeout: 15_000 });
-    await page.getByRole("button", { name: "Skip to choices" }).click();
-    await expect(page.getByTestId("chapter-card")).toContainText("Chapter 1 complete");
-    await expect(page.getByTestId("play-status")).toContainText("Chapter 2 · Turn 5");
-    await page.getByRole("button", { name: "Story notes" }).click();
-    await expect(page.getByTestId("chapters")).toContainText("first impressions");
-    // "Previously…" recap, built from saved state
-    await page.getByRole("button", { name: "Read the recap (Previously…)" }).click();
-    const recap = page.getByTestId("recap");
-    await expect(recap).toBeVisible();
-    await expect(recap.getByTestId("recap-chapters")).toContainText(/Chapter 1: .*first impressions/i);
-    await expect(recap.getByTestId("recap-bonds")).toContainText("Hikari");
-    await recap.getByRole("button", { name: "Continue the story" }).click();
-    await expect(recap).toBeHidden();
-
-    // ---- Save slot at the start of chapter 2 ----
-    await page.getByRole("button", { name: "Saves" }).click();
-    const saves = page.getByTestId("saves");
-    await saves.getByLabel("Save name").fill("Chapter two begins");
-    await saves.getByRole("button", { name: "Save this point" }).click();
-    await expect(saves.getByRole("status")).toContainText("Saved as “Chapter two begins”");
-    await expect(saves.getByTestId("save-slot")).toHaveCount(1);
-    await expect(saves.getByTestId("save-slot")).toContainText("Turn 5");
-    await expect(saves.getByRole("button", { name: "Load Chapter two begins" })).toBeDisabled();
-    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
-
-    // ---- Branch: try another path; the original stays at turn 5 ----
-    await page.getByRole("button", { name: "Branch" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Branch" }).click();
-    await expect(page).not.toHaveURL(playUrl, { timeout: 15_000 });
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("(branch, turn 5)");
-    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "5");
-    await page.getByRole("button", { name: "Skip to choices" }).click();
-    await page.getByTestId("choice").first().click();
-    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "6", { timeout: 15_000 });
-    await page.getByRole("link", { name: "Open the original" }).click();
-    await expect(page).toHaveURL(playUrl);
-    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "5");
-
-    // ---- Branch from an earlier turn (from the backlog) ----
-    await page.getByRole("button", { name: "Backlog" }).click();
-    await page.getByRole("button", { name: "Branch from turn 2" }).click();
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("(branch, turn 2)", { timeout: 15_000 });
-    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "2");
-    await page.getByRole("button", { name: "Skip to choices" }).click();
-    await expect(page.getByTestId("choice")).toHaveCount(3);
-
-    // ---- The original plays on to an ending ----
-    await page.goto(playUrl);
-    for (const next of [6, 7]) {
-      await skipToEnd(page);
-      await page.getByRole("button", { name: "Stay quiet and let the scene continue" }).click();
-      await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", String(next), { timeout: 15_000 });
-    }
-    await skipToEnd(page);
-    await page.getByPlaceholder("Or write what you say or do…").fill("Goodbye, Hikari.");
-    await page.getByRole("button", { name: "Send" }).click();
-    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "8", { timeout: 15_000 });
-    await skipToEnd(page);
-    const ending = page.getByTestId("ending-card");
-    await expect(ending).toBeVisible();
-    await expect(ending).toContainText("Hikari:");
-    await expect(page.getByTestId("action-panel")).toHaveCount(0);
-    await expect(page.getByTestId("play-status")).toContainText("The end");
-    await expect(page.getByRole("button", { name: "Branch", exact: true })).toBeDisabled();
-    await page.reload();
-    await skipToEnd(page);
-    await ending.getByRole("button", { name: "Choose differently" }).click();
-    await expect(page.getByRole("button", { name: "Branch from turn 7" })).toBeVisible();
-    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
-    await ending.getByRole("link", { name: "Endings you’ve found" }).click();
-    await expect(page.getByTestId("scenario-endings")).toContainText("1 of 4 kinds of ending");
-    await expect(page.getByTestId("scenario-endings")).toContainText("Hikari:");
+    // ---- Come back later: the story continues where it was left ----
+    await page.waitForTimeout(1_200);
     await page.goto("/stories");
-    await expect(page.getByTestId("ending-badge")).toHaveCount(1);
+    await card.getByRole("link", { name: "Continue" }).click();
+    expect((await shownLine(page)).text).toBe("He says that every single day.");
+    await page.getByRole("button", { name: "Backlog" }).click();
+    await expect(page.getByTestId("backlog")).toContainText("Aoi: The train stopped. Honest.");
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await clickOn(page);
+    await expect(backdrop(/^rooftop/i)).toBeVisible();
 
-    // ---- Load the save: a copy from turn 5; the ending stays ----
-    await page.goto(playUrl);
-    await skipToEnd(page);
-    await page.getByTestId("ending-card").getByRole("button", { name: "Load a save" }).click();
-    await page.getByRole("button", { name: "Load Chapter two begins" }).click();
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("(loaded: Chapter two begins)", { timeout: 15_000 });
-    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", "5");
-    await skipToEnd(page);
-    await expect(page.getByTestId("action-panel")).toBeVisible();
-
-    // ---- Stories page lists all four; Continue resumes; delete removes them ----
-    await page.goto("/home");
-    await page.getByRole("link", { name: "Continue", exact: true }).click();
-    await expect(page).toHaveURL(/\/play\//);
+    // ---- Duplicate and delete a story ----
     await page.goto("/stories");
-    await expect(page.getByTestId("story-card")).toHaveCount(4);
-    for (const remaining of [3, 2, 1, 0]) {
-      await page.getByTestId("story-card").first().getByRole("button", { name: "Delete" }).click();
-      await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
-      await expect(page.getByTestId("story-card")).toHaveCount(remaining);
-    }
-    await page.goto(playUrl);
-    await expect(page.getByText("This path leads nowhere")).toBeVisible();
+    await card.getByRole("button", { name: "Duplicate story" }).click();
+    await expect(card).toHaveCount(2);
+    await card.filter({ hasText: "(copy)" }).getByRole("button", { name: "Delete story" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete" }).last().click();
+    await expect(card).toHaveCount(1);
 
+    // ---- None of it used AI ----
+    await page.goto("/settings");
+    await expect(page.getByTestId("ai-usage")).toContainText("No AI calls yet this month.");
+    expect(outside).toEqual([]);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
-  test("a draft scenario explains why it can't start", async ({ page }) => {
-    await page.goto("/login");
-    await page.getByLabel("What should the characters call you?").fill("Mio");
-    await page.getByRole("button", { name: "Enter demo" }).click();
-    await expect(page).toHaveURL(/\/home$/);
-    await page.goto("/scenarios/new");
-    await page.getByLabel("Title").fill("Unfinished");
-    await page.getByLabel("Story premise").fill("Something.");
-    await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
-    await expect(page).toHaveURL(/\/scenarios\/new\?draft=[0-9a-f-]{36}/);
-    await page.goto(page.url().replace(/\/new\?draft=([0-9a-f-]{36}).*$/, "/$1"));
-    await expect(page.getByTestId("start-blocked")).toContainText("Mark this scenario ready");
-    await expect(page.getByRole("button", { name: "Start story" })).toHaveCount(0);
+  test("saving: a lost connection is reported and retried, and another tab's work isn't overwritten", async ({ page, context }) => {
+    test.setTimeout(90_000);
+    await enterDemo(page, "Mio");
+    await createCharacter(page, "Hikari");
+    await createScenario(page, "Two Tabs", ["Hikari"]);
+    const id = await writeStory(page);
+    await addBlock(page, "Scene narration", "Version one.");
+    await waitSaved(page);
+    const other = await context.newPage();
+    await other.goto(`/stories/${id}/edit`);
+    await expect(other.getByTestId("block").locator("textarea")).toHaveValue("Version one.");
+
+    // Offline: the text stays, the status says so, and it saves once the connection is back
+    await context.setOffline(true);
+    await page.getByTestId("block").locator("textarea").fill("Version two.");
+    await expect(page.getByTestId("save-status")).toHaveAttribute("data-state", "error", { timeout: 10_000 });
+    await context.setOffline(false);
+    await waitSaved(page);
+
+    // The other tab still has version one and must not silently win
+    await other.getByTestId("block").locator("textarea").fill("Version three.");
+    await expect(other.getByTestId("save-status")).toHaveAttribute("data-state", "conflict", { timeout: 10_000 });
+    await page.reload();
+    await expect(page.getByTestId("block").locator("textarea")).toHaveValue("Version two.");
+  });
+
+  test("deleted artwork and characters don't break a story", async ({ page }) => {
+    test.setTimeout(90_000);
+    await enterDemo(page, "Kai");
+    const hikari = await createCharacter(page, "Hikari", true);
+    await createScenario(page, "Gone", ["Hikari"]);
+    const id = await writeStory(page);
+    await addBlock(page, "Character dialogue", "Remember me.", "Hikari");
+    await waitSaved(page);
+    await page.goto(`/characters/${hikari}`);
+    await page.getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+    await expect(page).toHaveURL(/\/characters$/);
+    await page.goto(`/stories/${id}/edit`);
+    await expect(page.getByTestId("block-problem")).toContainText("Hikari was deleted");
+    await page.goto(`/play/${id}`);
+    expect(await readStory(page)).toEqual([{ who: "Hikari", text: "Remember me." }]);
+  });
+
+  test("other people can't open, edit or play a story, and an empty one explains itself", async ({ page, browser }) => {
+    await enterDemo(page, "Owner");
+    await createCharacter(page, "Hikari");
+    await createScenario(page, "Private", ["Hikari"]);
+    const id = await writeStory(page);
+    await page.goto(`/play/${id}`);
+    await expect(page.getByTestId("story-empty")).toContainText("Nothing to play yet");
+    const ctx = await browser.newContext();
+    const p2 = await ctx.newPage();
+    await enterDemo(p2, "Intruder");
+    for (const url of [`/play/${id}`, `/stories/${id}/edit`]) {
+      await p2.goto(url);
+      await expect(p2.getByText("This path leads nowhere")).toBeVisible();
+    }
+    await ctx.close();
   });
 });

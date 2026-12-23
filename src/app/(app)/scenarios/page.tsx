@@ -18,7 +18,7 @@ export default async function ScenariosPage() {
       <PageHeader
         kicker="Scenario library"
         title="Scenarios"
-        description="Premises, settings, genres and casts. Drafts are saved here until you are ready to play."
+        description="Premises, settings, genres and casts. Open one to write a story in it."
         actions={
           <ButtonLink href="/scenarios/new" icon={<Plus className="h-4 w-4" />}>
             New scenario
@@ -36,7 +36,7 @@ export default async function ScenariosPage() {
         <div className="space-y-10">
           {ready.length > 0 && (
             <section>
-              <SectionHeader kicker="Ready" title="Ready to play" />
+              <SectionHeader kicker="Ready" title="Finished scenarios" />
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {ready.map((s) => (
                   <ScenarioCard key={s.id} scenario={s} />

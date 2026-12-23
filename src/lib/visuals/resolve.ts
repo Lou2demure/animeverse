@@ -4,11 +4,12 @@ import type { CatalogImage, VisualCatalog } from "./catalog";
 import { placeSprite, type DialogueTheme, type SpritePlacement } from "./display";
 
 /**
- * Visual instructions the story engine returns with each beat, and the
- * resolver that turns them into concrete uploaded assets.
+ * Visual instructions (what to show, by reference or name) and the resolver
+ * that turns them into concrete uploaded assets. Used for the test scene in
+ * the scenario editor and to rebuild scenes of old AI stories.
  *
  * Rules:
- *  - The AI refers to catalog refs (L1, C2, I1), ids or exact names. Anything
+ *  - Instructions use catalog refs (L1, C2, I1), ids or exact names. Anything
  *    that isn't in the catalog is dropped with a warning, never displayed.
  *  - Missing art falls back: closest expression/pose/outfit → neutral →
  *    main portrait → any image of that character → name plate (no image).

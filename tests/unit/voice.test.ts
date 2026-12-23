@@ -262,18 +262,29 @@ describe("voice clips in storage (demo storage)", () => {
     const [kClip] = await repo.listVoiceClips([kobato]);
     const [aClip] = await repo.listVoiceClips([aoi]);
     const frame = { turn: 1, lines: [{ kind: "narration", speakerId: null, content: "Rain." }, { kind: "dialogue", speakerId: kobato, content: "You really remembered?" }] };
-    const recId = await repo.createRecording({
-      sessionId: null,
-      scenarioId: null,
-      kind: "snapshot",
-      status: "completed",
-      title: "T",
-      header: { title: "T", scenarioId: null, scenarioTitle: "S", protagonistName: "Rin", cast: [], theme: null, cover: null } as never,
-      ending: null,
-      turnCount: 1,
-      durationSeconds: null,
-      startedAt: new Date().toISOString(),
-      completedAt: new Date().toISOString(),
+    // Recordings only come from the old AI storyteller, so put one straight into the store.
+    const recId = "77777777-7777-4777-8777-777777777777";
+    const at = new Date().toISOString();
+    await repo.mutate((d) => {
+      d.recordings = [
+        {
+          id: recId,
+          sessionId: null,
+          scenarioId: null,
+          kind: "snapshot",
+          status: "completed",
+          formatVersion: 1,
+          title: "T",
+          header: { title: "T", scenarioId: null, scenarioTitle: "S", protagonistName: "Rin", cast: [], theme: null, cover: null },
+          ending: null,
+          turnCount: 1,
+          durationSeconds: null,
+          position: null,
+          startedAt: at,
+          completedAt: at,
+          frames: [],
+        },
+      ];
     });
     await repo.putRecordingFrames(recId, [{ turn: 1, frame }]);
     await voiceSvc.assignRecordingLineVoice(ctx(), recId, 1, 1, kClip.id);

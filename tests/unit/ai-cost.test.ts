@@ -12,7 +12,7 @@ import { AIError, type LLMProvider } from "@/lib/ai/types";
 import { appEnvironment, platformAnthropicKey, resetEnvCache } from "@/lib/config/env";
 
 const schema = z.object({ reply: z.string() });
-const req = { task: "narrate_turn" as const, system: "s".repeat(3000), messages: [{ role: "user" as const, content: "hi" }], schema };
+const req = { task: "analyze_reference_image" as const, config: { maxTokens: 16000 }, system: "s".repeat(3000), messages: [{ role: "user" as const, content: "hi" }], schema };
 
 function provider(opts: { id?: string; delayMs?: number; usage?: Partial<{ inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }>; outputs?: unknown[] } = {}) {
   let calls = 0;
@@ -109,7 +109,7 @@ describe("cost guard + orchestrator", () => {
   });
 
   it("parallel requests can't spend the same credits twice", async () => {
-    // Worst case of one narrate_turn ≈ $0.33; 400 credits cover one hold, not two.
+    // Worst case of one such call ≈ $0.33; 400 credits cover one hold, not two.
     const guard = new MemoryCostGuard({ freeMonthlyCredits: 400, maxConcurrentPerUser: 5 });
     const p = provider({ delayMs: 20 });
     const { ai } = orchestrator(guard, p);
@@ -193,7 +193,7 @@ describe("cost guard + orchestrator", () => {
   });
 
   it("caps max_tokens at the admin's limit and follows the admin's model routing", async () => {
-    const guard = new MemoryCostGuard({ maxOutputTokens: 3000, modelRouting: { narrate_turn: "claude-sonnet-5-5" } });
+    const guard = new MemoryCostGuard({ maxOutputTokens: 3000, modelRouting: { analyze_reference_image: "claude-sonnet-5-5" } });
     const seen: { model: string; maxTokens: number }[] = [];
     const p: LLMProvider = {
       id: "anthropic",
@@ -210,11 +210,11 @@ describe("cost guard + orchestrator", () => {
   it("expires a reservation the server never settled and charges its estimate", async () => {
     let t = Date.parse("2026-12-17T12:00:00Z");
     const guard = new MemoryCostGuard({ freeMonthlyCredits: 1000 }, () => t);
-    const r = await guard.reserve({ userId: "u1", mode: "platform", provider: "anthropic", model: "claude-opus-5-5", task: "narrate_turn", sessionId: null, estUsd: 0.1 });
+    const r = await guard.reserve({ userId: "u1", mode: "platform", provider: "anthropic", model: "claude-opus-5-5", task: "analyze_reference_image", sessionId: null, estUsd: 0.1 });
     expect(r.ok).toBe(true);
     expect((await guard.credits("u1")).held).toBe(100);
     t += 11 * 60_000;
-    await guard.reserve({ userId: "u1", mode: "platform", provider: "anthropic", model: "claude-opus-5-5", task: "ping", sessionId: null, estUsd: 0.001 });
+    await guard.reserve({ userId: "u1", mode: "platform", provider: "anthropic", model: "claude-opus-5-5", task: "analyze_reference_image", sessionId: null, estUsd: 0.001 });
     expect(await guard.credits("u1")).toMatchObject({ free: 900, held: 1 });
   });
 
@@ -230,12 +230,11 @@ describe("cost guard + orchestrator", () => {
 });
 
 describe("model routing and output limits", () => {
-  it("sends background bookkeeping to the cheaper model", () => {
-    expect(taskConfig("consolidate_memories").model).toBe("claude-haiku-5-5");
-    expect(taskConfig("narrate_turn").model).toBe("claude-opus-5-5");
-    expect(taskConfig("narrate_turn", undefined, { routing: { narrate_turn: "claude-sonnet-5-5" } }).model).toBe("claude-sonnet-5-5");
-    expect(taskConfig("narrate_turn", undefined, { maxOutputTokens: 8000 }).maxTokens).toBe(8000);
-    expect(taskConfig("ping", undefined, { maxOutputTokens: 8000 }).maxTokens).toBe(1024);
+  it("uses the main model unless routed elsewhere, and caps the output", () => {
+    expect(taskConfig("analyze_reference_image").model).toBe("claude-opus-5-5");
+    expect(taskConfig("analyze_reference_image", undefined, { routing: { analyze_reference_image: "claude-sonnet-5-5" } }).model).toBe("claude-sonnet-5-5");
+    expect(taskConfig("analyze_reference_image", undefined, { maxOutputTokens: 1000 }).maxTokens).toBe(1000);
+    expect(taskConfig("analyze_reference_image", undefined, { maxOutputTokens: 8000 }).maxTokens).toBe(4096);
   });
 
   it("only asks for server-side refusal fallbacks where the model has them", () => {

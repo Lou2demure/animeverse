@@ -1,11 +1,12 @@
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { addBlock, clickOn, createScenario, enterDemo, shownLine, waitSaved, writeStory } from "./helpers";
 
 /**
  * Phase 2: character voice barks. Voice libraries in the character editor,
  * automatic emotional clip choice in the player, manual choices per line,
- * the frequency / volume / on-off settings, skip, auto and rapid advancing,
- * and replays. Reads what actually played from the audio engine's inspector.
+ * the frequency / volume / on-off settings, skip, auto and rapid advancing.
+ * Reads what actually played from the audio engine's inspector.
  */
 
 const fixture = (f: string) => path.join(process.cwd(), "tests", "fixtures", f);
@@ -40,34 +41,11 @@ async function openVoiceTab(page: Page, id: string) {
 
 const category = (page: Page, label: string) => page.getByRole("tablist", { name: "Voice categories" }).getByRole("tab", { name: new RegExp(`^${label} \\(`) });
 
-/** Advances one line (click), waiting for the next line to show. Returns the speaker's name on the new line. */
-async function nextLine(page: Page) {
-  const text = page.getByTestId("dialogue-text");
-  const before = await text.getAttribute("data-text");
-  for (let i = 0; i < 3; i++) {
-    await page.getByTestId("dialogue").click();
-    if ((await text.getAttribute("data-text")) !== before) break;
-  }
-  return (await page.getByTestId("nameplate").textContent().catch(() => ""))?.trim() ?? "";
-}
-
-async function finishTurn(page: Page) {
-  const panel = page.getByTestId("action-panel");
-  for (let i = 0; i < 40 && !(await panel.isVisible()); i++) await page.getByTestId("dialogue").click();
-  await expect(panel).toBeVisible();
-}
-
-async function continueStory(page: Page, nextTurn: number) {
-  await finishTurn(page);
-  await page.getByRole("button", { name: "Stay quiet and let the scene continue" }).click();
-  await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", String(nextTurn), { timeout: 15_000 });
-}
-
 test.describe("Phase 2: character voice barks", () => {
   test.use({ actionTimeout: 10_000 });
   test.skip(({ isMobile }) => isMobile, "Desktop flow");
 
-  test("voice libraries → automatic emotional barks → manual choices → settings, skip, auto, rapid advance → replay", async ({ page }) => {
+  test("voice libraries → automatic emotional barks → manual choices → settings, skip, auto, rapid advance", async ({ page }) => {
     test.setTimeout(180_000);
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -158,165 +136,94 @@ test.describe("Phase 2: character voice barks", () => {
     await expect(panel.getByText("Saved", { exact: true })).toBeVisible({ timeout: 5_000 });
 
     // ================= A story with both =================
-    await page.goto("/scenarios/new");
-    await page.getByLabel("Title").fill("Remembered");
-    await page.getByLabel("Story premise").fill("Kobato and Aoi meet again after a long time.");
-    await page.getByRole("button", { name: /Protagonist/ }).click();
-    await page.getByRole("button", { name: /Play as myself/ }).click();
-    await page.getByRole("button", { name: /Cast/ }).click();
-    await page.getByRole("button", { name: /Kobato/ }).click();
-    await page.getByRole("button", { name: /Aoi/ }).click();
-    await page.getByRole("button", { name: /Opening/ }).click();
-    await page.getByLabel("Opening situation").fill("Kobato waits by the station.");
-    await page.getByLabel(/Mark as ready/).check();
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
-    await page.getByRole("button", { name: "Done" }).click();
-    await page.getByRole("button", { name: "Start story" }).click();
-    await expect(page).toHaveURL(/\/play\/[0-9a-f-]{36}$/, { timeout: 15_000 });
-    const playUrl = page.url();
-    await page.getByTestId("dialogue").click(); // first interaction
+    await createScenario(page, "Remembered", ["Kobato", "Aoi"]);
+    const storyId = await writeStory(page);
+    for (const [who, text] of [
+      ["Kobato", "The first train."],
+      ["Kobato", "The second train."],
+      ["Aoi", "The third train."],
+      ["Kobato", "The fourth train."],
+      ["Aoi", "The fifth train."],
+    ]) await addBlock(page, "Character dialogue", text, who);
+    await page.getByRole("button", { name: "Add scene", exact: true }).click();
+    for (const text of ["Evening.", "Night."]) await addBlock(page, "Character dialogue", text, "Kobato");
+    await waitSaved(page);
+    const playUrl = `/play/${storyId}?from=start`;
+    await page.goto(playUrl);
+    await page.getByRole("heading", { level: 1 }).click(); // a first interaction lets the page play sound
 
-    // Play a few turns: every voiced line uses the speaker's own clips
+    // Every line is voiced with the speaker's own clips
     const ids = { Kobato: kobato, Aoi: aoi } as Record<string, string>;
-    const spokenBy = new Set<string>();
-    for (const turn of [2, 3, 4]) {
-      const startLog = (await voiceLog(page)).length;
-      let lines = 0;
-      const panelEl = page.getByTestId("action-panel");
-      while (!(await panelEl.isVisible()) && lines < 30) {
-        const name = await nextLine(page);
-        lines++;
-        if (ids[name]) {
-          // The engine logs "<character>:<clip>" for each line that spoke.
-          await expect.poll(async () => (await voiceLog(page)).length, { timeout: 3_000 }).toBeGreaterThan(startLog);
-        }
-      }
-      const log = (await voiceLog(page)).slice(startLog);
-      for (const entry of log) {
-        const [characterId, clipId] = entry.split(":");
-        expect(owner[clipId]).toBe(characterId);
-        spokenBy.add(characterId);
-      }
-      expect(log.length).toBeLessThanOrEqual(lines + 1);
-      await continueStory(page, turn);
+    const heard: string[] = [];
+    for (let i = 1; i < 7; i++) {
+      const before = (await voiceLog(page)).length;
+      await clickOn(page);
+      await expect.poll(async () => (await voiceLog(page)).length, { timeout: 3_000 }).toBe(before + 1);
+      const [characterId, clipId] = (await voiceLog(page)).at(-1)!.split(":");
+      expect(characterId).toBe(ids[(await shownLine(page)).who]);
+      expect(owner[clipId]).toBe(characterId);
+      if (characterId === kobato) heard.push(clipId);
     }
-    expect(spokenBy).toEqual(new Set([kobato, aoi]));
     // Kobato's two Normal clips are never played twice in a row
-    const kobatoNormals = (await voiceLog(page)).filter((e) => e.startsWith(kobato)).map((e) => e.split(":")[1]).filter((id) => normalIds.includes(id));
-    for (let i = 1; i < kobatoNormals.length; i++) expect(kobatoNormals[i]).not.toBe(kobatoNormals[i - 1]);
+    expect(heard.length).toBeGreaterThan(2);
+    for (let i = 1; i < heard.length; i++) expect(heard[i]).not.toBe(heard[i - 1]);
 
-    // ================= Manual choice for one line =================
-    let kobatoLine = "";
-    for (let i = 0; i < 30; i++) {
-      if ((await page.getByTestId("line-voice").isVisible()) && (await page.getByTestId("nameplate").textContent())?.includes("Kobato")) {
-        kobatoLine = (await page.getByTestId("dialogue-text").getAttribute("data-text")) ?? "";
-        break;
-      }
-      if (await page.getByTestId("action-panel").isVisible()) await continueStory(page, Number(await page.getByTestId("play-screen").getAttribute("data-turn")) + 1);
-      else await nextLine(page);
-    }
-    expect(kobatoLine).not.toBe("");
-    const select = page.getByLabel("Voice for this line");
+    // ================= Manual choice for one line, in the editor =================
+    await page.goto(`/stories/${storyId}/edit`);
+    const line2 = page.getByTestId("block").nth(1);
+    await line2.locator("textarea").click();
+    const select = line2.getByLabel("Voice for this line");
     await expect(select).toHaveValue("");
     await select.selectOption(happyId);
-    await expect(page.getByTestId("line-voice")).toHaveAttribute("data-saved", happyId);
-    await expect.poll(async () => (await voiceLog(page)).at(-1)).toBe(`${kobato}:${happyId}`);
-    // Saved with the story: after a reload the same line still has it, and it plays
+    await expect(line2.getByTestId("line-voice")).toHaveAttribute("data-saved", happyId);
+    await waitSaved(page);
     await page.reload();
-    for (let i = 0; i < 30 && (await page.getByTestId("dialogue-text").getAttribute("data-text")) !== kobatoLine; i++) await nextLine(page);
-    await expect(page.getByLabel("Voice for this line")).toHaveValue(happyId);
+    await line2.locator("textarea").click();
+    await expect(line2.getByLabel("Voice for this line")).toHaveValue(happyId);
+    const playLine2 = async () => {
+      await page.goto(playUrl);
+      await page.getByRole("heading", { level: 1 }).click();
+      await clickOn(page);
+      expect((await shownLine(page)).text).toBe("The second train.");
+    };
+    await playLine2();
     await expect.poll(async () => (await voiceLog(page)).at(-1)).toBe(`${kobato}:${happyId}`);
-    // Back to automatic
-    await page.getByLabel("Voice for this line").selectOption("");
-    await expect(page.getByTestId("line-voice")).toHaveAttribute("data-saved", "");
-    await page.reload();
-    for (let i = 0; i < 30 && (await page.getByTestId("dialogue-text").getAttribute("data-text")) !== kobatoLine; i++) await nextLine(page);
-    await expect(page.getByLabel("Voice for this line")).toHaveValue("");
 
     // ================= Volume and turning voices off (player's Audio menu) =================
-    await page.getByRole("button", { name: "Audio settings" }).click();
-    let dialog = page.getByRole("dialog");
-    await dialog.locator("#vol-voice").fill("50");
-    await expect(dialog.getByText("Saved", { exact: true })).toBeVisible({ timeout: 5_000 });
-    await dialog.getByRole("button", { name: "Close" }).click();
-    await page.getByRole("button", { name: "Play this line's voice" }).click();
+    const audioMenu = async (change: (dialog: Locator) => Promise<unknown>) => {
+      await page.getByRole("button", { name: "Audio settings" }).click();
+      const dialog = page.getByRole("dialog");
+      await change(dialog);
+      await expect(dialog.getByText("Saved", { exact: true })).toBeVisible({ timeout: 5_000 });
+      await dialog.getByRole("button", { name: "Close" }).click();
+    };
+    await audioMenu((d) => d.locator("#vol-voice").fill("50"));
+    await playLine2();
     // master 80% × voice 50%
     await expect.poll(async () => (await inspect(page))?.voice?.volume).toBeCloseTo(0.4, 2);
-    // Music, effects and ambience settings are untouched
-    await page.getByRole("button", { name: "Audio settings" }).click();
-    dialog = page.getByRole("dialog");
-    await expect(dialog.locator("#vol-music")).toHaveValue("70");
-    await dialog.getByRole("checkbox", { name: "Character voices on" }).uncheck({ force: true });
-    await expect(dialog.getByText("Saved", { exact: true })).toBeVisible({ timeout: 5_000 });
-    await dialog.getByRole("button", { name: "Close" }).click();
+    await audioMenu(async (d) => {
+      await expect(d.locator("#vol-music")).toHaveValue("70"); // the others are untouched
+      await d.getByRole("checkbox", { name: "Character voices on" }).uncheck({ force: true });
+    });
     const silentFrom = (await voiceLog(page)).length;
-    const turnNow = Number(await page.getByTestId("play-screen").getAttribute("data-turn"));
-    await continueStory(page, turnNow + 1);
-    await finishTurn(page);
+    await clickOn(page);
+    await clickOn(page);
     expect((await voiceLog(page)).length).toBe(silentFrom);
-    await page.getByRole("button", { name: "Audio settings" }).click();
-    await page.getByRole("dialog").getByRole("checkbox", { name: "Character voices on" }).check({ force: true });
-    await expect(page.getByRole("dialog").getByText("Saved", { exact: true })).toBeVisible({ timeout: 5_000 });
-    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
-
-    // ================= Skip: lands on the last line without speaking =================
-    await page.getByRole("button", { name: "Stay quiet and let the scene continue" }).click();
-    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", String(turnNow + 2), { timeout: 15_000 });
-    await nextLine(page);
-    const beforeSkip = (await voiceLog(page)).length;
-    await page.getByRole("button", { name: "Skip to choices" }).click();
-    await expect(page.getByTestId("action-panel")).toBeVisible();
-    await page.waitForTimeout(300);
-    expect((await voiceLog(page)).length).toBe(beforeSkip);
-    expect((await inspect(page))?.voice).toBeNull();
-
-    // ================= Rapid advancing: one voice at a time, no errors =================
-    await page.getByRole("button", { name: "Stay quiet and let the scene continue" }).click();
-    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", String(turnNow + 3), { timeout: 15_000 });
-    const beforeRapid = (await voiceLog(page)).length;
-    for (let i = 0; i < 10; i++) await page.getByTestId("dialogue").click({ delay: 0 });
-    const after = (await voiceLog(page)).length;
-    expect(after - beforeRapid).toBeLessThanOrEqual(10);
-    const now = await inspect(page);
-    expect(now?.voice === null || typeof now?.voice?.clipId === "string").toBe(true);
+    await audioMenu((d) => d.getByRole("checkbox", { name: "Character voices on" }).check({ force: true }));
 
     // ================= Auto: lines move on by themselves, characters still speak =================
-    await finishTurn(page);
-    await page.getByRole("button", { name: "Stay quiet and let the scene continue" }).click();
-    await expect(page.getByTestId("play-screen")).toHaveAttribute("data-turn", String(turnNow + 4), { timeout: 15_000 });
-    const beforeAuto = (await voiceLog(page)).length;
-    await page.getByRole("button", { name: "Auto" }).click();
-    await expect(page.getByTestId("action-panel")).toBeVisible({ timeout: 30_000 });
-    expect((await voiceLog(page)).length).toBeGreaterThan(beforeAuto);
-    await page.getByRole("button", { name: "Auto" }).click();
-
-    // ================= Replay: voices play, and a line's voice can be chosen there too =================
     await page.goto(playUrl);
-    await page.getByRole("button", { name: "Convert current playthrough to script" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Save as script" }).click();
-    await expect(page.getByTestId("converted-notice")).toContainText("Saved as a script");
-    await page.goto("/stories");
-    await page.getByTestId("recording-card").filter({ hasText: "Saved at scene" }).getByRole("link", { name: "Replay" }).click();
-    await expect(page).toHaveURL(/\/replay\/[0-9a-f-]{36}/);
-    const replayUrl = page.url().replace(/\?.*$/, "");
-    const beforeReplay = (await voiceLog(page)).length;
-    let replayKobato = "";
-    for (let i = 0; i < 80; i++) {
-      await page.keyboard.press("Space");
-      if ((await page.getByTestId("line-voice").isVisible()) && (await page.getByTestId("nameplate").textContent())?.includes("Kobato")) {
-        replayKobato = (await page.getByTestId("dialogue-text").getAttribute("data-text")) ?? "";
-        break;
-      }
-    }
-    expect(replayKobato).not.toBe("");
-    await expect.poll(async () => (await voiceLog(page)).length).toBeGreaterThan(beforeReplay);
-    await page.getByLabel("Voice for this line").selectOption(happyId);
-    await expect(page.getByTestId("line-voice")).toHaveAttribute("data-saved", happyId);
-    await expect.poll(async () => (await voiceLog(page)).at(-1)).toBe(`${kobato}:${happyId}`);
-    await page.goto(`${replayUrl}?from=start`);
-    for (let i = 0; i < 80 && (await page.getByTestId("dialogue-text").getAttribute("data-text")) !== replayKobato; i++) await page.keyboard.press("Space");
-    await expect(page.getByLabel("Voice for this line")).toHaveValue(happyId);
+    await page.getByRole("heading", { level: 1 }).click();
+    const beforeAuto = (await voiceLog(page)).length;
+    await page.getByRole("button", { name: "Auto-play" }).click();
+    await expect(page.getByTestId("story-end")).toBeVisible({ timeout: 60_000 });
+    expect((await voiceLog(page)).length).toBeGreaterThan(beforeAuto + 3);
+
+    // ================= Rapid advancing: at most one voice per line, no errors =================
+    await page.getByRole("button", { name: "Play again" }).click();
+    const beforeRapid = (await voiceLog(page)).length;
+    for (let i = 0; i < 10; i++) await page.getByTestId("dialogue").click({ delay: 0 });
+    expect((await voiceLog(page)).length - beforeRapid).toBeLessThanOrEqual(7);
 
     expect(errors).toEqual([]);
   });
@@ -324,30 +231,17 @@ test.describe("Phase 2: character voice barks", () => {
   test("a character without voice clips just shows their dialogue", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto("/login");
-    await page.getByLabel("What should the characters call you?").fill("Sora");
-    await page.getByRole("button", { name: "Enter demo" }).click();
-    await expect(page).toHaveURL(/\/home$/);
+    await enterDemo(page, "Sora");
     await createCharacter(page, "Hikari");
-    await page.goto("/scenarios/new");
-    await page.getByLabel("Title").fill("Silent");
-    await page.getByLabel("Story premise").fill("No voices.");
-    await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
-    await page.getByRole("button", { name: /Protagonist/ }).click();
-    await page.getByRole("button", { name: /Play as myself/ }).click();
-    await page.getByRole("button", { name: /Cast/ }).click();
-    await page.getByRole("button", { name: /Hikari/ }).click();
-    await page.getByRole("button", { name: /Opening/ }).click();
-    await page.getByLabel("Opening situation").fill("A quiet morning.");
-    await page.getByLabel(/Mark as ready/).check();
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
-    await page.getByRole("button", { name: "Done" }).click();
-    await page.getByRole("button", { name: "Start story" }).click();
-    await expect(page).toHaveURL(/\/play\/[0-9a-f-]{36}$/, { timeout: 15_000 });
-    await finishTurn(page);
+    await createScenario(page, "Silent", ["Hikari"]);
+    const id = await writeStory(page);
+    const block = await addBlock(page, "Character dialogue", "Can you hear me?", "Hikari");
+    await expect(block.getByTestId("line-voice")).toHaveCount(0);
+    await addBlock(page, "Character dialogue", "No?", "Hikari");
+    await waitSaved(page);
+    await page.goto(`/play/${id}`);
+    await clickOn(page);
     expect(await voiceLog(page)).toEqual([]);
-    await expect(page.getByTestId("line-voice")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 });

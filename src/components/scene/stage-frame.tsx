@@ -30,6 +30,8 @@ export function StageFrame({
   nameColor,
   theme,
   showDialogue = true,
+  kind,
+  illustration,
   className,
 }: {
   background: string | null;
@@ -39,6 +41,9 @@ export function StageFrame({
   nameColor?: string;
   theme?: DialogueTheme | null;
   showDialogue?: boolean;
+  kind?: "dialogue" | "narration";
+  /** A full-screen illustration over the scene. */
+  illustration?: string | null;
   className?: string;
 }) {
   return (
@@ -61,6 +66,11 @@ export function StageFrame({
             data-y={Math.round(s.placement.y)}
           />
         ))}
+        {illustration && (
+          <div className="absolute inset-0 z-[6] bg-black/90">
+            <AssetImage src={illustration} alt="" fit="contain" loading="eager" className="h-full w-full" fallback={<span />} />
+          </div>
+        )}
       </div>
       {showDialogue && (
         <div
@@ -68,7 +78,7 @@ export function StageFrame({
           style={{ fontSize: "clamp(7px, 1.7cqw, 24px)" }}
           aria-hidden
         >
-          <DialogueBox speaker={speaker} nameColor={nameColor} theme={theme} showCaret={false}>
+          <DialogueBox kind={kind} speaker={speaker} nameColor={nameColor} theme={theme} showCaret={false}>
             {line}
           </DialogueBox>
         </div>

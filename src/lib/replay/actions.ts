@@ -8,7 +8,7 @@ import { replayPositionSchema } from "./format";
 
 /**
  * Replay Mode's only server calls: remember where a replay was left, start
- * over, delete a recording. None of them touch the AI or the story engine.
+ * over, delete a recording.
  */
 const id = z.uuid();
 

@@ -19,7 +19,7 @@ const list = (maxItems = 12, maxLen = 40) =>
     .default([])
     .transform((items) => [...new Set(items.map((i) => i.toLowerCase()))]);
 
-/** "Shy Smile!" -> "shy_smile". Keys are what the story engine asks for. */
+/** "Shy Smile!" -> "shy_smile". Used to match expressions, poses and outfits. */
 export function toAssetKey(value: string): string {
   return value
     .trim()
@@ -142,7 +142,7 @@ export const illustrationMetaSchema = z.object({
   name: z.string().trim().min(1, "Name the illustration").max(80),
   description: text(1000),
   tags: list(),
-  /** Characters who appear in it (helps the story engine pick it). */
+  /** Characters who appear in it . */
   characterIds: z
     .array(z.uuid())
     .max(8)
@@ -186,8 +186,8 @@ export type IllustrationTrigger = (typeof ILLUSTRATION_TRIGGERS)[number]["value"
 export const illustrationLinkSchema = z.object({
   illustrationId: z.uuid(),
   trigger: z.enum(ILLUSTRATION_TRIGGERS.map((t) => t.value) as [IllustrationTrigger, ...IllustrationTrigger[]]).default("story_event"),
-  /** Plain-language condition the story engine checks, e.g. "Aoi confesses on the rooftop". */
-  condition: z.string().trim().min(1, "Describe when this illustration should appear").max(1000),
+  /** The moment it is planned for, in the creator's words, e.g. "Aoi confesses on the rooftop". */
+  condition: z.string().trim().min(1, "Describe the moment this illustration is for").max(1000),
   characterIds: z
     .array(z.uuid())
     .max(6)

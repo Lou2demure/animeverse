@@ -4,7 +4,7 @@ import { UserFacingError } from "./errors";
 import { AIError } from "@/lib/ai/types";
 
 export type ActionResult<T = undefined> =
-  | ({ ok: true } & (T extends undefined ? object : { data: T }))
+  | ({ ok: true } & ([T] extends [undefined] ? object : { data: T }))
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 /**
@@ -60,8 +60,8 @@ export function toActionError(err: unknown, context: string): { ok: false; error
 }
 
 const AI_MESSAGES: Record<Exclude<AIError["code"], "rate_limited">, string> = {
-  not_configured: "The storyteller isn't set up on this server yet.",
-  refused: "The storyteller declined to continue this scene. Try a different action.",
-  invalid_output: "The storyteller's reply came back garbled. Please try again.",
-  provider_error: "The storyteller is unavailable right now. Please try again in a moment.",
+  not_configured: "AI image descriptions aren't set up on this server.",
+  refused: "The AI declined to describe this image. You can write the description yourself.",
+  invalid_output: "The AI's reply came back garbled. Please try again.",
+  provider_error: "The AI is unavailable right now. Please try again in a moment.",
 };
