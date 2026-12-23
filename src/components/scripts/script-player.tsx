@@ -232,7 +232,7 @@ export function ScriptPlayer({
                 </div>
               </div>
             ) : (
-              <p className="py-2 text-center text-xs text-ink-faint">Click the scene or press Space to continue</p>
+              <p className="py-2 text-center text-xs text-ink-faint">Click or tap the scene to continue</p>
             )}
           </div>
         </>

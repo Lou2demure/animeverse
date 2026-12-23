@@ -1,0 +1,43 @@
+# Stories: the script editor and player
+
+Since 2026-12-23 stories are written by hand. There is no AI storyteller: writing, saving, previewing and playing a story never calls an AI, needs no API key and costs nothing (`tests/unit/no-ai.test.ts` fails if any of those pages or actions can reach an AI client).
+
+## What people see
+
+- **Write a story** on a scenario page, or **New story** on Stories, opens the editor (`/stories/[id]/edit`).
+- A story is a list of **scenes**; a scene is a list of **blocks**, played top to bottom:
+  - **Character dialogue**: speaker, optional expression or pose (one of the character's uploaded images; otherwise their default image), text.
+  - **Scene narration**: text only, no name or portrait.
+  - **Player dialogue**: text, shown under the player's name ("You" unless changed in the story settings).
+- Any block can also change the background, set who is on screen, show an illustration, or use a specific voice clip.
+- Blocks and scenes can be added anywhere, duplicated, deleted (with undo) and reordered by dragging, by keyboard or with the arrow buttons. Blocks can move to another scene.
+- Next to the script (or inside the open block on small screens) the scene is drawn as it will look. **Preview** opens the real player over the editor, from any block or scene, with unsaved changes included.
+- The player (`/play/[id]`) shows one line per click, Space or Enter, scene after scene, and remembers where the reader stopped. Stories are linear: no choices, no branches.
+
+## Rules for what is on screen
+
+One pure function decides, `compileScript` (`src/lib/scripts/compile.ts`). The player, the preview and the stills all use it.
+
+- The background stays until a scene or block changes it, across scenes. With none chosen, the story starts at the scenario's default location. A *place* of the scenario brings its music and ambience; a plain background has none.
+- A character appears when they first speak in a scene and stays until it ends. "Who is on screen" overrides this from a block on. Four fit; whoever has been silent longest leaves.
+- Blocks without text are skipped, but what they set up still applies.
+- Anything deleted later (image, background, character) falls back and is reported in the editor. A story always plays.
+
+## Where it lives
+
+| Piece | File |
+|---|---|
+| Format, limits, validation (zod) | `src/lib/scripts/format.ts` |
+| Script → lines, stage and sound | `src/lib/scripts/compile.ts` |
+| The art a script can use (the signed-in user's own) | `src/lib/scripts/catalog.ts` |
+| Server actions | `src/lib/scripts/actions.ts` |
+| Editor, pickers, autosave, player | `src/components/scripts/` |
+| Table `story_scripts` (one row per story, content as jsonb, RLS) | `supabase/migrations/20261223000025_story_scripts.sql` |
+
+**Saving.** Changes save about a second after typing stops. Each save names the revision it is based on; if another tab saved in between, nothing is overwritten and the editor asks. Until the server confirms, the work is also kept in the browser (localStorage) and restored on the next visit. Failed saves retry by themselves.
+
+## Stories from the AI storyteller
+
+Nothing was deleted or converted. `story_sessions` and all its tables stay as they were. Those stories are listed under **Earlier stories**, and `/play/[id]` shows them read-only in the Replay player (`src/lib/story/legacy.ts` reads the recording, or rebuilds scenes from the saved lines, without writing). **Copy to editor** makes a new, editable script from one (`src/lib/scripts/from-recording.ts`); the original stays.
+
+The database functions of the old engine (`start_story`, `apply_story_turn`, `branch_story`, …) are still there but unused. Removing them, or the tables, is a separate decision for Louis.

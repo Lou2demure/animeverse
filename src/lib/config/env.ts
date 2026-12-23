@@ -61,9 +61,6 @@ const schema = z.object({
   /** How long to wait for one local-model reply, in ms. CPU-only computers can need well over 5 minutes. */
   LOCAL_AI_TIMEOUT_MS: z.coerce.number().int().min(10_000).default(300_000),
 
-  /** Which memory retriever picks the memories for each turn. Only "local" (free, built in) exists today. */
-  MEMORY_RETRIEVER: z.enum(["local"]).default("local"),
-
   /** Force demo mode even when Supabase is configured. */
   DEMO_MODE: z.enum(["true", "false"]).optional(),
   /** Secret used to sign the demo-session cookie. */

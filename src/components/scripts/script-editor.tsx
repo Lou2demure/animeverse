@@ -365,7 +365,7 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
           </Field>
         </div>
         <Field label="Description" htmlFor="story-description">
-          <Textarea id="story-description" value={doc.description} maxLength={1000} rows={2} placeholder="What is this story about? (optional)" onChange={(e) => setDoc((d) => ({ ...d, description: e.target.value }))} className="min-h-0" />
+          <Textarea id="story-description" value={doc.description} maxLength={1000} rows={2} placeholder="What is this story about? (optional)" onChange={(e) => setDoc((d) => ({ ...d, description: e.target.value }))} className="!min-h-0" />
         </Field>
         <p className="text-xs text-ink-muted">
           {scenario ? (
@@ -492,16 +492,16 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
                   key={t.value}
                   type="button"
                   onClick={() => insert(scene.id, scene.blocks.length, t.value)}
-                  className="vn-panel flex items-center gap-3 rounded-2xl px-4 py-3 text-left transition hover:-translate-y-px hover:border-accent/50"
+                  className="vn-panel flex items-center gap-3 rounded-2xl px-4 py-3 text-left transition hover:-translate-y-px hover:border-accent/50 sm:px-3 2xl:px-4"
                 >
                   <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent">
                     <Icon className="h-4 w-4" />
                   </span>
                   <span className="min-w-0">
                     <span className="block text-sm font-medium text-ink">{t.label}</span>
-                    <span className="block text-xs text-ink-muted">{t.hint}</span>
+                    <span className="block text-xs text-ink-muted sm:hidden 2xl:block">{t.hint}</span>
                   </span>
-                  <Plus className="ml-auto h-4 w-4 shrink-0 text-ink-faint" aria-hidden />
+                  <Plus className="ml-auto h-4 w-4 shrink-0 text-ink-faint sm:hidden 2xl:block" aria-hidden />
                 </button>
               );
             })}

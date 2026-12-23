@@ -15,10 +15,10 @@ import { MAX_ON_STAGE, type StagePosition } from "@/lib/visuals/resolve";
 
 type CatalogCharacter = VisualCatalog["characters"][number];
 
-/** What an image is called in the pickers: the creator's label, else its expression, pose or outfit. */
+/** What an image is called in the pickers: its expression, pose and outfit, else the creator's label (often just the file name). */
 export function imageLabel(img: CatalogImage): string {
   const parts = [img.expression, img.pose, img.outfit].filter((x): x is string => !!x).map(assetKeyLabel);
-  const text = img.label || parts.join(", ") || (img.category === "main" ? "main portrait" : img.category === "other" ? "image" : img.category.replace("_", " "));
+  const text = parts.join(", ") || (img.category === "main" ? "main portrait" : img.label ? img.label : img.category === "other" ? "image" : img.category.replace("_", " "));
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
