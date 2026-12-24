@@ -60,7 +60,7 @@ export class AnthropicProvider implements LLMProvider {
   readonly isMock = false;
   private readonly client: Anthropic;
 
-  /** `id` is "anthropic" for the platform's key; a player's own key keeps the same id (same prices). */
+  /** The id its prices are listed under. */
   constructor(apiKey: string, opts: { baseURL?: string } = {}) {
     this.client = new Anthropic({ apiKey, maxRetries: 2, timeout: 120_000, ...(opts.baseURL ? { baseURL: opts.baseURL } : {}) });
   }
@@ -99,7 +99,7 @@ export class AnthropicProvider implements LLMProvider {
       }
     } catch (err) {
       if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-        throw new AIError("The Claude API key was rejected. Check the key (or your own key in Settings).", "not_configured");
+        throw new AIError("The Claude API key was rejected. Check the key on the server.", "not_configured");
       }
       if (err instanceof Anthropic.RateLimitError) throw new AIError("AI provider rate limit reached", "rate_limited", true);
       if (err instanceof Anthropic.APIError) throw new AIError(`AI provider error (${err.status ?? "network"}): ${err.message}`, "provider_error", true);

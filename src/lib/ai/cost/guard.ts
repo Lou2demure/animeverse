@@ -5,11 +5,10 @@ import { cacheSavingsOf, costOf, DEFAULT_PRICES, priceFor, type ModelPrice } fro
 /**
  * Who pays for a call:
  * - platform: the site's own Anthropic account (budgets, limits, credits)
- * - byok:     the player's own API key (rate limits only)
  * - local:    a model on the player's hardware (rate limits only)
- * - mock:     the demo storyteller (free)
+ * - mock:     the demo AI (free)
  */
-export type AccessMode = "platform" | "byok" | "local" | "mock";
+export type AccessMode = "platform" | "local" | "mock";
 
 export type CostPolicy = {
   paused: boolean;
@@ -35,6 +34,12 @@ export type ReserveRequest = {
 
 export type RejectCode = "rate_limited" | "busy" | "paused" | "platform_budget" | "user_limit" | "credits" | "unavailable";
 
+/** Refusals whose database wording talks about settings and credits that users no longer see. */
+export const PLAIN_MESSAGE: Partial<Record<RejectCode, string>> & Record<"paused" | "credits", string> = {
+  paused: "AI image descriptions are paused right now.",
+  credits: "You've reached this month's limit for AI image descriptions.",
+};
+
 export type ReserveResult =
   | { ok: true; reservationId: string; heldCredits: number }
   | { ok: false; code: RejectCode; message: string; retryAfterS: number | null };
@@ -54,20 +59,6 @@ export type SpendAlert = { period: "day" | "month"; threshold: number; spentUsd:
 
 export type SettleResult = { costUsd: number; credits: number; cacheSavingsUsd: number; alerts: SpendAlert[] };
 
-export type CreditSummary = {
-  free: number;
-  paid: number;
-  held: number;
-  freeMonthly: number;
-  creditsPerUsd: number;
-  paused: boolean;
-  isAdmin: boolean;
-  daySpentUsd: number;
-  dayLimitUsd: number;
-  monthSpentUsd: number;
-  monthLimitUsd: number;
-};
-
 /**
  * The server-side gate in front of every model call. The Supabase guard
  * enforces everything in the database (ai_reserve / ai_settle), so limits
@@ -78,7 +69,6 @@ export interface CostGuard {
   policy(): Promise<CostPolicy>;
   reserve(req: ReserveRequest): Promise<ReserveResult>;
   settle(req: SettleRequest): Promise<SettleResult>;
-  credits(userId: string): Promise<CreditSummary>;
 }
 
 export type MemoryGuardSettings = {
@@ -251,14 +241,14 @@ export class MemoryCostGuard implements CostGuard {
       const uday = this.counter(req.userId, "day");
       const umonth = this.counter(req.userId, "month");
       const calls = this.records.filter((r) => r.userId === req.userId && r.mode === "platform" && !r.rejected && t - r.at < DAY).length;
-      if (s.paused) reject = no("paused", "Hosted AI is paused right now. You can keep playing with your own API key or a local model (Settings → Storyteller).");
+      if (s.paused) reject = no("paused", PLAIN_MESSAGE.paused);
       else if (pday.spent + pday.held + est > s.dailyBudgetUsd) reject = no("platform_budget", "Hosted AI has reached today's budget. It resets at midnight UTC.");
       else if (pmonth.spent + pmonth.held + est > s.monthlyBudgetUsd) reject = no("platform_budget", "Hosted AI has reached this month's budget.");
-      else if (!admin && calls >= s.userDailyRequestLimit) reject = no("user_limit", "You've reached today's limit for hosted AI turns. It resets within 24 hours.");
+      else if (!admin && calls >= s.userDailyRequestLimit) reject = no("user_limit", "You've reached today's limit for AI image descriptions. It resets within 24 hours.");
       else if (!admin && uday.spent + uday.held + est > s.userDailyLimitUsd) reject = no("user_limit", "You've reached today's hosted AI allowance.");
       else if (!admin && umonth.spent + umonth.held + est > s.userMonthlyLimitUsd) reject = no("user_limit", "You've reached this month's hosted AI allowance.");
       else if (!admin && acc.free + acc.paid - acc.held < need)
-        reject = no("credits", `Not enough AI credits for this request (needs up to ${need}, you have ${Math.max(0, acc.free + acc.paid - acc.held)}).`);
+        reject = no("credits", PLAIN_MESSAGE.credits);
     }
 
     if (reject) {
@@ -331,25 +321,13 @@ export class MemoryCostGuard implements CostGuard {
     return { costUsd: cost, credits, cacheSavingsUsd, alerts };
   }
 
-  async credits(userId: string): Promise<CreditSummary> {
-    const acc = this.account(userId);
-    const s = this.settings;
-    return {
-      free: acc.free,
-      paid: acc.paid,
-      held: acc.held,
-      freeMonthly: s.freeMonthlyCredits,
-      creditsPerUsd: s.creditsPerUsd,
-      paused: s.paused,
-      isAdmin: this.admins.has(userId),
-      daySpentUsd: this.counter(userId, "day").spent,
-      dayLimitUsd: s.userDailyLimitUsd,
-      monthSpentUsd: this.counter(userId, "month").spent,
-      monthLimitUsd: s.userMonthlyLimitUsd,
-    };
+  /** A user's balance (for tests). */
+  async credits(userId: string) {
+    const { free, paid, held } = this.account(userId);
+    return { free, paid, held };
   }
 
-  /** Platform spend so far (for the demo-mode dashboard). */
+  /** Platform spend so far (for tests). */
   platformSpend() {
     return { day: { ...this.counter(PLATFORM, "day") }, month: { ...this.counter(PLATFORM, "month") } };
   }

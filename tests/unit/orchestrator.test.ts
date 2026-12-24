@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { AIOrchestrator, type AIRequestLog } from "@/lib/ai/orchestrator";
 import { SlidingWindowLimiter } from "@/lib/ai/rate-limit";
-import { MemoryUsageStore } from "@/lib/ai/usage";
 import { toActionError } from "@/lib/utils/action-result";
 import { MockProvider, registerMockResponder } from "@/lib/ai/providers/mock";
 import { AIError, type LLMProvider } from "@/lib/ai/types";
@@ -123,42 +122,7 @@ describe("SlidingWindowLimiter", () => {
   });
 });
 
-describe("daily quota and usage", () => {
-  it("counts model calls (not rate-limited attempts) and blocks at the daily limit", async () => {
-    const usage = new MemoryUsageStore();
-    const logs: AIRequestLog[] = [];
-    const ai = new AIOrchestrator({
-      provider: scripted([{ reply: "a", mood: "x" }, { reply: "b", mood: "x" }, { reply: "c", mood: "x" }]),
-      limiter: new SlidingWindowLimiter(100, 60_000),
-      usage,
-      dailyLimit: 2,
-      logger: (e) => {
-        logs.push(e);
-        usage.record(e);
-      },
-    });
-    await ai.run(req, { userId: "u1" });
-    await ai.run(req, { userId: "u1" });
-    await expect(ai.run(req, { userId: "u1" })).rejects.toMatchObject({ code: "rate_limited" });
-    // another user is unaffected
-    await ai.run(req, { userId: "u2" });
-    expect(await usage.countSince("u1", 60_000)).toBe(2);
-    expect(await usage.summary("u1", new Date(0))).toEqual([{ task: "analyze_reference_image", calls: 2, failures: 0, inputTokens: 20, outputTokens: 10 }]);
-  });
-
-  it("never blocks play when the usage count can't be read", async () => {
-    const ai = new AIOrchestrator({
-      provider: scripted([{ reply: "a", mood: "x" }]),
-      limiter: new SlidingWindowLimiter(100, 60_000),
-      usage: { countSince: async () => { throw new Error("db down"); }, summary: async () => [] },
-      dailyLimit: 1,
-      logger: () => {},
-    });
-    const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(ai.run(req, { userId: "u1" })).resolves.toMatchObject({ data: { reply: "a" } });
-    err.mockRestore();
-  });
-
+describe("errors", () => {
   it("shows friendly text for provider errors, never the raw message", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(toActionError(new AIError("401 invalid x-api-key sk-ant-…", "provider_error"), "t").error).toMatch(/unavailable/);

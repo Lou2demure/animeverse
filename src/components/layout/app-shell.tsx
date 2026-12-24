@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/panel";
 import { BottomNav, SideNav } from "./app-nav";
 import { Logo } from "./logo";
 
-type Mode = { demoMode: boolean; aiProvider: string };
+type Mode = { demoMode: boolean };
 
 function Avatar({ name }: { name: string }) {
   return (

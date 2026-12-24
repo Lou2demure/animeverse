@@ -17,7 +17,7 @@ These came directly from the product owner. Every phase must keep them.
 
 The AI storyteller was replaced by a manual script editor. Read [STORY_EDITOR.md](STORY_EDITOR.md) for how stories work now. Everything below about AI turns, memory, relationships in play, choices, branching, save slots, endings and recording (phases 3 to 5, and parts of 6 and 7) is **history**: that code is gone, its database tables and data remain. The rest (authoring, assets, packs, audio, voices, display settings, auth) still applies.
 
-The only AI left is the optional "Describe with AI" button on character art.
+The only AI left is the optional "Describe with AI" button on character art. On 2026-12-24 the AI usage, credits, key and engine-status sections of Settings and the `/admin/ai` dashboard were removed too; see [AI_COSTS.md](AI_COSTS.md).
 
 ## Phase status (history)
 

@@ -11,7 +11,6 @@ const PROTECTED_PREFIXES = [
   "/stories",
   "/explore",
   "/settings",
-  "/admin",
   "/play",
   "/replay",
   "/api/files",

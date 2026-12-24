@@ -18,26 +18,12 @@ function SaveButton() {
   );
 }
 
-/** The AI providers a user can pick for image descriptions. */
-export type StorytellerOptions = {
-  serverDefault: "anthropic" | "local" | "mock";
-  claude: { available: boolean; model: string };
-  byok: { available: boolean; model: string };
-  local: { available: boolean; model: string };
-};
-
-const PROVIDER_NAME = { anthropic: "Claude", local: "Local model", mock: "Demo" } as const;
-
 export function SettingsForm({
   displayName,
   settings,
-  storytellers,
-  hasOwnKey = false,
 }: {
   displayName: string;
   settings: UserSettings;
-  storytellers: StorytellerOptions;
-  hasOwnKey?: boolean;
 }) {
   const [state, action] = useActionState(saveSettingsAction, undefined);
   const [textSpeed, setTextSpeed] = useState(settings.textSpeed);
@@ -76,7 +62,7 @@ export function SettingsForm({
 
       <Panel className="p-6">
         <SectionHeader kicker="Reading" title="Text and pace" />
-        <div className="grid gap-6 sm:grid-cols-2">
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           <Field label={`Text speed · ${textSpeed === 0 ? "instant" : `${textSpeed} chars/s`}`} htmlFor="textSpeed">
             <input
               id="textSpeed"
@@ -123,37 +109,6 @@ export function SettingsForm({
         >
           &ldquo;You came back. I wasn&apos;t sure you would.&rdquo;
         </p>
-      </Panel>
-
-      <Panel className="p-6" data-testid="image-ai-settings">
-        <SectionHeader kicker="Optional" title="AI image descriptions" />
-        <p className="-mt-2 mb-5 text-sm text-ink-muted">
-          Only used when you press &ldquo;Describe with AI&rdquo; on a character&rsquo;s artwork. Writing and playing stories never uses AI.
-        </p>
-        <Field
-          label="Which AI describes images"
-          htmlFor="storyteller"
-          hint="Hosted Claude uses your AI credits. Your own Claude API key bills your Anthropic account instead. A local model runs free on your own computer."
-        >
-          <Select id="storyteller" name="storyteller" defaultValue={settings.storyteller}>
-            <option value="default">Server default ({PROVIDER_NAME[storytellers.serverDefault]})</option>
-            <option value="local" disabled={!storytellers.local.available && settings.storyteller !== "local"}>
-              Local model, free{storytellers.local.available ? ` (${storytellers.local.model})` : " (not set up)"}
-            </option>
-            <option value="claude" disabled={!storytellers.claude.available && settings.storyteller !== "claude"}>
-              Hosted Claude, uses credits{storytellers.claude.available ? ` (${storytellers.claude.model})` : " (not set up)"}
-            </option>
-            <option value="byok" disabled={(!storytellers.byok.available || !hasOwnKey) && settings.storyteller !== "byok"}>
-              Claude on my own API key{!storytellers.byok.available ? " (turned off)" : hasOwnKey ? "" : " (add a key first)"}
-            </option>
-          </Select>
-        </Field>
-        {!storytellers.local.available && (
-          <p className="mt-3 text-sm text-ink-muted">
-            To use a free model on your own computer, install Ollama and set <code>LOCAL_AI_MODEL</code>. The steps are in{" "}
-            <code>docs/LOCAL_AI.md</code>.
-          </p>
-        )}
       </Panel>
 
       <div className="flex items-center gap-4">
