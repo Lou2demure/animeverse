@@ -41,8 +41,11 @@ test.describe("Phase 1 foundation (demo mode)", () => {
     await expect(page.getByLabel("Display name")).toHaveValue("Aoi Mizuno");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
-    // AI pipeline works with the mock provider
-    await expect(page.getByText("No AI needed")).toBeVisible();
+    // Only account, reading and sound settings: nothing about AI usage, credits, limits or keys
+    const main = page.locator("main");
+    await expect(main.getByRole("heading", { level: 2 })).toHaveText(["Sign-in", "How you appear", "Theme and motion", "Text and pace", "Sound and music"]);
+    expect(await main.innerText()).not.toMatch(/\bAI\b|credit|Claude|Anthropic|API key|usage|token/i);
+    expect((await page.request.get("/admin/ai")).status()).toBe(404);
 
     // Sign out returns to landing and protects the app again
     const signOut = page.getByRole("button", { name: "Sign out" });

@@ -27,7 +27,7 @@ The full checklist, including migration order, Vercel settings and a post-deploy
 1. Create a Supabase project. Apply the migrations in `supabase/migrations` in order, using `supabase db push` or the SQL editor.
 2. In Supabase Auth, set the Site URL to your app URL. Add `<app-url>/auth/callback` as a redirect URL.
 3. Copy `.env.example` to `.env.local`. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`. An Anthropic key is optional (see below).
-4. Run `npm run dev`. The Settings page shows whether live data is on.
+4. Run `npm run dev`.
 
 ### Deploy to Vercel
 

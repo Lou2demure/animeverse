@@ -16,7 +16,6 @@ const formSchema = z.object({
   autoAdvanceDelayMs: z.coerce.number(),
   dialogueFontScale: z.coerce.number(),
   reduceMotion: z.literal("on").optional(),
-  storyteller: z.enum(["default", "claude", "byok", "local"]).optional(),
 });
 
 export async function saveSettingsAction(_prev: SettingsState, form: FormData): Promise<SettingsState> {
@@ -32,7 +31,6 @@ export async function saveSettingsAction(_prev: SettingsState, form: FormData): 
       autoAdvanceDelayMs: raw.data.autoAdvanceDelayMs,
       dialogueFontScale: raw.data.dialogueFontScale,
       reduceMotion: raw.data.reduceMotion === "on",
-      ...(raw.data.storyteller ? { storyteller: raw.data.storyteller } : {}),
     },
   });
   if (!update.success) return { error: update.error.issues[0]?.message ?? "Invalid settings." };

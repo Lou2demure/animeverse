@@ -4,8 +4,7 @@ Stories never use AI. The one optional AI feature is **Describe with AI** on a c
 
 1. Install Ollama and start it (port 11434).
 2. Download a model that can see images: `ollama pull gemma3:12b` (or `qwen2.5vl:7b`).
-3. In `.env.local` set `LOCAL_AI_MODEL=gemma3:12b` and restart the app.
-4. In **Settings → AI image descriptions** choose **Local model, free** and save.
+3. In `.env.local` set `LOCAL_AI_MODEL=gemma3:12b` and restart the app. If an Anthropic key is set too, add `AI_PROVIDER=local`.
 
 | Variable | Default | What it does |
 |---|---|---|

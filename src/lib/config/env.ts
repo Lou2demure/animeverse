@@ -14,9 +14,9 @@ const schema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
 
   /**
-   * "anthropic" | "local" | "mock". Which AI describes images for users who
-   * haven't picked one (stories never use AI). Defaults to anthropic when a key exists, else local
-   * when LOCAL_AI_MODEL is set, else mock.
+   * "anthropic" | "local" | "mock". Which AI "Describe with AI" on character art
+   * uses (stories never use AI). Defaults to anthropic when a key exists, else
+   * local when LOCAL_AI_MODEL is set, else mock.
    */
   AI_PROVIDER: z.enum(["anthropic", "local", "mock"]).optional(),
   /**
@@ -37,12 +37,6 @@ const schema = z.object({
   AI_MODEL: z.string().min(1).default("claude-opus-5-5"),
   /** Slack or Discord incoming-webhook URL for spending alerts. */
   AI_ALERT_WEBHOOK_URL: z.url().optional(),
-  /**
-   * Encrypts players' own API keys before they're stored (AES-256-GCM).
-   * At least 32 characters; generate with `openssl rand -base64 48`.
-   * Without it, "use my own API key" is turned off.
-   */
-  AI_KEY_ENCRYPTION_SECRET: z.string().min(32).optional(),
   AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(30),
   /** Most AI calls one user may make in 24 hours (cost guard). */
   AI_DAILY_LIMIT_PER_USER: z.coerce.number().int().positive().default(400),
@@ -128,29 +122,12 @@ export function platformAnthropicKey(e: ServerEnv = env()): string | undefined {
   return perEnv ?? e.ANTHROPIC_API_KEY;
 }
 
-/** The server's default AI (users can pick another in Settings). */
+/** Which AI "Describe with AI" uses. */
 export function resolvedAIProvider(e: ServerEnv = env()): AIProviderId {
   if (e.AI_PROVIDER) return e.AI_PROVIDER;
   if (platformAnthropicKey(e)) return "anthropic";
   if (e.LOCAL_AI_MODEL) return "local";
   return "mock";
-}
-
-/** AIs this server is set up for. The demo one always works. */
-export function availableAIProviders(e: ServerEnv = env()) {
-  return {
-    anthropic: Boolean(platformAnthropicKey(e)),
-    local: Boolean(e.LOCAL_AI_MODEL),
-    byok: Boolean(e.AI_KEY_ENCRYPTION_SECRET),
-    mock: true,
-  } as const;
-}
-
-/** Model name shown to users. */
-export function aiModelLabel(provider: AIProviderId, e: ServerEnv = env()) {
-  if (provider === "mock") return "mock-narrator";
-  if (provider === "local") return e.LOCAL_AI_MODEL ?? "local model";
-  return e.AI_MODEL;
 }
 
 // Shared through globalThis: the proxy and the app are separate bundles in one process.
@@ -179,9 +156,6 @@ export function runtimeModeSummary() {
   return {
     demoMode: isDemoMode(e),
     auth: isDemoMode(e) ? "demo" : "supabase",
-    aiProvider: resolvedAIProvider(e),
-    aiModel: aiModelLabel(resolvedAIProvider(e), e),
-    aiAvailable: availableAIProviders(e),
     appEnvironment: appEnvironment(e),
   } as const;
 }

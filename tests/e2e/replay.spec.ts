@@ -83,9 +83,6 @@ test.describe("Earlier AI stories", () => {
     await page.goto("/stories");
     await expect(cards).toHaveCount(3);
 
-    // ---- Nothing used AI ----
-    await page.goto("/settings");
-    await expect(page.getByTestId("ai-usage")).toContainText("No AI calls yet this month.");
     expect(errors).toEqual([]);
   });
 });

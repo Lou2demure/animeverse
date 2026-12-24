@@ -2,11 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { AIOrchestrator, type AIRequestLog } from "@/lib/ai/orchestrator";
 import { SlidingWindowLimiter } from "@/lib/ai/rate-limit";
-import { MemoryUsageStore } from "@/lib/ai/usage";
 import { extractJson, LocalProvider } from "@/lib/ai/providers/local";
 import { AIError } from "@/lib/ai/types";
-import { availableAIProviders, resetEnvCache, resolvedAIProvider } from "@/lib/config/env";
-import { storytellerFor } from "@/lib/ai";
+import { resetEnvCache, resolvedAIProvider } from "@/lib/config/env";
 import { userSettingsSchema } from "@/lib/data/types";
 
 const schema = z.object({ reply: z.string(), mood: z.string(), note: z.string().nullable() });
@@ -102,18 +100,14 @@ describe("LocalProvider (Ollama)", () => {
 });
 
 describe("orchestrator with a free local model", () => {
-  it("logs the local model name and skips the daily cost limit", async () => {
+  it("logs the local model name", async () => {
     const { fetchImpl } = fakeOllama({ message: { content: '{"reply":"Hi","mood":"warm","note":null}' } });
     const logs: AIRequestLog[] = [];
-    const usage = new MemoryUsageStore();
     const ai = new AIOrchestrator({
       provider: provider(fetchImpl),
       limiter: new SlidingWindowLimiter(100, 60_000),
-      usage,
-      dailyLimit: 1,
       logger: (e) => {
         logs.push(e);
-        usage.record(e);
       },
     });
     for (let i = 0; i < 3; i++) {
@@ -122,12 +116,10 @@ describe("orchestrator with a free local model", () => {
     expect(logs.map((l) => l.status)).toEqual(["ok", "ok", "ok"]);
     expect(logs[0].provider).toBe("local");
     expect(logs[0].model).toBe("qwen3:8b");
-    // Local calls don't count toward the paid daily limit.
-    expect(await usage.countSince("u1", 60_000)).toBe(0);
   });
 });
 
-describe("storyteller choice", () => {
+describe("which AI is used", () => {
   const saved = { ...process.env };
   afterEach(() => {
     process.env = { ...saved };
@@ -140,21 +132,12 @@ describe("storyteller choice", () => {
     process.env.LOCAL_AI_MODEL = "qwen3:8b";
     resetEnvCache();
     expect(resolvedAIProvider()).toBe("local");
-    expect(availableAIProviders()).toEqual({ anthropic: false, local: true, byok: false, mock: true });
   });
 
-  it("follows the player's setting, else the server default", () => {
-    process.env.ANTHROPIC_API_KEY = "sk-test";
-    process.env.LOCAL_AI_MODEL = "qwen3:8b";
-    delete process.env.AI_PROVIDER;
-    resetEnvCache();
-    expect(storytellerFor({ storyteller: "local" })).toBe("local");
-    expect(storytellerFor({ storyteller: "claude" })).toBe("anthropic");
-    expect(storytellerFor({ storyteller: "default" })).toBe("anthropic");
-    expect(storytellerFor(null)).toBe("anthropic");
-  });
-
-  it("old saved settings without a storyteller still parse", () => {
-    expect(userSettingsSchema.parse({ theme: "light" }).storyteller).toBe("default");
+  it("settings saved with the retired AI choices still load, without them", () => {
+    const settings = userSettingsSchema.parse({ theme: "light", storyteller: "byok", showRelationshipHud: true });
+    expect(settings.theme).toBe("light");
+    expect(settings).not.toHaveProperty("storyteller");
+    expect(settings).not.toHaveProperty("showRelationshipHud");
   });
 });

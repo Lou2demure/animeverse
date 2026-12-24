@@ -1,6 +1,6 @@
 import "server-only";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import type { CostGuard, CostPolicy, CreditSummary, RejectCode, ReserveRequest, ReserveResult, SettleRequest, SettleResult, SpendAlert } from "./guard";
+import { PLAIN_MESSAGE, type CostGuard, type CostPolicy, type RejectCode, type ReserveRequest, type ReserveResult, type SettleRequest, type SettleResult, type SpendAlert } from "./guard";
 import { DEFAULT_PRICES, type ModelPrice } from "./prices";
 
 const POLICY_TTL_MS = 30_000;
@@ -60,7 +60,8 @@ export class SupabaseCostGuard implements CostGuard {
     if (error) throw new Error(`ai_reserve failed: ${error.message}`);
     const r = data as { ok: boolean; reservation_id?: string; held_credits?: number; code?: string; message?: string; retry_after_s?: number | null };
     if (r.ok) return { ok: true, reservationId: r.reservation_id!, heldCredits: Number(r.held_credits ?? 0) };
-    return { ok: false, code: (r.code ?? "unavailable") as RejectCode, message: r.message ?? "AI is unavailable.", retryAfterS: r.retry_after_s ?? null };
+    const code = (r.code ?? "unavailable") as RejectCode;
+    return { ok: false, code, message: PLAIN_MESSAGE[code] ?? r.message ?? "AI is unavailable.", retryAfterS: r.retry_after_s ?? null };
   }
 
   async settle(req: SettleRequest): Promise<SettleResult> {
@@ -89,31 +90,6 @@ export class SupabaseCostGuard implements CostGuard {
         (a): SpendAlert => ({ period: a.period, threshold: a.threshold, spentUsd: Number(a.spent_usd), budgetUsd: Number(a.budget_usd) }),
       ),
     };
-  }
-
-  async credits(): Promise<CreditSummary> {
-    const db = await createSupabaseServerClient();
-    const { data, error } = await db.rpc("ai_my_credits");
-    if (error) throw new Error(error.message);
-    const r = data as Record<string, number | boolean>;
-    return {
-      free: Number(r.free),
-      paid: Number(r.paid),
-      held: Number(r.held),
-      freeMonthly: Number(r.free_monthly),
-      creditsPerUsd: Number(r.credits_per_usd),
-      paused: Boolean(r.paused),
-      isAdmin: Boolean(r.is_admin),
-      daySpentUsd: Number(r.day_spent_usd),
-      dayLimitUsd: Number(r.day_limit_usd),
-      monthSpentUsd: Number(r.month_spent_usd),
-      monthLimitUsd: Number(r.month_limit_usd),
-    };
-  }
-
-  /** Drops the cached policy (after an admin edits the settings). */
-  invalidate() {
-    this.cached = null;
   }
 }
 
