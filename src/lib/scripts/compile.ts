@@ -1,8 +1,8 @@
-import { NO_SCENE_AUDIO, resolveSceneAudio, type ResolvedSceneAudio } from "@/lib/audio/schemas";
+import { NO_SCENE_AUDIO, resolveSceneAudio, type DialogueAudio, type ResolvedSceneAudio } from "@/lib/audio/schemas";
 import type { CatalogImage, VisualCatalog } from "@/lib/visuals/catalog";
 import { placeSprite, PLAYER_NAME_COLOR, type DialogueTheme } from "@/lib/visuals/display";
 import { DEFAULT_LAYOUT, MAX_ON_STAGE, pickCharacterImage, POSITION_X, STAGE_POSITIONS, type ResolvedStage, type StagePosition } from "@/lib/visuals/resolve";
-import type { BackgroundRef, ScriptContent, ScriptPosition } from "./format";
+import type { BackgroundRef, BlockAudioKind, ScriptContent, ScriptPosition } from "./format";
 
 /**
  * Turns a script into what the visual novel player shows: for every block,
@@ -20,6 +20,8 @@ import type { BackgroundRef, ScriptContent, ScriptPosition } from "./format";
  *  - At most four characters fit; whoever has been silent longest steps out.
  *  - Blocks with no text aren't shown, but their background and characters
  *    still take effect.
+ *  - A block's own uploaded audio (a recording or a short clip) plays with
+ *    it and replaces the automatic character voice for that block.
  *  - Anything deleted since falls back (default image, previous background,
  *    no sprite) and is listed in `problems`. The story always plays.
  */
@@ -41,6 +43,8 @@ export type CompiledBlock = {
   look: { nameColor: string | undefined; theme: DialogueTheme | null };
   audio: ResolvedSceneAudio;
   audioKey: string;
+  /** The block's own recording or voice clip (null: none, or its file was deleted). */
+  blockAudio: (DialogueAudio & { kind: BlockAudioKind }) | null;
   /** False for blocks with no text yet: the player skips them. */
   shown: boolean;
 };
@@ -88,7 +92,10 @@ export function resolveScenery(ref: BackgroundRef, catalog: VisualCatalog): Scen
   return { locationId: null, locationName: null, background: { id: bg.id, name: bg.name, src: bg.src, fallback: "none" }, audio: NO_SCENE_AUDIO, key: `bg:${bg.id}` };
 }
 
-export function compileScript(content: ScriptContent, catalog: VisualCatalog, playerName: string): CompiledScript {
+/** Uploaded dialogue audio by id: the files a script's blocks point at. */
+export type DialogueAudioMap = Record<string, DialogueAudio>;
+
+export function compileScript(content: ScriptContent, catalog: VisualCatalog, playerName: string, dialogueAudio: DialogueAudioMap = {}): CompiledScript {
   const characters = new Map(catalog.characters.map((c) => [c.id, c]));
   const illustrations = new Map(catalog.illustrations.map((i) => [i.id, i]));
   const problems: ScriptProblem[] = [];
@@ -170,6 +177,13 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
         else problem("The illustration chosen here was deleted.");
       }
 
+      let blockAudio: CompiledBlock["blockAudio"] = null;
+      if (block.audio) {
+        const file = dialogueAudio[block.audio.assetId];
+        if (file) blockAudio = { ...file, kind: block.audio.kind };
+        else problem("The audio attached here is no longer available. The line plays without it.");
+      }
+
       const location = scenery.locationId ? catalog.locations.find((l) => l.id === scenery.locationId) : undefined;
       const positions = layOut(onStage);
       const expression = speaker ? (onStage.find((o) => o.characterId === speaker.id)?.image?.expression ?? null) : null;
@@ -215,6 +229,7 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
               : { nameColor: undefined, theme: catalog.theme },
         audio: scenery.audio.music.mode === "keep" ? { ...scenery.audio, music } : scenery.audio,
         audioKey: scenery.key,
+        blockAudio,
         shown: block.text.trim().length > 0,
       });
     }

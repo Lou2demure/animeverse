@@ -1,15 +1,17 @@
 import "server-only";
 import type { DataRepository } from "@/lib/data/repository";
 import { buildVisualCatalog, type VisualCatalog } from "@/lib/visuals/catalog";
-import { voiceClipsByCharacter } from "@/lib/audio/schemas";
+import { toDialogueAudio, voiceClipsByCharacter, type DialogueAudio } from "@/lib/audio/schemas";
 import type { VoiceClip } from "@/lib/voice/select";
-import { charactersInScript, type Script } from "./format";
+import { charactersInScript, dialogueAudioInScript, type Script } from "./format";
 
 export type ScriptAssets = {
   catalog: VisualCatalog;
   /** Characters offered in the editor: the scenario's cast (everyone, if the scenario was deleted). */
   castIds: string[];
   voices: Record<string, VoiceClip[]>;
+  /** The uploaded recordings and clips the script's blocks use (only those). */
+  dialogueAudio: Record<string, DialogueAudio>;
   scenario: { id: string; title: string; protagonistName: string | null } | null;
 };
 
@@ -29,13 +31,20 @@ export async function loadScriptAssets(repo: DataRepository, script: Pick<Script
   const names = new Map(everyone.map((c) => [c.id, c.name]));
   const castIds = (scenario ? scenario.cast.map((m) => m.characterId) : everyone.map((c) => c.id)).filter((id) => names.has(id));
   const ids = [...new Set([...castIds, ...charactersInScript(script.content).filter((id) => names.has(id))])];
-  const [images, display, audio, voiceClips] = await Promise.all([
+  const wanted = new Set(dialogueAudioInScript(script.content));
+  const [images, display, audio, voiceClips, dialogueFiles] = await Promise.all([
     ids.length ? repo.listAllCharacterImages(ids) : ({} as Awaited<ReturnType<DataRepository["listAllCharacterImages"]>>),
     repo.getStageDisplay(scenario?.id ?? null, ids).catch(() => undefined),
     // Sound is never allowed to stop a story from opening.
     repo.getSceneAudio(scenario?.id ?? null).catch(() => undefined),
     ids.length ? repo.listVoiceClips(ids).catch(() => []) : [],
+    wanted.size ? repo.listAudioAssets("dialogue").catch(() => []) : [],
   ]);
+  const dialogueAudio: Record<string, DialogueAudio> = {};
+  for (const a of dialogueFiles) {
+    const d = wanted.has(a.id) ? toDialogueAudio(a) : null;
+    if (d) dialogueAudio[d.id] = d;
+  }
   const catalog = buildVisualCatalog({
     scenario: {
       locations: scenario?.locations ?? [],
@@ -62,6 +71,7 @@ export async function loadScriptAssets(repo: DataRepository, script: Pick<Script
     catalog,
     castIds,
     voices: voiceClipsByCharacter(voiceClips),
+    dialogueAudio,
     scenario: scenario ? { id: scenario.id, title: scenario.title, protagonistName: scenario.protagonist?.name ?? null } : null,
   };
 }

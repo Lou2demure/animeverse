@@ -43,6 +43,7 @@ export default async function PlayPage({ params, searchParams }: PageProps<"/pla
           script={script}
           catalog={assets.catalog}
           voices={assets.voices}
+          dialogueAudio={assets.dialogueAudio}
           settings={profile.settings}
           fromStart={fromStart}
         />

@@ -20,15 +20,18 @@ export const AUDIO_CATEGORIES = [
 ] as const;
 export type AudioCategory = (typeof AUDIO_CATEGORIES)[number]["value"];
 export const AUDIO_CATEGORY_VALUES = AUDIO_CATEGORIES.map((c) => c.value) as [AudioCategory, ...AudioCategory[]];
-export const audioCategoryLabel = (c: StoredAudioCategory) => (c === "voice" ? "Character voice" : (AUDIO_CATEGORIES.find((x) => x.value === c)?.label ?? c));
+export const audioCategoryLabel = (c: StoredAudioCategory) =>
+  c === "voice" ? "Character voice" : c === "dialogue" ? "Dialogue audio" : (AUDIO_CATEGORIES.find((x) => x.value === c)?.label ?? c);
 /**
  * Every category a stored sound can have. "voice" clips belong to one
  * character (their voice library, edited in the character editor) and are
- * kept out of the Audio library and the scene pickers.
+ * kept out of the Audio library and the scene pickers. "dialogue" files are
+ * recordings attached to single text blocks in the script editor; they too
+ * stay out of the library and live only where they are attached.
  */
-export type StoredAudioCategory = AudioCategory | "voice";
-export const STORED_AUDIO_CATEGORY_VALUES = [...AUDIO_CATEGORY_VALUES, "voice"] as [StoredAudioCategory, ...StoredAudioCategory[]];
-export const isLibrarySound = (a: { category: StoredAudioCategory }) => a.category !== "voice";
+export type StoredAudioCategory = AudioCategory | "voice" | "dialogue";
+export const STORED_AUDIO_CATEGORY_VALUES = [...AUDIO_CATEGORY_VALUES, "voice", "dialogue"] as [StoredAudioCategory, ...StoredAudioCategory[]];
+export const isLibrarySound = (a: { category: StoredAudioCategory }) => a.category !== "voice" && a.category !== "dialogue";
 
 // ---------------------------------------------------------------------------
 // Limits. The live site runs on Supabase's free plan (1 GB of storage for
@@ -41,6 +44,10 @@ export const MAX_AUDIO_DURATION_MS = 30 * 60 * 1000;
 /** Voice clips are short barks: smaller files, and their own count per character (bytes share the audio total). */
 export const MAX_VOICE_BYTES = 5 * 1024 * 1024;
 export const MAX_VOICE_CLIPS_PER_CHARACTER = 100;
+/** Dialogue audio (recordings attached to text blocks): its own file count; bytes share the audio total. */
+export const MAX_DIALOGUE_AUDIO_FILES = 3000;
+/** Unused dialogue audio (attached to no block of any story) is deleted after this long, which leaves room for undo. */
+export const DIALOGUE_AUDIO_GRACE_MS = 24 * 60 * 60 * 1000;
 
 export const AUDIO_ACCEPT = "audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/wave,audio/ogg,audio/mp4,audio/x-m4a,audio/aac,.mp3,.wav,.ogg,.oga,.m4a";
 export const AUDIO_FORMATS_TEXT = "MP3, WAV, OGG or M4A";
@@ -258,6 +265,9 @@ export const audioSettingsSchema = z
     voice: level(0.9),
     voiceEnabled: flag(true),
     voiceFrequency: z.enum(VOICE_FREQUENCY_VALUES).catch(DEFAULT_VOICE_FREQUENCY).default(DEFAULT_VOICE_FREQUENCY),
+    /** Recordings and clips the creator attached to text blocks. */
+    dialogue: level(1),
+    dialogueEnabled: flag(true),
     uiSounds: z
       .record(z.string(), z.unknown())
       .catch({})
@@ -282,6 +292,8 @@ export const audioSettingsSchema = z
     voice: 0.9,
     voiceEnabled: true,
     voiceFrequency: DEFAULT_VOICE_FREQUENCY,
+    dialogue: 1,
+    dialogueEnabled: true,
     uiSounds: {},
   });
 export type AudioSettings = z.infer<typeof audioSettingsSchema>;
@@ -291,12 +303,12 @@ export function uiSoundFor(settings: AudioSettings, event: UiSoundEvent): UiSoun
   return settings.uiSounds[event] ?? { kind: "builtin", set: "soft" };
 }
 
-export type AudioChannel = "music" | "sfx" | "ambience" | "voice";
+export type AudioChannel = "music" | "sfx" | "ambience" | "voice" | "dialogue";
 
 /** Final volume for a channel (0–1), after master, the channel toggle and mute. */
 export function channelVolume(s: AudioSettings, channel: AudioChannel): number {
   if (s.muted) return 0;
-  const enabled = channel === "music" ? s.musicEnabled : channel === "sfx" ? s.sfxEnabled : channel === "voice" ? s.voiceEnabled : s.ambienceEnabled;
+  const enabled = { music: s.musicEnabled, sfx: s.sfxEnabled, voice: s.voiceEnabled, dialogue: s.dialogueEnabled, ambience: s.ambienceEnabled }[channel];
   if (!enabled) return 0;
   return clamp01(s.master * s[channel]);
 }
@@ -317,4 +329,11 @@ export function voiceClipsByCharacter(assets: AudioAsset[]): Record<string, impo
     if (c) (out[c.characterId] ??= []).push(c);
   }
   return out;
+}
+
+/** A recording attached to a text block, as the player and editor use it. */
+export type DialogueAudio = { id: string; name: string; src: string; durationMs: number | null };
+
+export function toDialogueAudio(a: AudioAsset): DialogueAudio | null {
+  return a.category === "dialogue" ? { id: a.id, name: a.name, src: audioUrl(a.storagePath), durationMs: a.durationMs } : null;
 }

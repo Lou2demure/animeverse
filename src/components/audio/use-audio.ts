@@ -5,7 +5,7 @@ import { saveAudioSettingsAction } from "@/lib/audio/actions";
 import { getAudioEngine, type AudioSnapshot } from "@/lib/audio/engine";
 import { DEFAULT_AUDIO_SETTINGS, type AudioSettings } from "@/lib/audio/schemas";
 
-const SERVER_SNAPSHOT: AudioSnapshot = { settings: DEFAULT_AUDIO_SETTINGS, status: "locked", musicId: null, ambienceIds: [], failed: [], previewSrc: null };
+const SERVER_SNAPSHOT: AudioSnapshot = { settings: DEFAULT_AUDIO_SETTINGS, status: "locked", musicId: null, ambienceIds: [], failed: [], previewSrc: null, line: null };
 const noop = () => () => undefined;
 
 /** Live audio state (settings, unlock status, what's playing). */

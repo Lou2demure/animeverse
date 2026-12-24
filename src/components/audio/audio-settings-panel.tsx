@@ -22,12 +22,13 @@ import { VOICE_FREQUENCIES } from "@/lib/voice/select";
 import { cn } from "@/lib/utils/cn";
 import { useAudio, useAudioSettingsWriter } from "./use-audio";
 
-type ChannelKey = "music" | "sfx" | "ambience" | "voice";
-const CHANNELS: { key: ChannelKey; toggle: "musicEnabled" | "sfxEnabled" | "ambienceEnabled" | "voiceEnabled"; label: string; hint: string }[] = [
+type ChannelKey = "music" | "sfx" | "ambience" | "voice" | "dialogue";
+const CHANNELS: { key: ChannelKey; toggle: "musicEnabled" | "sfxEnabled" | "ambienceEnabled" | "voiceEnabled" | "dialogueEnabled"; label: string; hint: string }[] = [
   { key: "music", toggle: "musicEnabled", label: "Background music", hint: "Scene music in stories and replays." },
   { key: "sfx", toggle: "sfxEnabled", label: "Sound effects", hint: "Clicks, menus, choices, saving and loading." },
   { key: "ambience", toggle: "ambienceEnabled", label: "Environmental sounds", hint: "Rain, wind, crowds and other scene sounds." },
-  { key: "voice", toggle: "voiceEnabled", label: "Character voices", hint: "Short voice clips when characters speak." },
+  { key: "dialogue", toggle: "dialogueEnabled", label: "Dialogue audio", hint: "Recordings and voice clips attached to lines in a story's script." },
+  { key: "voice", toggle: "voiceEnabled", label: "Character voices", hint: "Clips picked automatically when a line has no dialogue audio of its own." },
 ];
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
@@ -55,7 +56,7 @@ export function AudioSettingsPanel({ compact = false }: { compact?: boolean }) {
   const test = (key: ChannelKey) => {
     const engine = getAudioEngine();
     if (key === "sfx") return engine.playUi("confirm");
-    if (key === "voice") return engine.playPreview(testToneUrl("voice"), "voice");
+    if (key === "voice" || key === "dialogue") return engine.playPreview(testToneUrl("voice"), key);
     const url = testToneUrl(key);
     if (previewSrc === url) engine.stopPreview();
     else engine.playPreview(url, key);

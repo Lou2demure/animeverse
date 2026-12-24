@@ -9,7 +9,9 @@ import { cn } from "@/lib/utils/cn";
 import { defaultImage, type CompiledBlock } from "@/lib/scripts/compile";
 import { BLOCK_TYPES, blockTypeInfo, MAX_BLOCK_TEXT, withSpeaker, withType, type BlockType, type ScriptBlock } from "@/lib/scripts/format";
 import type { VisualCatalog } from "@/lib/visuals/catalog";
+import type { DialogueAudio } from "@/lib/audio/schemas";
 import type { VoiceClip } from "@/lib/voice/select";
+import { BlockAudioEditor } from "./block-audio-editor";
 import { BackgroundPicker, IllustrationPicker, imageLabel, ImageStrip, OnScreenPicker, Portrait } from "./pickers";
 
 export const BLOCK_ICON: Record<BlockType, typeof MessageCircle> = { dialogue: MessageCircle, narration: ScrollText, player: UserRound };
@@ -41,6 +43,9 @@ type Props = {
   problems: string[];
   otherScenes: { id: string; name: string }[];
   voices: Record<string, VoiceClip[]>;
+  /** Uploaded dialogue audio by id (what blocks' own audio points at). */
+  dialogueAudio: Record<string, DialogueAudio>;
+  onAudioUploaded: (a: DialogueAudio) => void;
   actions: BlockActions;
   /** A still of the scene at this block, shown inside the card on small screens. */
   still: React.ReactNode;
@@ -57,6 +62,8 @@ function same(a: Props, b: Props) {
     a.castIds === b.castIds &&
     a.playerName === b.playerName &&
     a.voices === b.voices &&
+    (!a.block.audio || a.dialogueAudio[a.block.audio.assetId] === b.dialogueAudio[a.block.audio.assetId]) &&
+    a.onAudioUploaded === b.onAudioUploaded &&
     a.actions === b.actions &&
     a.problems.join() === b.problems.join() &&
     a.otherScenes.map((s) => s.id + s.name).join() === b.otherScenes.map((s) => s.id + s.name).join() &&
@@ -65,7 +72,7 @@ function same(a: Props, b: Props) {
   );
 }
 
-export const BlockCard = memo(function BlockCard({ block, index, total, selected, catalog, castIds, names, playerName, compiled, problems, otherScenes, voices, actions, still }: Props) {
+export const BlockCard = memo(function BlockCard({ block, index, total, selected, catalog, castIds, names, playerName, compiled, problems, otherScenes, voices, dialogueAudio, onAudioUploaded, actions, still }: Props) {
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: block.id });
   const [picker, setPicker] = useState<"background" | "stage" | "illustration" | null>(null);
   const [showStill, setShowStill] = useState(false);
@@ -248,7 +255,25 @@ export const BlockCard = memo(function BlockCard({ block, index, total, selected
             </div>
           )}
 
-          {selected && block.type === "dialogue" && clips.length > 0 && (
+          {selected && (
+            <BlockAudioEditor
+              value={block.audio}
+              file={block.audio ? dialogueAudio[block.audio.assetId] : undefined}
+              blockLabel={`block ${n}`}
+              onChange={(audio) => set({ audio })}
+              onUploaded={onAudioUploaded}
+            />
+          )}
+          {!selected && block.audio && (
+            <p className="flex min-w-0 items-center gap-1.5 text-xs text-ink-faint" data-testid="block-audio-chip">
+              <Mic className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
+              <span className="truncate">
+                {block.audio.kind === "recording" ? "Recording" : "Voice clip"}: {dialogueAudio[block.audio.assetId]?.name ?? "file no longer available"}
+              </span>
+            </p>
+          )}
+
+          {selected && block.type === "dialogue" && clips.length > 0 && !block.audio && (
             <div className="flex justify-start">
               <LineVoiceControl
                 line={{ kind: "dialogue", speakerId: block.characterId ?? null, expression: compiled?.line.expression ?? null, content: block.text, voiceClipId: block.voiceClipId ?? null }}
@@ -260,7 +285,7 @@ export const BlockCard = memo(function BlockCard({ block, index, total, selected
               />
             </div>
           )}
-          {!selected && block.voiceClipId && clips.some((c) => c.id === block.voiceClipId) && (
+          {!selected && !block.audio && block.voiceClipId && clips.some((c) => c.id === block.voiceClipId) && (
             <p className="flex items-center gap-1.5 text-xs text-ink-faint">
               <Mic className="h-3.5 w-3.5" aria-hidden /> {clips.find((c) => c.id === block.voiceClipId)!.name}
             </p>

@@ -45,6 +45,19 @@ export const onScreenSchema = z.object({
 });
 export type OnScreenCharacter = z.infer<typeof onScreenSchema>;
 
+/**
+ * Audio the creator uploaded for one block (any type). "recording" is the
+ * whole line spoken; "clip" is a short sound to go with it (a laugh, a gasp,
+ * a sigh). Either replaces the automatic character voice for that block.
+ */
+export const BLOCK_AUDIO_KINDS = [
+  { value: "recording", label: "Full dialogue recording", short: "Recording", hint: "The whole line, spoken. Auto-play waits for it to finish." },
+  { value: "clip", label: "Short voice clip", short: "Voice clip", hint: "A laugh, gasp, sigh or short reaction that plays with the text." },
+] as const;
+export type BlockAudioKind = (typeof BLOCK_AUDIO_KINDS)[number]["value"];
+export const blockAudioSchema = z.object({ assetId: z.uuid(), kind: z.enum(["recording", "clip"]) });
+export type BlockAudio = z.infer<typeof blockAudioSchema>;
+
 export const scriptBlockSchema = z.object({
   id: z.uuid(),
   type: z.enum(["dialogue", "narration", "player"]),
@@ -61,6 +74,8 @@ export const scriptBlockSchema = z.object({
   illustrationId: z.uuid().optional(),
   /** Dialogue only: the voice clip for this line. Left out: picked automatically. */
   voiceClipId: z.uuid().optional(),
+  /** An uploaded recording or voice clip for this block. Left out: no audio of its own. */
+  audio: blockAudioSchema.optional(),
 });
 export type ScriptBlock = z.infer<typeof scriptBlockSchema>;
 
@@ -228,4 +243,11 @@ export function withNames(content: ScriptContent, current: Iterable<{ id: string
     if (n) names[id] = n;
   }
   return { ...content, names };
+}
+
+/** Every uploaded dialogue audio file a script uses. */
+export function dialogueAudioInScript(content: Pick<ScriptContent, "scenes">): string[] {
+  const ids = new Set<string>();
+  for (const s of content.scenes) for (const b of s.blocks) if (b.audio) ids.add(b.audio.assetId);
+  return [...ids];
 }

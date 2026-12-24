@@ -91,7 +91,9 @@ export interface DataRepository {
    * stored twice. Scoped: library sounds (characterId null) or one character's
    * voice clips.
    */
-  findAudioAssetByHash(contentHash: string, scope: { characterId: string | null }): Promise<AudioAsset | null>;
+  findAudioAssetByHash(contentHash: string, scope: { characterId: string | null; dialogue?: boolean }): Promise<AudioAsset | null>;
+  /** Ids of the dialogue audio files any block of any of the user's stories points at. */
+  dialogueAudioInUse(): Promise<string[]>;
   addAudioAsset(file: StoredAudioFile, meta: AudioMeta): Promise<AudioAsset>;
   updateAudioAsset(id: string, patch: AudioMetaPatch): Promise<void>;
   /** Voice clips of these characters (all of the user's characters when omitted). */

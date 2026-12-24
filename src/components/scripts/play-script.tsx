@@ -4,16 +4,30 @@ import { useMemo, useState } from "react";
 import type { VoiceLibrary } from "@/components/audio/character-voice";
 import type { UserSettings } from "@/lib/data/types";
 import { saveScriptPositionAction } from "@/lib/scripts/actions";
-import { compileScript, resumeIndex } from "@/lib/scripts/compile";
+import { compileScript, resumeIndex, type DialogueAudioMap } from "@/lib/scripts/compile";
 import type { Script } from "@/lib/scripts/format";
 import type { VisualCatalog } from "@/lib/visuals/catalog";
 import { ScriptPlayer } from "./script-player";
 import { useFreshScript } from "./saved-scripts";
 
 /** The play page's player: resumes at the saved place and remembers it as the reader goes. */
-export function PlayScript({ script, catalog, voices, settings, fromStart }: { script: Script; catalog: VisualCatalog; voices: VoiceLibrary; settings: UserSettings; fromStart: boolean }) {
+export function PlayScript({
+  script,
+  catalog,
+  voices,
+  dialogueAudio,
+  settings,
+  fromStart,
+}: {
+  script: Script;
+  catalog: VisualCatalog;
+  voices: VoiceLibrary;
+  dialogueAudio: DialogueAudioMap;
+  settings: UserSettings;
+  fromStart: boolean;
+}) {
   useFreshScript(script.id, script.revision);
-  const compiled = useMemo(() => compileScript(script.content, catalog, script.playerName), [script, catalog]);
+  const compiled = useMemo(() => compileScript(script.content, catalog, script.playerName, dialogueAudio), [script, catalog, dialogueAudio]);
   const [saveError, setSaveError] = useState(false);
   return (
     <>

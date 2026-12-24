@@ -13,9 +13,10 @@ import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Panel } from "@/components/ui/panel";
+import type { DialogueAudio } from "@/lib/audio/schemas";
 import type { UserSettings } from "@/lib/data/types";
 import type { ScriptAssets } from "@/lib/scripts/catalog";
-import { compileScript, lineIndexOf, resolveScenery, type CompiledBlock } from "@/lib/scripts/compile";
+import { compileScript, lineIndexOf, resolveScenery, type CompiledBlock, type DialogueAudioMap } from "@/lib/scripts/compile";
 import {
   BLOCK_TYPES,
   copyBlock,
@@ -57,6 +58,10 @@ const nameOfScene = (scenes: ScriptScene[], i: number) => scenes[i]?.name.trim()
 export function ScriptEditor({ script, assets, settings }: { script: Script; assets: ScriptAssets; settings: UserSettings }) {
   const router = useRouter();
   const { catalog, castIds, voices, scenario } = assets;
+  // Recordings uploaded in this visit join the ones the script already used.
+  const [uploadedAudio, setUploadedAudio] = useState<DialogueAudioMap>({});
+  const dialogueAudio = useMemo(() => ({ ...assets.dialogueAudio, ...uploadedAudio }), [assets.dialogueAudio, uploadedAudio]);
+  const addDialogueAudio = useCallback((a: DialogueAudio) => setUploadedAudio((m) => ({ ...m, [a.id]: a })), []);
 
   // Back/forward can restore this page as it was before the last save; start from what was saved instead.
   const [start] = useState(() => {
@@ -81,9 +86,11 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
 
   const docRef = useRef(doc);
   const catalogRef = useRef(catalog);
+  const audioRef = useRef(dialogueAudio);
   useEffect(() => {
     docRef.current = doc;
     catalogRef.current = catalog;
+    audioRef.current = dialogueAudio;
   });
   const toInput = useCallback((): ScriptInput => ({ ...docRef.current, content: withNames(docRef.current.content, catalogRef.current.characters) }), []);
   const { status, saveNow, keepMine } = useAutosave({ scriptId: script.id, initialRevision: start.revision, doc, toInput });
@@ -125,7 +132,7 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
   // ---- what it looks like --------------------------------------------------
   const shown = useDeferredValue(doc);
   const shownName = shown.playerName.trim() || DEFAULT_PLAYER_NAME;
-  const compiled = useMemo(() => compileScript(shown.content, catalog, shownName), [shown.content, catalog, shownName]);
+  const compiled = useMemo(() => compileScript(shown.content, catalog, shownName, dialogueAudio), [shown.content, catalog, shownName, dialogueAudio]);
   const byBlock = useMemo(() => new Map(compiled.blocks.map((b) => [b.blockId, b])), [compiled]);
   const problems = useMemo(() => {
     const m = new Map<string, string[]>();
@@ -196,7 +203,7 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
   const openPreview = useCallback((blockId: string | null) => {
     (document.activeElement as HTMLElement | null)?.blur();
     const d = docRef.current;
-    setPreviewAt(lineIndexOf(compileScript(d.content, catalogRef.current, d.playerName.trim() || DEFAULT_PLAYER_NAME), blockId));
+    setPreviewAt(lineIndexOf(compileScript(d.content, catalogRef.current, d.playerName.trim() || DEFAULT_PLAYER_NAME, audioRef.current), blockId));
   }, []);
 
   const actions = useMemo<BlockActions>(() => {
@@ -474,6 +481,8 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
                         problems={problems.get(b.id) ?? NONE}
                         otherScenes={scenes.map((s, k) => ({ id: s.id, name: nameOfScene(scenes, k) })).filter((s) => s.id !== scene.id)}
                         voices={voices}
+                        dialogueAudio={dialogueAudio}
+                        onAudioUploaded={addDialogueAudio}
                         actions={actions}
                         still={still}
                       />
@@ -566,6 +575,7 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
           playerName={playerName}
           settings={settings}
           voices={voices}
+          dialogueAudio={dialogueAudio}
           startIndex={previewAt}
           onExit={(blockId) => {
             setPreviewAt(null);
@@ -795,6 +805,7 @@ function PreviewOverlay({
   playerName,
   settings,
   voices,
+  dialogueAudio,
   startIndex,
   onExit,
 }: {
@@ -803,10 +814,11 @@ function PreviewOverlay({
   playerName: string;
   settings: UserSettings;
   voices: ScriptAssets["voices"];
+  dialogueAudio: DialogueAudioMap;
   startIndex: number;
   onExit: (blockId: string | null) => void;
 }) {
-  const compiled = useMemo(() => compileScript(doc.content, catalog, playerName), [doc.content, catalog, playerName]);
+  const compiled = useMemo(() => compileScript(doc.content, catalog, playerName, dialogueAudio), [doc.content, catalog, playerName, dialogueAudio]);
   const preview = useMemo(() => ({ onExit }), [onExit]);
   useEffect(() => {
     const before = document.body.style.overflow;

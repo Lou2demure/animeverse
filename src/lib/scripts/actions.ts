@@ -2,8 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
+import { pruneDialogueAudio } from "@/lib/services/audio";
 import { loadLegacyStory } from "@/lib/story/legacy";
 import { loadReplay } from "@/lib/replay/load";
 import type { DataRepository } from "@/lib/data/repository";
@@ -84,13 +86,15 @@ export async function duplicateScriptAction(scriptId: string): Promise<ActionRes
 }
 
 export async function deleteScriptAction(scriptId: string): Promise<ActionResult> {
-  const { repo } = await requireSession();
+  const session = await requireSession();
   if (!id.safeParse(scriptId).success) return INVALID;
   try {
-    await repo.deleteScript(scriptId);
+    await session.repo.deleteScript(scriptId);
   } catch (err) {
     return toActionError(err, "deleteScript");
   }
+  // Its recordings are cleared once nothing else has used them for a day.
+  after(() => pruneDialogueAudio(session));
   revalidateLists();
   return { ok: true };
 }

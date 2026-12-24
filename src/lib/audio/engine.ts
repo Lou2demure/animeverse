@@ -24,6 +24,10 @@ import {
  *   interface  short sounds for clicks, menus, choices, saving and loading,
  *              rate-limited so they never pile up.
  *   preview    one sound at a time, for the library and settings.
+ *   dialogue   the recording or short clip a creator attached to a text
+ *              block. One at a time; each visit of a block plays once (a
+ *              re-render never restarts it). It replaces the automatic
+ *              character voice for that block.
  *
  * Volumes follow the player's settings immediately. A channel whose volume is
  * 0 (muted, turned off) is paused and resumes where it was.
@@ -46,7 +50,12 @@ export type AudioSnapshot = {
   /** Sounds that couldn't be loaded (deleted or damaged files), by id. */
   failed: string[];
   previewSrc: string | null;
+  /** The text block's own audio: what plays now, or what is waiting for a click. */
+  line: LineState | null;
 };
+
+export type DialogueSound = { id: string; src: string; kind: "recording" | "clip"; durationMs?: number | null };
+export type LineState = { key: string; id: string; state: "loading" | "playing" | "ended" | "blocked" | "failed" };
 
 type Voice = {
   key: string;
@@ -70,6 +79,7 @@ const UI_MIN_GAP_MS = 70;
 const UI_MAX_AT_ONCE = 3;
 const SETTINGS_CACHE_KEY = "av_audio_settings";
 const VOICE_RECENT = 12;
+const LINE_PRELOAD_MAX = 3;
 
 const isBrowser = () => typeof window !== "undefined" && typeof Audio !== "undefined";
 
@@ -94,6 +104,13 @@ export class AudioEngine {
   private recentVoices = new Map<string, string[]>();
   private voiceLog: string[] = [];
   /** How many music/ambience voices have been started (each start is a fresh play from the top). */
+  // Dialogue audio attached to text blocks.
+  private line: { el: HTMLAudioElement; key: string; sound: DialogueSound; fadeTimer: ReturnType<typeof setInterval> | null } | null = null;
+  private lineKey: string | null = null;
+  private lineSound: DialogueSound | null = null;
+  private lineState: LineState | null = null;
+  private lineCache = new Map<string, HTMLAudioElement>();
+  private lineLog: string[] = [];
   private started = 0;
   private preview: { el: HTMLAudioElement; src: string; channel: AudioChannel; onEnd?: () => void } | null = null;
   private listeners = new Set<() => void>();
@@ -130,6 +147,7 @@ export class AudioEngine {
       ambienceIds: [...this.ambience.values()].filter(audible).map((v) => v.sound.id),
       failed: [...this.failed],
       previewSrc: this.preview?.src ?? null,
+      line: this.lineState,
     };
   }
   private emit() {
@@ -171,6 +189,10 @@ export class AudioEngine {
     } catch {
       this.ctx = null;
     }
+    // A block whose audio the browser held back plays once the reader clicks anywhere,
+    // unless that click moved on to another block (which then plays its own).
+    const held = this.lineState?.state === "blocked" ? this.lineKey : null;
+    if (held) setTimeout(() => this.lineState?.state === "blocked" && this.lineKey === held && this.replayLine(), 250);
     if (this.status === "ready" && !this.pending) return;
     this.status = "ready";
     const waiting = this.pending;
@@ -274,6 +296,7 @@ export class AudioEngine {
   /** Leaving the player: everything fades out and is released. */
   stopScene(fadeMs = STOP_FADE_MS) {
     this.stopVoice(Math.min(fadeMs, 200));
+    this.stopLine(Math.min(fadeMs, 200));
     this.pending = null;
     this.sceneKey = null;
     this.fadeOutMusic(fadeMs);
@@ -391,6 +414,11 @@ export class AudioEngine {
       if (vol <= 0) this.stopVoice(0);
       else if (!this.speech.fadeTimer) this.speech.el.volume = clamp01(vol);
     }
+    if (this.line) {
+      const vol = channelVolume(this.settings, "dialogue");
+      if (vol <= 0) this.stopLine(0);
+      else if (!this.line.fadeTimer) this.line.el.volume = clamp01(vol);
+    }
     if (this.preview) {
       this.preview.el.volume = clamp01(channelVolume(this.settings, this.preview.channel));
     }
@@ -502,6 +530,158 @@ export class AudioEngine {
     });
   }
 
+  // ---- dialogue audio (attached to text blocks) ----------------------------
+  /**
+   * Called for every text block shown, with its attached audio (or null).
+   * Each `key` (one visit of one block) plays at most once: re-renders and
+   * repeated calls do nothing, so a block only plays again when the reader
+   * comes back to it on purpose (a new key). A new block stops the previous
+   * recording; a short clip may finish while a block without audio follows.
+   * The automatic character voice is silenced while block audio plays.
+   * If the browser refuses autoplay, the state becomes "blocked" and the
+   * player offers a play button; nothing retries on its own.
+   */
+  playLine(key: string, sound: DialogueSound | null, opts: { silent?: boolean } = {}) {
+    if (!isBrowser() || key === this.lineKey) return;
+    this.lineKey = key;
+    this.lineSound = sound;
+    if (!sound) {
+      // A clip may ring out over a quiet block; a recording belongs to its own block.
+      if (this.line && this.line.sound.kind === "recording") this.stopLine(90);
+      this.setLineState(null);
+      return;
+    }
+    this.stopLine(90);
+    this.stopVoice(90);
+    if (opts.silent || channelVolume(this.settings, "dialogue") <= 0) return this.setLineState(null);
+    // Before the first click on this page, try anyway: browsers often allow sound after a
+    // click on the previous page. If refused, the player shows a play button.
+    this.startLine(sound, key);
+  }
+
+  /** Plays the current block's audio again from the start (the player's play button; it is a click, so sound is allowed). */
+  replayLine() {
+    if (!isBrowser() || !this.lineSound || !this.lineKey) return;
+    this.unlock();
+    this.stopLine(60);
+    this.stopVoice(60);
+    if (channelVolume(this.settings, "dialogue") <= 0) return;
+    this.startLine(this.lineSound, this.lineKey);
+  }
+
+  /** Milliseconds left of the block's audio (its known length while it loads), so Auto can wait for it. */
+  lineRemainingMs(): number {
+    const l = this.line;
+    if (!l) return 0;
+    const el = l.el;
+    if (Number.isFinite(el.duration) && el.duration > 0) return el.paused && el.currentTime > 0 ? 0 : Math.max(0, (el.duration - el.currentTime) * 1000);
+    return l.sound.durationMs ?? 0;
+  }
+
+  /** Starts fetching the next blocks' audio, so it plays without a gap. Keeps only a few. */
+  preloadLines(srcs: string[]) {
+    if (!isBrowser()) return;
+    const want = new Set(srcs.slice(0, LINE_PRELOAD_MAX));
+    for (const [src, el] of this.lineCache) {
+      if (want.has(src)) continue;
+      el.removeAttribute("src");
+      el.load();
+      this.lineCache.delete(src);
+    }
+    for (const src of want) {
+      if (this.lineCache.has(src) || this.line?.sound.src === src) continue;
+      const el = new Audio();
+      el.preload = "auto";
+      el.src = src;
+      this.lineCache.set(src, el);
+    }
+  }
+
+  /** Fades out and frees the block's audio. */
+  stopLine(fadeMs = 120) {
+    const l = this.line;
+    if (!l) return;
+    this.line = null;
+    if (l.fadeTimer) clearInterval(l.fadeTimer);
+    const release = () => {
+      if (l.fadeTimer) clearInterval(l.fadeTimer);
+      l.el.onended = null;
+      l.el.onerror = null;
+      l.el.onplaying = null;
+      l.el.pause();
+      l.el.removeAttribute("src");
+      l.el.load();
+    };
+    if (this.lineState?.key === l.key && (this.lineState.state === "playing" || this.lineState.state === "loading")) this.setLineState({ ...this.lineState, state: "ended" });
+    if (fadeMs <= 0 || l.el.paused) return release();
+    const from = l.el.volume;
+    const steps = Math.max(1, Math.round(fadeMs / FADE_STEP_MS));
+    let i = 0;
+    l.fadeTimer = setInterval(() => {
+      i++;
+      l.el.volume = clamp01(from * (1 - i / steps));
+      if (i >= steps) release();
+    }, FADE_STEP_MS);
+  }
+
+  /** Leaving the player: stops the block's audio and forgets which block played, so coming back plays again. */
+  resetLine() {
+    this.stopLine(0);
+    this.preloadLines([]);
+    this.lineKey = null;
+    this.lineSound = null;
+    this.setLineState(null);
+  }
+
+  private setLineState(next: LineState | null) {
+    const cur = this.lineState;
+    if (cur === next || (cur && next && cur.key === next.key && cur.id === next.id && cur.state === next.state)) return;
+    this.lineState = next;
+    this.emit();
+  }
+
+  private startLine(sound: DialogueSound, key: string) {
+    const vol = channelVolume(this.settings, "dialogue");
+    if (vol <= 0) return;
+    const cached = this.lineCache.get(sound.src);
+    this.lineCache.delete(sound.src);
+    const el = cached ?? new Audio(sound.src);
+    el.preload = "auto";
+    el.volume = clamp01(vol);
+    if (cached) el.currentTime = 0;
+    const l = { el, key, sound, fadeTimer: null };
+    this.line = l;
+    this.setLineState({ key, id: sound.id, state: "loading" });
+    const mine = () => this.line === l;
+    let logged = false;
+    el.onplaying = () => {
+      if (!mine()) return;
+      // What was actually heard (a refused attempt isn't).
+      if (!logged) this.lineLog = [...this.lineLog.slice(-39), `${sound.kind}:${sound.id}`];
+      logged = true;
+      this.setLineState({ key, id: sound.id, state: "playing" });
+    };
+    el.onended = () => {
+      if (!mine()) return;
+      this.stopLine(0);
+      this.setLineState({ key, id: sound.id, state: "ended" });
+    };
+    el.onerror = () => {
+      // A deleted or damaged file: the block simply shows without sound.
+      if (!mine()) return;
+      this.failed.add(sound.id);
+      this.stopLine(0);
+      this.setLineState({ key, id: sound.id, state: "failed" });
+    };
+    el.play().catch((e) => {
+      if (!mine()) return;
+      const blocked = (e as DOMException)?.name === "NotAllowedError";
+      if (blocked) this.refused(e);
+      this.stopLine(0);
+      this.setLineState({ key, id: sound.id, state: blocked ? "blocked" : "failed" });
+    });
+  }
+
   // ---- interface sounds -----------------------------------------------------
   playUi(event: UiSoundEvent) {
     if (!isBrowser()) return;
@@ -588,6 +768,12 @@ export class AudioEngine {
         ? { clipId: this.speech.clipId, characterId: this.speech.characterId, lineKey: this.speech.lineKey, volume: Math.round(this.speech.el.volume * 1000) / 1000, paused: this.speech.el.paused }
         : null,
       voiceLog: [...this.voiceLog],
+      line: this.line
+        ? { id: this.line.sound.id, kind: this.line.sound.kind, key: this.line.key, volume: Math.round(this.line.el.volume * 1000) / 1000, paused: this.line.el.paused }
+        : null,
+      lineState: this.lineState,
+      lineLog: [...this.lineLog],
+      linePreloads: [...this.lineCache.keys()],
       preview: this.preview ? { src: this.preview.src, volume: this.preview.el.volume, paused: this.preview.el.paused } : null,
     };
   }
