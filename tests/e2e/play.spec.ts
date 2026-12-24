@@ -184,9 +184,6 @@ test.describe("Writing and playing a story", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Delete" }).last().click();
     await expect(card).toHaveCount(1);
 
-    // ---- None of it used AI ----
-    await page.goto("/settings");
-    await expect(page.getByTestId("ai-usage")).toContainText("No AI calls yet this month.");
     expect(outside).toEqual([]);
     expect(errors, errors.join("\n")).toEqual([]);
   });

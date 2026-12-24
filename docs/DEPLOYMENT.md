@@ -46,8 +46,8 @@ This is the checklist for the first real deployment (Supabase + Vercel, and opti
 Stories never use AI. You only need a key if you want "Describe with AI" on character art to work with hosted Claude. Without one, skip this section; everything else works.
 
 1. In the Claude Console, create a workspace for production (and one for development), set a **workspace spend limit** on each, and create a key in each. Set them as `ANTHROPIC_API_KEY_PRODUCTION` / `ANTHROPIC_API_KEY_DEVELOPMENT` (or one `ANTHROPIC_API_KEY`). The spend limit is the last line of defence if everything else fails.
-2. The model is `AI_MODEL` (`claude-opus-5-5`), or set another one on the dashboard.
-3. Budgets, per-player limits, credits, rate and concurrency limits live in the database and are edited at **/admin/ai**. See [AI_COSTS.md](AI_COSTS.md), including how to make yourself an admin.
+2. The model is `AI_MODEL` (`claude-opus-5-5`).
+3. The budget limits live in the database. See [AI_COSTS.md](AI_COSTS.md).
 
 ## 3. Vercel
 
@@ -60,7 +60,6 @@ Stories never use AI. You only need a key if you want "Describe with AI" on char
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key |
    | `ANTHROPIC_API_KEY_PRODUCTION` | Optional: Claude API key for the live site (Production only) |
    | `ANTHROPIC_API_KEY_PREVIEW` | Optional separate key for preview deployments |
-   | `AI_KEY_ENCRYPTION_SECRET` | `openssl rand -base64 48`; turns on players' own API keys |
    | `AI_ALERT_WEBHOOK_URL` | Optional Slack/Discord webhook for spending alerts |
    | `AI_MODEL` | `claude-opus-5-5` (or leave unset) |
    | `DEMO_SESSION_SECRET` | A long random string (`openssl rand -hex 32`) |

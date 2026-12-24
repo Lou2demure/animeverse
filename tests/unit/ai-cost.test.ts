@@ -3,7 +3,6 @@ import { z } from "zod";
 import { alertText, notifyAlerts } from "@/lib/ai/cost/alerts";
 import { MemoryCostGuard } from "@/lib/ai/cost/guard";
 import { cacheSavingsOf, costOf, estimateInputTokens, priceFor, worstCaseCost } from "@/lib/ai/cost/prices";
-import { decryptCredential, encryptCredential, keyHint, looksLikeAnthropicKey } from "@/lib/ai/credentials";
 import { taskConfig } from "@/lib/ai/model-config";
 import { AIOrchestrator, type AIRequestLog } from "@/lib/ai/orchestrator";
 import { supportsServerFallback } from "@/lib/ai/providers/anthropic";
@@ -35,7 +34,7 @@ function provider(opts: { id?: string; delayMs?: number; usage?: Partial<{ input
   return p;
 }
 
-function orchestrator(guard: MemoryCostGuard, p: LLMProvider, mode?: "platform" | "byok" | "local") {
+function orchestrator(guard: MemoryCostGuard, p: LLMProvider, mode?: "platform" | "local") {
   const logs: AIRequestLog[] = [];
   const ai = new AIOrchestrator({
     provider: p,
@@ -104,7 +103,7 @@ describe("cost guard + orchestrator", () => {
     const guard = new MemoryCostGuard({ freeMonthlyCredits: 10 });
     const p = provider();
     const { ai } = orchestrator(guard, p);
-    await expect(ai.run(req, { userId: "u1" })).rejects.toMatchObject({ code: "rate_limited", message: expect.stringMatching(/Not enough AI credits/) });
+    await expect(ai.run(req, { userId: "u1" })).rejects.toMatchObject({ code: "rate_limited", message: expect.stringMatching(/this month's limit/) });
     expect(p.calls()).toBe(0);
   });
 
@@ -136,12 +135,11 @@ describe("cost guard + orchestrator", () => {
     await expect(ai.run(req, { userId: "u1" })).rejects.toMatchObject({ code: "rate_limited" });
   });
 
-  it("pausing stops hosted AI but not own-key or local AI", async () => {
+  it("pausing stops hosted AI but not local AI", async () => {
     const guard = new MemoryCostGuard({ paused: true });
     await expect(orchestrator(guard, provider()).ai.run(req, { userId: "u1" })).rejects.toMatchObject({ message: expect.stringMatching(/paused/) });
-    await expect(orchestrator(guard, provider(), "byok").ai.run(req, { userId: "u1" })).resolves.toMatchObject({ mode: "byok", costUsd: 0.024 });
     await expect(orchestrator(guard, provider({ id: "local" }), "local").ai.run(req, { userId: "u1" })).resolves.toMatchObject({ mode: "local", costUsd: 0 });
-    // Own-key spend never counts against the platform.
+    // Local calls never count against the platform.
     expect(guard.platformSpend().day.spent).toBe(0);
     expect((await guard.credits("u1")).free).toBe(1000);
   });
@@ -183,12 +181,12 @@ describe("cost guard + orchestrator", () => {
     expect(guard.records.map((r) => r.status)).toEqual(["invalid_output", "ok"]);
   });
 
-  it("refuses hosted calls when the guard can't be reached, but lets own-key calls through", async () => {
+  it("refuses hosted calls when the guard can't be reached, but lets local calls through", async () => {
     const guard = new MemoryCostGuard();
     vi.spyOn(guard, "reserve").mockRejectedValue(new Error("db down"));
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(orchestrator(guard, provider()).ai.run(req, { userId: "u1" })).rejects.toMatchObject({ message: expect.stringMatching(/spending limits/) });
-    await expect(orchestrator(guard, provider(), "byok").ai.run(req, { userId: "u1" })).resolves.toBeTruthy();
+    await expect(orchestrator(guard, provider({ id: "local" }), "local").ai.run(req, { userId: "u1" })).resolves.toBeTruthy();
     err.mockRestore();
   });
 
@@ -241,25 +239,6 @@ describe("model routing and output limits", () => {
     expect(supportsServerFallback("claude-opus-5-5")).toBe(true);
     expect(supportsServerFallback("claude-sonnet-5-5")).toBe(true);
     expect(supportsServerFallback("claude-haiku-5-5")).toBe(false);
-  });
-});
-
-describe("credentials", () => {
-  const secret = "x".repeat(40);
-  const key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789";
-
-  it("round-trips a key, bound to its owner", () => {
-    const stored = encryptCredential(secret, "u1", "anthropic", key);
-    expect(stored).not.toContain("abcdefghij");
-    expect(decryptCredential(secret, "u1", "anthropic", stored)).toBe(key);
-    expect(() => decryptCredential(secret, "u2", "anthropic", stored)).toThrow();
-    expect(() => decryptCredential("y".repeat(40), "u1", "anthropic", stored)).toThrow();
-  });
-
-  it("shows only a hint and checks the format", () => {
-    expect(keyHint(key)).toBe("sk-ant-…6789");
-    expect(looksLikeAnthropicKey(key)).toBe(true);
-    expect(looksLikeAnthropicKey("sk-proj-123")).toBe(false);
   });
 });
 

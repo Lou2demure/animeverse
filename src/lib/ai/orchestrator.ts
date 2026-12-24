@@ -4,7 +4,6 @@ import type { AccessMode, CostGuard, CostPolicy } from "./cost/guard";
 import { estimateInputTokens, priceFor, worstCaseCost } from "./cost/prices";
 import { taskConfig } from "./model-config";
 import { SlidingWindowLimiter } from "./rate-limit";
-import { ONE_DAY_MS, type UsageStore } from "./usage";
 import { AIError, type LLMMessage, type LLMProvider, type StructuredRequest, type TaskModelConfig, type Usage } from "./types";
 
 export type AIRequestLog = {
@@ -52,9 +51,6 @@ type Deps = {
   mode?: AccessMode;
   /** Posted to when a spending alert fires. */
   alertWebhookUrl?: string;
-  /** Legacy per-call daily quota (used only without a guard). */
-  usage?: UsageStore;
-  dailyLimit?: number;
   logger: AIRequestLogger;
   /** Extra attempts when the model's output fails schema validation. */
   maxValidationRetries?: number;
@@ -68,7 +64,7 @@ type Deps = {
  *     corrective retry that tells the model what was wrong
  *   - request logging and usage tracking
  * Callers get typed, validated data or an AIError; they decide what to
- * persist. Nothing here writes story state.
+ * persist.
  */
 export class AIOrchestrator {
   constructor(private readonly deps: Deps) {}
@@ -117,23 +113,10 @@ export class AIOrchestrator {
       sessionId: ctx.sessionId ?? null,
       task: req.task,
       provider: provider.id,
-      model: provider.isMock ? "mock-narrator" : config.model,
+      model: provider.isMock ? "mock" : config.model,
       mode,
     };
 
-    if (!this.deps.guard && this.deps.usage && this.deps.dailyLimit && ctx.userId && !provider.isFree) {
-      let used = 0;
-      try {
-        used = await this.deps.usage.countSince(ctx.userId, ONE_DAY_MS);
-      } catch (err) {
-        // Never block play because the usage count couldn't be read; the per-minute limit still applies.
-        console.error("[ai] usage count failed", err);
-      }
-      if (used >= this.deps.dailyLimit) {
-        await safeLog(logger, { ...base, status: "rate_limited", attempts: 0, usage: null, latencyMs: 0, error: "daily limit" });
-        throw new AIError("You've reached today's limit for AI turns. It resets within 24 hours.", "rate_limited", false);
-      }
-    }
     const gate = limiter.take(ctx.userId ?? "anonymous");
     if (!gate.allowed) {
       await safeLog(logger, { ...base, status: "rate_limited", attempts: 0, usage: null, latencyMs: 0, error: null });
@@ -279,7 +262,7 @@ export class AIOrchestrator {
    * Reserves one attempt's worst-case cost. Refusals become AIError
    * rate_limited with the guard's message. If the guard itself can't be
    * reached, platform-funded calls are refused (fail closed: an unchecked
-   * call could overspend); own-key and local calls go ahead.
+   * call could overspend); local calls go ahead.
    */
   private async reserve<T>(
     req: StructuredRequest<T>,
@@ -291,14 +274,14 @@ export class AIOrchestrator {
     const guard = this.deps.guard;
     if (!guard) return { id: null, settled: false };
     const mode = this.mode;
-    // The demo storyteller costs nothing; the per-minute limiter still applies.
+    // The demo AI costs nothing; the per-minute limiter still applies.
     if (mode === "mock") return { id: null, settled: false };
     if (!ctx.userId) {
       if (mode === "platform") throw new AIError("Sign in to use hosted AI.", "rate_limited", false);
       return { id: null, settled: false };
     }
     let estUsd = 0;
-    if (mode === "platform" || mode === "byok") {
+    if (mode === "platform") {
       const policy = await this.policy();
       const schemaChars = 4000; // structured-output schema / result tool, roughly
       const inputTokens = estimateInputTokens(req.system, messages, schemaChars);

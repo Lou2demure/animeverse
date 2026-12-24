@@ -26,7 +26,6 @@ describe("DemoRepository", () => {
     expect(p.displayName).toBe("Rin S.");
     expect(p.settings.theme).toBe("light");
     expect(p.settings.textSpeed).toBe(80);
-    expect(p.settings.showRelationshipHud).toBe(false);
     await expect(
       new DemoRepository(A, "x", dir).updateProfile({ settings: { textSpeed: 9999 } }),
     ).rejects.toThrow();

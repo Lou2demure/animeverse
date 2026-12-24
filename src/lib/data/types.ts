@@ -10,16 +10,7 @@ export const userSettingsSchema = z.object({
   /** Delay before auto-advance, in ms. */
   autoAdvanceDelayMs: z.number().int().min(500).max(10000).default(2500),
   reduceMotion: z.boolean().default(false),
-  /** Relationship values are hidden by default (spec §11). */
-  showRelationshipHud: z.boolean().default(false),
   dialogueFontScale: z.number().min(0.8).max(1.5).default(1),
-  /**
-   * Which AI describes images when the user presses "Describe with AI" (the name is
-   * from when it also told stories; saved choices keep working): "default" (the server's choice), "claude" (hosted
-   * Claude, paid from the player's AI credits), "byok" (Claude on the
-   * player's own API key) or "local" (a free model on the player's computer).
-   */
-  storyteller: z.enum(["default", "claude", "byok", "local"]).default("default"),
   /** Audio preferences (volumes, toggles, mute, interface sounds). Separate from any story's audio. */
   audio: audioSettingsSchema.default(DEFAULT_AUDIO_SETTINGS),
 });
