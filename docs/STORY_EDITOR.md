@@ -9,10 +9,10 @@ Since 2026-12-23 stories are written by hand. There is no AI storyteller: writin
   - **Character dialogue**: speaker, optional expression or pose (one of the character's uploaded images; otherwise their default image), text.
   - **Scene narration**: text only, no name or portrait.
   - **Player dialogue**: text, shown under the player's name ("You" unless changed in the story settings).
-- Any block can also change the background, set who is on screen, show an illustration, or use a specific voice clip.
+- Any block can also change the background, set who is on screen, show an illustration, use a specific voice clip, or carry its own uploaded audio: a full recording of the line or a short voice clip (see [AUDIO.md](AUDIO.md#dialogue-audio-recordings-on-text-blocks)).
 - Blocks and scenes can be added anywhere, duplicated, deleted (with undo) and reordered by dragging, by keyboard or with the arrow buttons. Blocks can move to another scene.
 - Next to the script (or inside the open block on small screens) the scene is drawn as it will look. **Preview** opens the real player over the editor, from any block or scene, with unsaved changes included.
-- The player (`/play/[id]`) shows one line per click, Space or Enter, scene after scene, and remembers where the reader stopped. Stories are linear: no choices, no branches.
+- The player (`/play/[id]`) shows one line per click, Space or Enter, scene after scene (Back or ← goes to the previous line), and remembers where the reader stopped. Stories are linear: no choices, no branches.
 
 ## Rules for what is on screen
 

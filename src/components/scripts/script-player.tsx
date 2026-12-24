@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Eye, FastForward, History, Pause, PencilLine, Play, RotateCcw } from "lucide-react";
+import { ArrowLeft, ChevronLeft, Eye, FastForward, History, Pause, PencilLine, Play, RotateCcw } from "lucide-react";
 import { AudioMenuButton } from "@/components/audio/audio-menu-button";
 import { CharacterVoice, type VoiceLibrary } from "@/components/audio/character-voice";
+import { BlockAudio, BlockAudioControl } from "@/components/audio/dialogue-audio";
 import { SceneAudio } from "@/components/audio/scene-audio";
 import { VnScene } from "@/components/scene/vn-scene";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -51,7 +52,8 @@ export function ScriptPlayer({
 }) {
   const lines = compiled.lines;
   // The index one past the last line is the end card.
-  const [state, setState] = useState(() => ({ i: Math.min(startIndex, lines.length), revealed: false, run: 0 }));
+  // `visit` counts every move, so a block's audio plays again only when the reader comes back to it.
+  const [state, setState] = useState(() => ({ i: Math.min(startIndex, lines.length), revealed: false, run: 0, visit: 0 }));
   const [auto, setAuto] = useState(false);
   const [backlog, setBacklog] = useState(false);
   const atEnd = state.i >= lines.length;
@@ -59,9 +61,17 @@ export function ScriptPlayer({
   const cps = settings.reduceMotion ? 0 : settings.textSpeed;
   const revealed = atEnd || state.revealed || cps <= 0;
 
-  const go = useCallback((i: number) => setState((s) => ({ ...s, i: Math.max(0, Math.min(lines.length, i)), revealed: false })), [lines.length]);
+  const go = useCallback(
+    (i: number) =>
+      setState((s) => {
+        const next = Math.max(0, Math.min(lines.length, i));
+        return next === s.i ? s : { ...s, i: next, revealed: false, visit: s.visit + 1 };
+      }),
+    [lines.length],
+  );
   const reveal = useCallback(() => setState((s) => ({ ...s, revealed: true })), []);
-  const restart = useCallback(() => setState((s) => ({ i: 0, revealed: false, run: s.run + 1 })), []);
+  const restart = useCallback(() => setState((s) => ({ i: 0, revealed: false, run: s.run + 1, visit: s.visit + 1 })), []);
+  const back = useCallback(() => go(Math.min(state.i, lines.length) - 1), [go, state.i, lines.length]);
   const advance = useCallback(() => {
     if (!revealed) reveal();
     else if (!atEnd) go(state.i + 1);
@@ -72,10 +82,10 @@ export function ScriptPlayer({
   };
 
   // Space / Enter / → advance, unless a control or dialog has focus. Escape leaves the preview.
-  const latest = useRef({ advance, exit: () => {} });
+  const latest = useRef({ advance, back, exit: () => {} });
   useEffect(() => {
-    latest.current = { advance, exit: () => preview?.onExit(cur?.blockId ?? null) };
-  }, [advance, preview, cur]);
+    latest.current = { advance, back, exit: () => preview?.onExit(cur?.blockId ?? null) };
+  }, [advance, back, preview, cur]);
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement | null;
@@ -85,16 +95,20 @@ export function ScriptPlayer({
       if (e.key === " " || e.key === "Enter" || e.key === "ArrowRight") {
         e.preventDefault();
         latest.current.advance();
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        latest.current.back();
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Auto-play: moves on once a line is fully shown and the voice has finished.
+  // Auto-play: moves on once a line is fully shown and its voice or recording has finished.
   useEffect(() => {
     if (!auto || !revealed || atEnd || backlog) return;
-    const t = setTimeout(() => latest.current.advance(), Math.max(settings.autoAdvanceDelayMs, getAudioEngine().voiceRemainingMs() + 300));
+    const engine = getAudioEngine();
+    const t = setTimeout(() => latest.current.advance(), Math.max(settings.autoAdvanceDelayMs, engine.voiceRemainingMs() + 300, engine.lineRemainingMs() + 300));
     return () => clearTimeout(t);
   }, [auto, revealed, atEnd, backlog, settings.autoAdvanceDelayMs, state.i]);
 
@@ -105,6 +119,9 @@ export function ScriptPlayer({
       for (const src of [l.stage.background.src, l.stage.illustration?.src, ...l.stage.characters.map((c) => c.image?.src)]) if (src) srcs.add(src);
     }
     for (const src of srcs) new Image().src = src;
+    // Only the next couple of blocks' audio is fetched ahead; the rest loads as the reader gets there.
+    const sounds = lines.slice(state.i + 1, state.i + 3).flatMap((l) => (l.blockAudio ? [l.blockAudio.src] : []));
+    getAudioEngine().preloadLines(sounds);
   }, [lines, state.i]);
 
   // Remember the place, once the reader has moved.
@@ -170,6 +187,9 @@ export function ScriptPlayer({
           >
             <span className="hidden sm:inline">{auto ? "Pause" : "Auto"}</span>
           </Button>
+          <Button variant="secondary" size="sm" icon={<ChevronLeft className="h-4 w-4" />} onClick={back} disabled={state.i === 0} aria-label="Previous line">
+            <span className="hidden sm:inline">Back</span>
+          </Button>
           <Button variant="secondary" size="sm" icon={<FastForward className="h-4 w-4" />} onClick={skipScene} disabled={atEnd} aria-label="Skip to the next scene">
             <span className="hidden sm:inline">Skip</span>
           </Button>
@@ -210,7 +230,9 @@ export function ScriptPlayer({
             onReveal={reveal}
           />
           <SceneAudio audio={cur.audio} sceneKey={cur.audioKey} />
-          <CharacterVoice line={cur.line} lineKey={`${state.run}:${cur.blockId}`} voices={voices} />
+          {/* A block's own recording or clip replaces the automatic character voice. */}
+          <CharacterVoice line={cur.line} lineKey={`${state.run}:${state.visit}:${cur.blockId}`} voices={voices} silent={!!cur.blockAudio} />
+          <BlockAudio audio={cur.blockAudio} lineKey={`${state.run}:${state.visit}:${cur.blockId}`} />
           <div className="mx-auto grid w-full gap-3 sm:w-[min(100%,calc((100dvh-9rem)*16/9))]" data-testid="below-scene">
             {atEnd ? (
               <div className="vn-panel rounded-2xl px-6 py-6 text-center" data-testid="story-end" role="status">
@@ -232,7 +254,10 @@ export function ScriptPlayer({
                 </div>
               </div>
             ) : (
-              <p className="py-2 text-center text-xs text-ink-faint">Click or tap the scene to continue</p>
+              <>
+                {cur.blockAudio && <BlockAudioControl audio={cur.blockAudio} lineKey={`${state.run}:${state.visit}:${cur.blockId}`} />}
+                <p className="py-2 text-center text-xs text-ink-faint">Click or tap the scene to continue</p>
+              </>
             )}
           </div>
         </>

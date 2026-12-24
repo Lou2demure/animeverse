@@ -63,9 +63,29 @@ Short voice clips ("barks") that play now and then while a character speaks, lik
 
 **Not included.** Duplicating a character doesn't copy its voice clips (the copy starts with an empty voice library).
 
+## Dialogue audio (recordings on text blocks)
+
+The creator's own recordings, attached to single blocks in the script editor. No text-to-speech, no AI: every file is uploaded by the creator.
+
+**Two uses, one per block.** A **full dialogue recording** is the whole line spoken; a **short voice clip** is a laugh, gasp, sigh, greeting or other short reaction that goes with the text. Any block type can have one (dialogue, narration, player). Either one replaces the automatic character voice for that block, so the two never play together.
+
+**In the editor.** An open block shows "Audio for this block (optional)": Add audio (MP3, WAV, OGG or M4A), hear the chosen file before attaching it, pick the use, Attach. An attached file shows its name and length, plays and pauses, can switch use, be replaced (the new file is previewed first) or removed. Closed blocks show a small "Recording: name" or "Voice clip: name" line. The block only stores `audio: { assetId, kind }` in the script (`story_scripts.content`), saved with every other change; the editor's preview plays it too.
+
+**Where the files live.** Like every other sound: an `audio_assets` row (category `dialogue`, migration 0026) and a file in the private `audio-assets` bucket, through the same upload checks (real file type, size, duplicates, signed direct upload on Supabase). They stay out of the Audio library and count toward the same 250 MB audio total; limits are 15 MB per file and 3,000 files (`MAX_DIALOGUE_AUDIO_FILES`). Uploading the same file twice reuses it. Removing or replacing a block's audio, or deleting a story, never deletes the file at once (undo, and other blocks may share it): `pruneDialogueAudio` deletes files no story uses once they are more than a day old (`DIALOGUE_AUDIO_GRACE_MS`). It runs after the editor opens and after a story is deleted, using `dialogue_audio_in_use()`.
+
+**Playback** (`AudioEngine.playLine`, `src/components/audio/dialogue-audio.tsx`):
+
+- The audio starts as its block appears. Each visit of a block plays once: re-renders, the backlog, the Audio menu and the like never restart it. Coming back to the block (Back, Restart, Play again) plays it again.
+- One at a time. The next block stops a recording (a short fade). A short clip may finish over a following block that has no audio of its own; a block with its own audio always stops the previous one.
+- Auto-play waits for the recording or clip to finish. Rapid clicking cuts each one short.
+- Only the next two blocks' files are fetched ahead; the rest load as the reader gets there.
+- If the browser refuses sound before the first click, the block shows "Press play to hear this line." with a Play button, and the next click anywhere that doesn't move on plays it. A file that fails to load shows a short note and the story carries on.
+- Its own channel, **Dialogue audio**: on/off and volume in Settings → Sound and music and in the player's Audio menu, under the master volume and mute, independent of music, effects, ambience and character voices.
+
 ## Tests
 
 - `tests/unit/audio.test.ts`: file sniffing, scene audio parsing and resolution, settings, replay frame compatibility, and the upload service (dedupe, limits, replace, delete) on demo storage.
 - `supabase/tests/audio_test.sql`: table constraints, scenario save/duplicate of audio, and owner-only access to rows and files.
 - `tests/unit/voice.test.ts`, `supabase/tests/voice_test.sql`, `tests/e2e/voice.spec.ts`: character voices (emotion mapping, random choice without repeats, frequencies, manual choices, settings, storage rules, the editor, the player, skip/auto and rapid advance).
+- `tests/unit/dialogue-audio.test.ts`, `supabase/tests/dialogue_audio_test.sql`, `tests/e2e/dialogue-audio.spec.ts`: dialogue audio (format, compile, settings, storage, cleanup, the editor's upload/preview/replace/remove, playback once per visit, revisits, the settings, the autoplay fallback, persistence, and no path to the AI).
 - `tests/e2e/audio.spec.ts`: library upload/preview/edit/replace/delete, scene assignment, music following the scene with crossfades and no restarts, mute and volume, persistence after reload, interface sounds, the autoplay gate, and a story without audio.

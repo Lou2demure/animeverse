@@ -452,10 +452,22 @@ export class DemoRepository implements DataRepository {
     return a ? normAudio(a) : null;
   }
 
-  async findAudioAssetByHash(contentHash: string, scope: { characterId: string | null }) {
+  async findAudioAssetByHash(contentHash: string, scope: { characterId: string | null; dialogue?: boolean }) {
     const d = await this.read();
-    const a = (d.audio ?? []).map(normAudio).find((x) => x.contentHash === contentHash && x.characterId === scope.characterId);
+    const a = (d.audio ?? [])
+      .map(normAudio)
+      .find((x) => x.contentHash === contentHash && x.characterId === scope.characterId && (x.category === "dialogue") === !!scope.dialogue);
     return a ?? null;
+  }
+
+  async dialogueAudioInUse() {
+    const d = await this.read();
+    const ids = new Set<string>();
+    for (const s of d.scripts ?? []) {
+      const content = s.content as { scenes?: { blocks?: { audio?: { assetId?: unknown } }[] }[] } | null;
+      for (const sc of content?.scenes ?? []) for (const b of sc.blocks ?? []) if (typeof b.audio?.assetId === "string") ids.add(b.audio.assetId);
+    }
+    return [...ids];
   }
 
   async addAudioAsset(file: StoredAudioFile, meta: AudioMeta) {

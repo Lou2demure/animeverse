@@ -1,6 +1,7 @@
 import "server-only";
 import type { CastOption } from "@/components/scenarios/scenario-sections";
 import type { VisualLibrary } from "@/components/scenarios/scenario-visuals";
+import { isLibrarySound } from "@/lib/audio/schemas";
 import type { DataRepository } from "@/lib/data/repository";
 import { DEFAULT_CHARACTER_DISPLAY } from "@/lib/visuals/display";
 
@@ -28,7 +29,7 @@ export async function getVisualLibrary(repo: DataRepository): Promise<VisualLibr
     repo.listLibraryAssets("illustration"),
     repo.listAllCharacterImages(),
     // null until the audio migration is applied: the editor then says so instead of failing.
-    repo.listAudioAssets().then((a) => a.filter((x) => x.category !== "voice")).catch((err) => {
+    repo.listAudioAssets().then((a) => a.filter(isLibrarySound)).catch((err) => {
       console.error("[scenarios] audio library unavailable", err);
       return null;
     }),

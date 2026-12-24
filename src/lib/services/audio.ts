@@ -8,6 +8,8 @@ import {
   MAX_AUDIO_DURATION_MS,
   MAX_AUDIO_FILES,
   MAX_AUDIO_TOTAL_BYTES,
+  MAX_DIALOGUE_AUDIO_FILES,
+  DIALOGUE_AUDIO_GRACE_MS,
   MAX_VOICE_BYTES,
   MAX_VOICE_CLIPS_PER_CHARACTER,
   audioMetaSchema,
@@ -52,13 +54,13 @@ function clampDuration(ms: unknown): number | null {
 
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
-type Scope = { voice: boolean; characterId: string | null };
+type Scope = { voice: boolean; dialogue: boolean; characterId: string | null };
 
-/** Library sound or one character's voice clip: decides limits and duplicate checks. */
+/** Library sound, one character's voice clip, or a text block's dialogue audio: decides limits and duplicate checks. */
 function scopeOf(meta: Partial<AudioMeta> | undefined, replacing?: AudioAsset | null): Scope {
-  if (replacing) return { voice: replacing.category === "voice", characterId: replacing.characterId };
+  if (replacing) return { voice: replacing.category === "voice", dialogue: replacing.category === "dialogue", characterId: replacing.characterId };
   const voice = meta?.category === "voice";
-  return { voice, characterId: voice ? (meta?.characterId ?? null) : null };
+  return { voice, dialogue: meta?.category === "dialogue", characterId: voice ? (meta?.characterId ?? null) : null };
 }
 
 function sizeError(size: number, scope?: Scope): string | null {
@@ -86,7 +88,11 @@ async function checkQuota(ctx: Ctx, size: number, replacing?: AudioAsset, scope?
     if (clips >= MAX_VOICE_CLIPS_PER_CHARACTER) {
       throw new UserFacingError(`A character can have up to ${MAX_VOICE_CLIPS_PER_CHARACTER} voice clips. Delete some to make room.`);
     }
-  } else if (!replacing && all.filter((a) => a.category !== "voice").length >= MAX_AUDIO_FILES) {
+  } else if (!replacing && scope?.dialogue) {
+    if (all.filter((a) => a.category === "dialogue").length >= MAX_DIALOGUE_AUDIO_FILES) {
+      throw new UserFacingError(`You can keep up to ${MAX_DIALOGUE_AUDIO_FILES} dialogue recordings. Remove audio from blocks you no longer need; unused files are cleared after a day.`);
+    }
+  } else if (!replacing && all.filter((a) => a.category !== "voice" && a.category !== "dialogue").length >= MAX_AUDIO_FILES) {
     throw new UserFacingError(`You can keep up to ${MAX_AUDIO_FILES} sounds. Delete some you no longer use to make room.`);
   }
   const used = all.reduce((n, a) => n + a.byteSize, 0) - (replacing?.byteSize ?? 0);
@@ -247,11 +253,14 @@ export async function deleteAudio(ctx: Ctx, id: string) {
 export async function audioUsage(ctx: Ctx) {
   const all = await ctx.repo.listAudioAssets();
   const voice = all.filter((a) => a.category === "voice");
+  const dialogue = all.filter((a) => a.category === "dialogue");
   return {
-    files: all.length - voice.length,
+    files: all.length - voice.length - dialogue.length,
     bytes: all.reduce((n, a) => n + a.byteSize, 0),
     voiceClips: voice.length,
     voiceBytes: voice.reduce((n, a) => n + a.byteSize, 0),
+    dialogueFiles: dialogue.length,
+    dialogueBytes: dialogue.reduce((n, a) => n + a.byteSize, 0),
     maxFiles: MAX_AUDIO_FILES,
     maxBytes: MAX_AUDIO_TOTAL_BYTES,
   };
@@ -264,4 +273,26 @@ export async function voiceFilesOf(ctx: Ctx, characterId: string): Promise<strin
 
 export async function removeAudioFiles(keys: string[]) {
   if (keys.length) await getFileStorage().remove(BUCKET, keys).catch((e) => console.error("[audio] orphaned files", e));
+}
+
+/**
+ * Deletes dialogue audio that no block of any of the user's stories uses
+ * any more, once it is older than a day (removing or replacing a block's
+ * audio, or deleting a story, keeps the file for undo and for other blocks
+ * that share it). Runs when the editor opens and after a story is deleted.
+ * Best effort: a failure is logged and nothing else is affected.
+ */
+export async function pruneDialogueAudio(ctx: Ctx, now = Date.now()): Promise<number> {
+  try {
+    const files = await ctx.repo.listAudioAssets("dialogue");
+    if (!files.length) return 0;
+    const used = new Set(await ctx.repo.dialogueAudioInUse());
+    const unused = files.filter((a) => !used.has(a.id) && now - Date.parse(a.createdAt) > DIALOGUE_AUDIO_GRACE_MS);
+    for (const a of unused) await ctx.repo.deleteAudioAsset(a.id);
+    await removeAudioFiles(unused.map((a) => a.storagePath));
+    return unused.length;
+  } catch (err) {
+    console.warn("[audio] dialogue audio cleanup skipped", err);
+    return 0;
+  }
 }

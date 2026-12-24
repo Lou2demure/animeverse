@@ -55,7 +55,8 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
   const allImages = Object.values(imagesByCharacter).flat();
   // Character voice clips live in the character editor; they only count toward storage here.
   const library = audio.assets.filter(isLibrarySound);
-  const voiceClips = audio.assets.filter((a) => !isLibrarySound(a));
+  const voiceClips = audio.assets.filter((a) => a.category === "voice");
+  const dialogueFiles = audio.assets.filter((a) => a.category === "dialogue");
   const files = allImages.length + backgrounds.length + illustrations.length + audio.assets.length;
   const bytes = [...allImages, ...backgrounds, ...illustrations].reduce((n, a) => n + (a.byteSize ?? 0), 0) + audio.assets.reduce((n, a) => n + a.byteSize, 0);
   const counts: Record<TabId, number> = {
@@ -162,6 +163,8 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
               bytes: audio.assets.reduce((n, a) => n + a.byteSize, 0),
               voiceClips: voiceClips.length,
               voiceBytes: voiceClips.reduce((n, a) => n + a.byteSize, 0),
+              dialogueFiles: dialogueFiles.length,
+              dialogueBytes: dialogueFiles.reduce((n, a) => n + a.byteSize, 0),
               maxFiles: MAX_AUDIO_FILES,
               maxBytes: MAX_AUDIO_TOTAL_BYTES,
             }}

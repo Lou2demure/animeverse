@@ -138,7 +138,7 @@ function toAudioAsset(row: unknown): AudioAsset {
   return {
     id: r.id as string,
     name: r.name as string,
-    category: (["music", "ui", "ambience", "voice"].includes(r.category as string) ? r.category : "music") as StoredAudioCategory,
+    category: (["music", "ui", "ambience", "voice", "dialogue"].includes(r.category as string) ? r.category : "music") as StoredAudioCategory,
     tags: (r.tags as string[]) ?? [],
     characterId: (r.character_id as string | null | undefined) ?? null,
     emotion: isVoiceEmotion(r.voice_emotion) ? r.voice_emotion : null,
@@ -757,9 +757,10 @@ export class SupabaseRepository implements DataRepository {
     return data ? toAudioAsset(data) : null;
   }
 
-  async findAudioAssetByHash(contentHash: string, scope: { characterId: string | null }) {
+  async findAudioAssetByHash(contentHash: string, scope: { characterId: string | null; dialogue?: boolean }) {
     const data = await this.audioRows((cols) => {
       let q = this.db.from("audio_assets").select(cols).eq("owner_id", this.userId).eq("content_hash", contentHash);
+      q = scope.dialogue ? q.eq("category", "dialogue") : q.neq("category", "dialogue");
       if (cols === AUDIO_COLS) q = scope.characterId ? q.eq("character_id", scope.characterId) : q.is("character_id", null);
       return q.limit(1).maybeSingle();
     }, "Load sound");
@@ -777,6 +778,7 @@ export class SupabaseRepository implements DataRepository {
     if (error?.code === "23503") throw new NotFoundError("Character");
     if (isMissingColumn(error) || error?.code === "23514") {
       if (m.category === "voice") throw new UserFacingError("Character voices need a database update (migration 0024) before clips can be added.");
+      if (m.category === "dialogue") throw new UserFacingError("Dialogue audio needs a database update (migration 0026) before recordings can be attached.");
     }
     if (error || !data) fail("Add sound", error);
     return toAudioAsset(data);
@@ -792,6 +794,12 @@ export class SupabaseRepository implements DataRepository {
     const { data, error } = await this.db.from("audio_assets").update(update).eq("id", id).eq("owner_id", this.userId).select("id");
     if (error) fail("Update sound", error);
     if (!data?.length) throw new NotFoundError("Sound");
+  }
+
+  async dialogueAudioInUse() {
+    const { data, error } = await this.db.rpc("dialogue_audio_in_use");
+    if (error) fail("List dialogue audio in use", error);
+    return ((data as unknown[]) ?? []).map((r) => (typeof r === "string" ? r : String((r as { dialogue_audio_in_use?: unknown }).dialogue_audio_in_use ?? ""))).filter(Boolean);
   }
 
   async listVoiceClips(characterIds?: string[]) {

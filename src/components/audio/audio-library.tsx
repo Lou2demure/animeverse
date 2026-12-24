@@ -31,7 +31,7 @@ import { useAudio } from "./use-audio";
 
 type UploadItem = { name: string; status: "uploading" | "done" | "error"; note?: string };
 
-export const CHANNEL_OF: Record<StoredAudioCategory, AudioChannel> = { music: "music", ui: "sfx", ambience: "ambience", voice: "voice" };
+export const CHANNEL_OF: Record<StoredAudioCategory, AudioChannel> = { music: "music", ui: "sfx", ambience: "ambience", voice: "voice", dialogue: "dialogue" };
 
 /** Opens a file picker for sound files. */
 export function pickAudioFiles(multiple: boolean): Promise<File[]> {
@@ -85,7 +85,7 @@ export function AudioLibrary({
   usage,
 }: {
   assets: AudioAsset[];
-  usage: { files: number; bytes: number; voiceClips?: number; voiceBytes?: number; maxFiles: number; maxBytes: number };
+  usage: { files: number; bytes: number; voiceClips?: number; voiceBytes?: number; dialogueFiles?: number; dialogueBytes?: number; maxFiles: number; maxBytes: number };
 }) {
   const router = useRouter();
   const [filter, setFilter] = useState<AudioCategory | "">("");
@@ -146,6 +146,11 @@ export function AudioLibrary({
           {!!usage.voiceClips && (
             <p className="mt-1 text-ink-faint" data-testid="audio-usage-voice">
               Includes {usage.voiceClips} character voice clip{usage.voiceClips === 1 ? "" : "s"} ({formatBytes(usage.voiceBytes ?? 0)})
+            </p>
+          )}
+          {!!usage.dialogueFiles && (
+            <p className="mt-1 text-ink-faint" data-testid="audio-usage-dialogue">
+              Includes {usage.dialogueFiles} dialogue recording{usage.dialogueFiles === 1 ? "" : "s"} attached to story lines ({formatBytes(usage.dialogueBytes ?? 0)})
             </p>
           )}
         </div>
