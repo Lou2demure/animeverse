@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addBlock, chooseFile, clickOn, createScenario, enterDemo, shownLine, waitSaved, writeStory } from "./helpers";
+import { addBlock, chooseFile, clickOn, createCharacter, createScenario, enterDemo, shownLine, waitSaved, writeStory } from "./helpers";
 
 /**
  * Dialogue audio: recordings and short voice clips the creator uploads for
@@ -9,7 +9,6 @@ import { addBlock, chooseFile, clickOn, createScenario, enterDemo, shownLine, wa
 
 type Inspect = {
   status: string;
-  voiceLog: string[];
   ui: string[];
   line: { id: string; kind: string; key: string; volume: number; paused: boolean } | null;
   lineState: { key: string; id: string; state: string } | null;
@@ -20,7 +19,6 @@ type Inspect = {
 const inspect = (page: Page) =>
   page.evaluate(() => (window as unknown as { __animeverseAudio?: { inspect(): unknown } }).__animeverseAudio?.inspect() ?? null) as Promise<Inspect | null>;
 const lineLog = async (page: Page) => (await inspect(page))?.lineLog ?? [];
-const voiceLog = async (page: Page) => (await inspect(page))?.voiceLog ?? [];
 
 async function attach(block: Locator, page: Page, n: number, file: string, kind: "Full dialogue recording" | "Short voice clip") {
   await chooseFile(page, block.getByRole("button", { name: `Add audio to block ${n}` }), file);
@@ -46,19 +44,10 @@ test.describe("Dialogue audio on text blocks", () => {
     });
 
     await enterDemo(page, "Rin");
-    // Kobato also has an automatic voice clip, to show a block's own audio takes its place.
-    await page.goto("/characters/new");
-    await page.getByLabel("Name", { exact: true }).fill("Kobato Hasegawa");
-    await page.getByRole("button", { name: "Create character" }).click();
-    await expect(page).toHaveURL(/\/characters\/[0-9a-f-]{36}\/edit/);
-    const kobato = /characters\/([0-9a-f-]{36})/.exec(page.url())![1];
-    await page.goto(`/characters/${kobato}/edit?tab=voice`);
-    await chooseFile(page, page.getByRole("button", { name: "Add Normal clips" }), "kobato-normal-1.wav");
-    await expect(page.getByTestId("voice-clip")).toHaveCount(1);
+    await createCharacter(page, "Kobato Hasegawa");
     await page.goto("/settings");
-    await page.getByTestId("audio-settings").locator("#voice-frequency").selectOption("every");
-    await expect(page.getByTestId("audio-settings").getByText("Saved", { exact: true })).toBeVisible({ timeout: 5_000 });
-    // The settings page shows the new channel next to the others.
+    // Character voices are gone; dialogue audio has its own channel.
+    await expect(page.locator("#vol-voice")).toHaveCount(0);
     await expect(page.getByRole("checkbox", { name: "Dialogue audio on" })).toBeChecked();
     await expect(page.locator("#vol-dialogue")).toHaveValue("100");
 
@@ -79,8 +68,6 @@ test.describe("Dialogue audio on text blocks", () => {
     await pending.getByRole("button", { name: "Attach" }).click();
     await expect(b1.getByTestId("block-audio-name")).toHaveText("kobato greeting");
     await expect(b1.getByTestId("block-audio-editor")).toHaveAttribute("data-kind", "recording");
-    // The automatic voice choice gives way to the block's own audio.
-    await expect(b1.getByTestId("line-voice")).toHaveCount(0);
     const greeting = (await b1.getByTestId("block-audio-editor").getAttribute("data-attached"))!;
     await b1.getByRole("button", { name: "Play kobato greeting" }).click();
     await expect.poll(async () => (await inspect(page))?.preview?.src ?? "").toContain("/api/files/audio-assets/");
@@ -130,11 +117,10 @@ test.describe("Dialogue audio on text blocks", () => {
     await expect(player).toBeVisible();
     // A click that doesn't move on (where the browser wants one before sound) never skips the line's audio.
     await page.getByRole("heading", { level: 1 }).click();
-    // 1. The recording plays as the line appears, and no automatic voice plays over it.
+    // 1. The recording plays as the line appears.
     await expect.poll(async () => (await inspect(page))?.line?.id).toBe(greeting);
     await expect(page.getByTestId("block-audio")).toHaveAttribute("data-state", "playing");
     expect(await lineLog(page)).toEqual([`recording:${greeting}`]);
-    expect(await voiceLog(page)).toEqual([]);
     // Only the next blocks' audio is fetched ahead.
     expect((await inspect(page))!.linePreloads).toHaveLength(1);
     // 2. Re-rendering (opening and closing the backlog, the sound menu) never restarts it.
@@ -150,12 +136,11 @@ test.describe("Dialogue audio on text blocks", () => {
     expect((await shownLine(page)).text).toBe("She laughs.");
     await expect.poll(async () => (await inspect(page))?.line?.id).toBe(laugh);
     expect(await lineLog(page)).toEqual([`recording:${greeting}`, `clip:${laugh}`]);
-    // 4. A block without audio plays nothing of its own; Kobato's automatic voice is back on his next line.
+    // 4. A block without audio plays nothing of its own.
     await clickOn(page);
     await expect(page.getByTestId("block-audio")).toHaveCount(0);
     await clickOn(page);
     expect((await shownLine(page)).text).toBe("See you after class.");
-    await expect.poll(async () => (await voiceLog(page)).length).toBe(1);
     expect(await lineLog(page)).toHaveLength(2);
 
     // 5. Coming back to a block on purpose plays it again.
@@ -180,7 +165,6 @@ test.describe("Dialogue audio on text blocks", () => {
     await audioMenu(async (d) => {
       // The other channels are untouched.
       await expect(d.locator("#vol-music")).toHaveValue("70");
-      await expect(d.locator("#vol-voice")).toHaveValue("90");
       await d.getByRole("checkbox", { name: "Dialogue audio on" }).uncheck({ force: true });
     });
     // Interface sounds still play (the menu buttons).

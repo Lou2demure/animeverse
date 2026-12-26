@@ -96,11 +96,11 @@ describe("dialogue audio settings", () => {
     expect(audioSettingsSchema.parse({ dialogue: 9, dialogueEnabled: "yes" })).toMatchObject({ dialogue: 1, dialogueEnabled: true });
   });
 
-  it("are independent of music, effects, environment and character voices", () => {
+  it("are independent of music, effects and environment", () => {
     const s = { ...DEFAULT_AUDIO_SETTINGS, master: 1, dialogue: 0.5 };
     expect(channelVolume(s, "dialogue")).toBe(0.5);
     expect(channelVolume({ ...s, dialogueEnabled: false }, "dialogue")).toBe(0);
-    for (const other of ["music", "sfx", "ambience", "voice"] as const) {
+    for (const other of ["music", "sfx", "ambience"] as const) {
       expect(channelVolume({ ...s, dialogueEnabled: false, dialogue: 0 }, other)).toBe(channelVolume(s, other));
       expect(channelVolume({ ...s, [`${other}Enabled`]: false }, "dialogue")).toBe(0.5);
     }

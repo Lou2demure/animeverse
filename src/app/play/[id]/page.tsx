@@ -5,7 +5,6 @@ import { ReplayScreen } from "@/components/replay/replay-screen";
 import { PlayScript } from "@/components/scripts/play-script";
 import { ButtonLink } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/panel";
-import { voiceClipsByCharacter } from "@/lib/audio/schemas";
 import { requireSession } from "@/lib/auth/session";
 import { loadScriptAssets } from "@/lib/scripts/catalog";
 import { parseScript, ScriptUnreadableError } from "@/lib/scripts/format";
@@ -42,7 +41,6 @@ export default async function PlayPage({ params, searchParams }: PageProps<"/pla
           key={`${id}:${script.revision}:${fromStart ? "start" : "continue"}`}
           script={script}
           catalog={assets.catalog}
-          voices={assets.voices}
           dialogueAudio={assets.dialogueAudio}
           settings={profile.settings}
           fromStart={fromStart}
@@ -57,7 +55,6 @@ export default async function PlayPage({ params, searchParams }: PageProps<"/pla
   const live = await repo.findLiveRecording(id);
   if (live?.status === "completed" && live.turns.length >= legacy.recording.turnCount) redirect(`/replay/${live.id}${fromStart ? "?from=start" : ""}`);
   if (!legacy.recording.frames.length) return <Notice title="This story was never started" body="It was created with the old AI storyteller and has no scenes to show." />;
-  const voiceClips = await repo.listVoiceClips(legacy.recording.header.cast.map((c) => c.characterId)).catch(() => []);
   return (
     <>
       <AudioRoot settings={profile.settings.audio} />
@@ -67,7 +64,6 @@ export default async function PlayPage({ params, searchParams }: PageProps<"/pla
         problems={legacy.problems}
         settings={profile.settings}
         fromStart={fromStart}
-        voices={voiceClipsByCharacter(voiceClips)}
         readOnly
       />
     </>

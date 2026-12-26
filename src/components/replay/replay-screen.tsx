@@ -13,9 +13,6 @@ import { resetReplayAction, saveReplayPositionAction } from "@/lib/replay/action
 import { PLAYBACK_SPEEDS, frameAudio, stageForLine, type Recording, type ReplayPosition } from "@/lib/replay/format";
 import { AudioMenuButton } from "@/components/audio/audio-menu-button";
 import { SceneAudio } from "@/components/audio/scene-audio";
-import { CharacterVoice, LineVoiceControl, type VoiceLibrary } from "@/components/audio/character-voice";
-import { getAudioEngine } from "@/lib/audio/engine";
-import { assignRecordingLineVoiceAction } from "@/lib/voice/actions";
 import { buildPlaylist, findPosition, lineFor, nextSceneIndex } from "@/lib/replay/playlist";
 import { ENDING_LABEL } from "@/lib/story/types";
 import { cn } from "@/lib/utils/cn";
@@ -24,7 +21,7 @@ import { PLAYER_NAME_COLOR } from "@/lib/visuals/display";
 /**
  * Replay Mode. Plays a saved recording of an old AI story in the same visual
  * novel scene as every other story, from saved lines only. Its only server
- * calls save the reading position (and a voice picked for a line); with
+ * calls save the reading position; with
  * `readOnly` it makes none, for stories that have no complete recording to
  * save anything into.
  */
@@ -33,15 +30,12 @@ export function ReplayScreen({
   problems,
   settings,
   fromStart,
-  voices = {},
   readOnly = false,
 }: {
   recording: Recording;
   problems: string[];
   settings: UserSettings;
   fromStart: boolean;
-  /** The cast's voice clips. */
-  voices?: VoiceLibrary;
   readOnly?: boolean;
 }) {
   const frames = recording.frames;
@@ -61,11 +55,7 @@ export function ReplayScreen({
   const item = items[state.i] ?? items[last];
   const shown = lineFor(items, frames, state.i);
   const frame = shown?.frame ?? frames[0];
-  // Voice choices made on this screen show at once (saved into the recording in the background).
-  const [voiceChoice, setVoiceChoice] = useState<Record<string, string | null>>({});
-  const lineId = `${frame.turn}:${shown?.lineIndex ?? 0}`;
-  const shownLine = shown?.line;
-  const line = useMemo(() => (shownLine && lineId in voiceChoice ? { ...shownLine, voiceClipId: voiceChoice[lineId] } : shownLine), [shownLine, lineId, voiceChoice]);
+  const line = shown?.line;
   const revealed = item.type !== "line" || state.revealed >= state.i;
   const atEnd = state.i >= last;
   const cps = settings.reduceMotion ? 0 : Math.round(settings.textSpeed * speed);
@@ -116,7 +106,7 @@ export function ReplayScreen({
   useEffect(() => {
     if (!auto || !revealed || atEnd || backlog) return;
     // Let a character finish speaking before moving on.
-    const wait = Math.max((settings.autoAdvanceDelayMs * (item.type === "chapter" ? 1.5 : 1)) / speed, getAudioEngine().voiceRemainingMs() + 300);
+    const wait = (settings.autoAdvanceDelayMs * (item.type === "chapter" ? 1.5 : 1)) / speed;
     const t = setTimeout(() => advanceRef.current(), wait);
     return () => clearTimeout(t);
   }, [auto, revealed, atEnd, backlog, item.type, speed, settings.autoAdvanceDelayMs, state.i]);
@@ -262,21 +252,7 @@ export function ReplayScreen({
       />
 
       <SceneAudio audio={sceneAudio} sceneKey={stage.locationId ?? `scene-${sceneNo}`} />
-      <CharacterVoice line={item.type === "line" ? line : undefined} lineKey={`${recording.id}:${lineId}:${item.type}`} voices={voices} />
-
       <div className="mx-auto grid w-full gap-3 sm:w-[min(100%,calc((100dvh-9rem)*16/9))]" data-testid="below-scene">
-        {!readOnly && item.type === "line" && line?.speakerId && (
-          <LineVoiceControl
-            line={line}
-            clips={voices[line.speakerId] ?? []}
-            onAssign={async (clipId) => {
-              const key = lineId;
-              const res = await assignRecordingLineVoiceAction(recording.id, frame.turn, shown?.lineIndex ?? 0, clipId);
-              if (res.ok) setVoiceChoice((v) => ({ ...v, [key]: clipId }));
-              return res;
-            }}
-          />
-        )}
         {item.type === "chapter" && frame.changes.chapterEnd ? (
           <div className="vn-panel rounded-2xl px-6 py-5 text-center" data-testid="chapter-card" role="status">
             <p className="text-xs uppercase tracking-[0.3em] text-accent">Chapter {frame.chapter?.index ?? ""} complete</p>

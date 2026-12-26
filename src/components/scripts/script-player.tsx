@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronLeft, Eye, FastForward, History, Pause, PencilLine, Play, RotateCcw } from "lucide-react";
 import { AudioMenuButton } from "@/components/audio/audio-menu-button";
-import { CharacterVoice, type VoiceLibrary } from "@/components/audio/character-voice";
 import { BlockAudio, BlockAudioControl } from "@/components/audio/dialogue-audio";
 import { SceneAudio } from "@/components/audio/scene-audio";
 import { VnScene } from "@/components/scene/vn-scene";
@@ -32,7 +31,6 @@ export function ScriptPlayer({
   sceneNames,
   playerName,
   settings,
-  voices,
   startIndex = 0,
   preview,
   editHref,
@@ -43,7 +41,6 @@ export function ScriptPlayer({
   sceneNames: string[];
   playerName: string;
   settings: UserSettings;
-  voices: VoiceLibrary;
   startIndex?: number;
   /** Set for the editor's preview: how to get back, with the block that was on screen. */
   preview?: { onExit: (blockId: string | null) => void };
@@ -104,11 +101,11 @@ export function ScriptPlayer({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Auto-play: moves on once a line is fully shown and its voice or recording has finished.
+  // Auto-play: moves on once a line is fully shown and its recording has finished.
   useEffect(() => {
     if (!auto || !revealed || atEnd || backlog) return;
     const engine = getAudioEngine();
-    const t = setTimeout(() => latest.current.advance(), Math.max(settings.autoAdvanceDelayMs, engine.voiceRemainingMs() + 300, engine.lineRemainingMs() + 300));
+    const t = setTimeout(() => latest.current.advance(), Math.max(settings.autoAdvanceDelayMs, engine.lineRemainingMs() + 300));
     return () => clearTimeout(t);
   }, [auto, revealed, atEnd, backlog, settings.autoAdvanceDelayMs, state.i]);
 
@@ -230,8 +227,6 @@ export function ScriptPlayer({
             onReveal={reveal}
           />
           <SceneAudio audio={cur.audio} sceneKey={cur.audioKey} />
-          {/* A block's own recording or clip replaces the automatic character voice. */}
-          <CharacterVoice line={cur.line} lineKey={`${state.run}:${state.visit}:${cur.blockId}`} voices={voices} silent={!!cur.blockAudio} />
           <BlockAudio audio={cur.blockAudio} lineKey={`${state.run}:${state.visit}:${cur.blockId}`} />
           <div className="mx-auto grid w-full gap-3 sm:w-[min(100%,calc((100dvh-9rem)*16/9))]" data-testid="below-scene">
             {atEnd ? (

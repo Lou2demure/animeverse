@@ -53,7 +53,7 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
   ]);
 
   const allImages = Object.values(imagesByCharacter).flat();
-  // Character voice clips live in the character editor; they only count toward storage here.
+  // Clips from the removed character voices are kept; they only count toward storage here.
   const library = audio.assets.filter(isLibrarySound);
   const voiceClips = audio.assets.filter((a) => a.category === "voice");
   const dialogueFiles = audio.assets.filter((a) => a.category === "dialogue");

@@ -15,7 +15,7 @@ These came directly from the product owner. Every phase must keep them.
 
 ## Current state (2026-12-23)
 
-The AI storyteller was replaced by a manual script editor. Read [STORY_EDITOR.md](STORY_EDITOR.md) for how stories work now. Everything below about AI turns, memory, relationships in play, choices, branching, save slots, endings and recording (phases 3 to 5, and parts of 6 and 7) is **history**: that code is gone, its database tables and data remain. The rest (authoring, assets, packs, audio, voices, display settings, auth) still applies.
+The AI storyteller was replaced by a manual script editor. Read [STORY_EDITOR.md](STORY_EDITOR.md) for how stories work now. Everything below about AI turns, memory, relationships in play, choices, branching, save slots, endings and recording (phases 3 to 5, and parts of 6 and 7) is **history**: that code is gone, its database tables and data remain. The rest (authoring, assets, packs, audio, display settings, auth) still applies.
 
 The only AI left is the optional "Describe with AI" button on character art. On 2026-12-24 the AI usage, credits, key and engine-status sections of Settings and the `/admin/ai` dashboard were removed too; see [AI_COSTS.md](AI_COSTS.md).
 
@@ -87,7 +87,7 @@ The old Phase 6 ("visual generation") was removed at Louis's request.
 
 **Character creator** (`/characters/new`, `/characters/[id]/edit`)
 
-- Tabs: Basics, Personality, Background, Behaviour, Relationship, Artwork. Guided mode shows the essentials; "Show more detailed fields" or Advanced shows everything.
+- Tabs: Basics, Artwork, Display. Only a name is required. The Personality, Background, Behaviour, Relationship and Voice tabs were removed on 2026-12-26 (they served the AI storyteller). What characters already had in them stays in `character_profiles`: the form never sends those fields, and `saveCharacter` in `src/lib/services/characters.ts` carries the stored values over on every save.
 - Unsaved-changes guard, live card preview, field-level validation errors.
 - Profile page, duplicate (copies images), delete (with confirmation; removes the character from scenario casts).
 - Library with search and folder/tag filters.
@@ -226,9 +226,9 @@ Every AI playthrough is recorded scene by scene and can be replayed with no AI c
 
 Assets → Audio holds the user's own music and sound effects (MP3, WAV, OGG, M4A; three categories). Each scenario location can play a music track (or keep the previous scene's music, or go silent) plus up to six environmental sounds; the player and replays fade between them as the story moves. Settings → Sound and music (and the player's Audio menu) hold the player's own volumes, mute, per-channel switches and interface sound choices. Migration `0023`. Details: [AUDIO.md](AUDIO.md).
 
-### Character voice barks
+### Character voices (removed)
 
-Character editor → Voice: each character's own short voice clips, filed under 15 emotions (Normal, Happy, Sad, Angry, Embarrassed, Surprised, Confused, Excited, Laughing, Crying, Questioning, Greeting, Disappointed, Shy, Special reactions). While a story or replay plays, a character's spoken line can play a clip picked from the line's emotion (its expression), at random without repeating, falling back to a related category and then Normal. Sound settings add Character voices (volume, on/off, how often: Rarely, Occasionally (default), Frequently, Every line). Under the scene, "Voice for this line" lets the creator pick a clip for that line or go back to Automatic. Migration `0024`. Details: [AUDIO.md](AUDIO.md#character-voices).
+Removed on 2026-12-26. See [AUDIO.md](AUDIO.md#character-voices-removed).
 
 ### Deployment prep
 

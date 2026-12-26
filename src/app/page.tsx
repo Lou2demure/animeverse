@@ -8,10 +8,10 @@ import { getSession } from "@/lib/auth/session";
 import { isDemoMode } from "@/lib/config/env";
 
 const FEATURES = [
-  { icon: Users, title: "Your cast", body: "Create characters, upload your own art and give each of them expressions, a personality and a past." },
+  { icon: Users, title: "Your cast", body: "Create characters, upload your own art and give each of them expressions and poses." },
   { icon: PencilLine, title: "Your script", body: "Write dialogue and narration in simple blocks, as easily as writing a document. Every word is yours." },
   { icon: Images, title: "Your scenes", body: "Choose the background, who is on screen and the exact expression for every line." },
-  { icon: Play, title: "A playable visual novel", body: "Press play and click through your story, with your sprites, music and voices." },
+  { icon: Play, title: "A playable visual novel", body: "Press play and click through your story, with your sprites, music and recorded lines." },
 ];
 
 export default async function Landing() {

@@ -122,6 +122,18 @@ export const characterInputSchema = z.object({
   display: characterDisplaySchema.default(DEFAULT_CHARACTER_DISPLAY),
 });
 export type CharacterInput = z.infer<typeof characterInputSchema>;
+
+/**
+ * Written for the old AI storyteller. The character form no longer shows or
+ * sends these; whatever a character already has stays stored untouched
+ * (see saveCharacter in lib/services/characters.ts).
+ */
+const LEGACY_CHARACTER_FIELDS = { personality: true, background: true, behavior: true, defaultRelationship: true } as const;
+export type LegacyCharacterFields = Pick<CharacterInput, keyof typeof LEGACY_CHARACTER_FIELDS>;
+
+/** What the character form edits. */
+export const characterFormSchema = characterInputSchema.omit(LEGACY_CHARACTER_FIELDS);
+export type CharacterFormInput = z.infer<typeof characterFormSchema>;
 export type Personality = z.infer<typeof personalitySchema>;
 export type CharacterBackground = z.infer<typeof backgroundSchema>;
 export type Behavior = z.infer<typeof behaviorSchema>;

@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { characterInputSchema } from "@/lib/data/schemas";
+import { characterFormSchema } from "@/lib/data/schemas";
 import { fieldErrors } from "@/lib/utils/action-result";
 import { describeErrors, errorForField } from "@/components/characters/character-fields";
 
 function errorsFor(input: unknown) {
-  const parsed = characterInputSchema.safeParse(input);
+  const parsed = characterFormSchema.safeParse(input);
   if (parsed.success) return {};
   return fieldErrors(parsed.error, input);
 }
 
 describe("character creator validation", () => {
   it("accepts a long series-name tag (regression: 44-character tag blocked saving)", () => {
-    const parsed = characterInputSchema.safeParse({
+    const parsed = characterFormSchema.safeParse({
       name: "Yuki Suou",
       tags: ["Alya Sometimes Hides Her Feelings in Russian"],
       folder: "Alya",
@@ -41,7 +41,7 @@ describe("character creator validation", () => {
     expect(describeErrors(errs)).toMatch(/^Please fix 2 fields, starting with Name: Give your character a name$/);
   });
 
-  it("finds hidden (advanced) field errors too", () => {
+  it("finds tucked-away field errors too", () => {
     const errs = errorsFor({ name: "Yuki", folder: "f".repeat(61) });
     expect(errorForField("folder", errs)).toMatch(/60 characters/);
     expect(errorForField("name", errs)).toBeUndefined();

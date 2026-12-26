@@ -31,7 +31,7 @@ import { useAudio } from "./use-audio";
 
 type UploadItem = { name: string; status: "uploading" | "done" | "error"; note?: string };
 
-export const CHANNEL_OF: Record<StoredAudioCategory, AudioChannel> = { music: "music", ui: "sfx", ambience: "ambience", voice: "voice", dialogue: "dialogue" };
+export const CHANNEL_OF: Record<StoredAudioCategory, AudioChannel> = { music: "music", ui: "sfx", ambience: "ambience", voice: "dialogue", dialogue: "dialogue" };
 
 /** Opens a file picker for sound files. */
 export function pickAudioFiles(multiple: boolean): Promise<File[]> {
@@ -145,7 +145,7 @@ export function AudioLibrary({
           </div>
           {!!usage.voiceClips && (
             <p className="mt-1 text-ink-faint" data-testid="audio-usage-voice">
-              Includes {usage.voiceClips} character voice clip{usage.voiceClips === 1 ? "" : "s"} ({formatBytes(usage.voiceBytes ?? 0)})
+              Includes {usage.voiceClips} old character voice clip{usage.voiceClips === 1 ? "" : "s"} ({formatBytes(usage.voiceBytes ?? 0)})
             </p>
           )}
           {!!usage.dialogueFiles && (
