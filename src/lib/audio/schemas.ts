@@ -169,7 +169,7 @@ export function hasSceneAudio(a: LocationAudio): boolean {
 /** A sound ready to play: everything the player needs, with no lookup. */
 export type PlayableSound = { id: string; name: string; src: string; loop: boolean; volume: number };
 
-/** What a scene plays, resolved to files. This is also what a replay frame records. */
+/** What a scene plays, resolved to files. */
 export const resolvedSceneAudioSchema = z.object({
   music: z
     .object({

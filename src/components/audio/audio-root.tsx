@@ -6,7 +6,7 @@ import { UI_SOUND_EVENT_VALUES, audioSettingsSchema, type AudioSettings, type Ui
 import { savePendingSettings, takePendingSettings } from "./use-audio";
 
 /**
- * Mounted once per page area (app shell, play screen, replay screen):
+ * Mounted once per page area (app shell, play screen):
  *   - applies the player's saved audio settings,
  *   - waits for the first click / tap / key press to allow sound,
  *   - plays interface sounds for clicks.

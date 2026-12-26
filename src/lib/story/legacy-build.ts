@@ -2,26 +2,25 @@ import type { StoryState } from "@/lib/story/types";
 import type { VisualCatalog } from "@/lib/visuals/catalog";
 import { resolveStage, type VisualInstruction } from "@/lib/visuals/resolve";
 import { resolveSceneAudio } from "@/lib/audio/schemas";
-import { toRecordedStage, type RecordedFrame, type RecordedLine, type RecordingHeader } from "./format";
+import type { LegacyFrame, LegacyHeader, LegacyLine } from "./legacy-format";
 
 /**
- * Turns the saved state of an old AI story into recording frames. Pure: it
- * only reads what is already saved (the turn's lines, its stage and the art
- * that stage resolves to). Used for turns that were played before recording
- * existed; see lib/story/legacy.ts.
+ * Turns the saved state of an old AI story into scenes to read. Pure: it only
+ * uses what is already saved (the turn's lines, its stage and the art that
+ * stage resolves to).
  */
 export function buildFrame(
   state: StoryState,
   turn: number,
   catalog: VisualCatalog,
-  opts: { stage: VisualInstruction | null; locationId: string | null; recordedAt: string | null },
-): RecordedFrame {
+  opts: { stage: VisualInstruction | null; locationId: string | null },
+): LegacyFrame {
   const base: VisualInstruction = opts.stage ?? { characters: [] };
   const resolved = resolveStage(base, catalog, { currentLocationId: opts.locationId });
   const messages = state.messages.filter((m) => m.turn === turn).sort((a, b) => a.seq - b.seq);
 
-  const lines: RecordedLine[] = messages.map((m) => {
-    let sprite: RecordedLine["sprite"] = null;
+  const lines: LegacyLine[] = messages.map((m) => {
+    let sprite: LegacyLine["sprite"] = null;
     if (m.speakerId && m.expression && base.characters.some((c) => c.character === m.speakerId)) {
       // Exactly what the play screen shows for this line: the saved stage with the speaker's expression.
       const withExpr = resolveStage(
@@ -30,7 +29,7 @@ export function buildFrame(
         { currentLocationId: opts.locationId },
       );
       const ch = withExpr.characters.find((c) => c.characterId === m.speakerId);
-      if (ch) sprite = { characterId: ch.characterId, image: ch.image ? structuredClone(ch.image) : null, match: ch.match };
+      if (ch) sprite = { characterId: ch.characterId, image: ch.image, match: ch.match };
     }
     return {
       kind: m.kind,
@@ -39,60 +38,37 @@ export function buildFrame(
       content: m.content,
       expression: m.expression,
       sprite,
-      seq: m.seq,
       ...(m.voiceClipId ? { voiceClipId: m.voiceClipId } : {}),
     };
   });
 
   const chapter = [...state.chapters].reverse().find((c) => c.startedTurn <= turn) ?? null;
   const closed = state.chapters.find((c, i) => c.status === "completed" && state.chapters[i + 1]?.startedTurn === turn + 1);
-  const playerLine = messages.find((m) => m.kind === "player");
   const ending = state.session.ending && state.session.ending.turn === turn ? state.session.ending : null;
-  const event = state.events.find((e) => e.turn === turn) ?? null;
 
   return {
     turn,
-    recordedAt: opts.recordedAt,
     chapter: chapter ? { index: chapter.index, title: chapter.title } : null,
-    player: playerLine ? { text: playerLine.content, wasFreeText: false, offeredChoices: [] } : null,
-    stage: toRecordedStage(resolved),
+    stage: resolved,
     lines,
-    changes: {
-      // What changed that turn wasn't kept per turn, so it isn't guessed at.
-      relationships: [],
-      npcRelationships: [],
-      event: event ? { title: event.title, description: event.description, importance: event.importance } : null,
-      flags: [],
-      movements: [],
-      chapterEnd: closed ? { title: closed.title, summary: closed.summary } : null,
-    },
+    chapterEnd: closed ? { title: closed.title, summary: closed.summary } : null,
     ending: ending ? { title: ending.title, kind: ending.kind, epilogue: ending.epilogue } : null,
     // Only when the catalog has scene audio loaded.
     ...(catalog.audio ? { audio: resolveSceneAudio(catalog.audio, resolved.locationId) } : {}),
   };
 }
 
-/** Title page of a recording: names, colours and theme as they were, so later edits don't change the replay. */
-export function buildHeader(state: StoryState, catalog: VisualCatalog, frames: RecordedFrame[] = []): RecordingHeader {
+/** Names, colours and theme for reading the story. */
+export function buildHeader(state: StoryState, catalog: VisualCatalog): LegacyHeader {
   const styles = new Map(catalog.characters.map((c) => [c.id, c]));
-  const cover =
-    frames.find((f) => f.stage.illustration)?.stage.illustration?.src ??
-    frames.find((f) => f.stage.background.src)?.stage.background.src ??
-    catalog.characters.flatMap((c) => c.images).find((i) => i.isPrimary)?.src ??
-    null;
   return {
-    title: state.session.title,
-    scenarioId: state.session.scenarioId,
-    scenarioTitle: state.snapshot.title,
     protagonistName: state.snapshot.protagonist.name || "You",
     cast: state.snapshot.cast.map((c) => ({
       characterId: c.characterId,
       name: c.name,
-      role: c.role,
       nameColor: styles.get(c.characterId)?.nameColor ?? "#d6457f",
       theme: styles.get(c.characterId)?.display.theme ?? null,
     })),
     theme: catalog.theme,
-    cover,
   };
 }

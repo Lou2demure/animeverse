@@ -47,10 +47,8 @@ describe("stories have no path to the AI", () => {
     "src/app/(app)/home/page.tsx",
     "src/app/(app)/scenarios/[id]/page.tsx",
     "src/app/play/[id]/page.tsx",
-    "src/app/replay/[id]/page.tsx",
     "src/lib/scripts/actions.ts",
     "src/lib/story/actions.ts",
-    "src/lib/replay/actions.ts",
   ])("%s", (entry) => {
     const files = closure(entry);
     expect(files.length).toBeGreaterThan(5);

@@ -218,9 +218,9 @@ Not in Phase 3 (deliberately): save slots / branching, chapters beyond 1, NPC↔
 - **Performance**: a story turn now loads art only for the story's cast, not the whole library.
 - **Phones**: new `responsive.spec.ts` (Pixel 7) checks that every main page and the play screen fit without sideways scrolling and that a story plays by tapping. It caught the play header squeezing the title to one letter; the toolbar now wraps under the title.
 
-### Saved playthroughs and Replay Mode
+### Saved playthroughs and Replay Mode (removed)
 
-Every AI playthrough is recorded scene by scene and can be replayed with no AI calls. A finished story (or one saved with "To script" while playing) appears under Stories → Completed Playthroughs. Replay Mode (`/replay/[id]`) is a separate route that only reads the recording; a unit test fails if its imports ever reach the AI. Migration `0022`. Details: [REPLAY.md](REPLAY.md).
+Removed on 2026-12-26 now that stories are written by hand. Playing a story again from the beginning is unchanged. See [STORY_EDITOR.md](STORY_EDITOR.md#stories-from-the-ai-storyteller).
 
 ### Audio (music, environmental sounds, interface sounds)
 

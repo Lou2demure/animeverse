@@ -1,35 +1,22 @@
-import type { RecordedFrame, RecordedLine } from "./format";
+import type { LegacyFrame, LegacyLine } from "./legacy-format";
 
 /**
- * The order a replay is read in: every shown line of every scene, a card when
+ * The order an old AI story is read in: every shown line of every scene, a card when
  * a chapter closed, and the end. System lines (arrivals, departures) are kept
- * for the backlog, as in the live player. Pure.
+ * for the backlog, never shown on stage. Pure.
  */
 export type PlayItem = { type: "line"; f: number; l: number } | { type: "chapter"; f: number } | { type: "end"; f: number };
 
-export function buildPlaylist(frames: RecordedFrame[]): PlayItem[] {
+export function buildPlaylist(frames: LegacyFrame[]): PlayItem[] {
   const items: PlayItem[] = [];
   frames.forEach((frame, f) => {
     frame.lines.forEach((line, l) => {
       if (line.kind !== "system") items.push({ type: "line", f, l });
     });
-    if (frame.changes.chapterEnd && !frame.ending) items.push({ type: "chapter", f });
+    if (frame.chapterEnd && !frame.ending) items.push({ type: "chapter", f });
   });
   items.push({ type: "end", f: Math.max(0, frames.length - 1) });
   return items;
-}
-
-/** The item for a saved position (scene turn + line), or the nearest one before it. */
-export function findPosition(items: PlayItem[], frames: RecordedFrame[], pos: { turn: number; line: number; finished?: boolean }): number {
-  if (pos.finished) return items.length - 1;
-  let best = 0;
-  items.forEach((it, i) => {
-    if (it.type === "end") return;
-    const turn = frames[it.f]?.turn ?? 0;
-    const line = it.type === "line" ? it.l : Number.MAX_SAFE_INTEGER;
-    if (turn < pos.turn || (turn === pos.turn && line <= pos.line)) best = i;
-  });
-  return best;
 }
 
 /** First item of the next scene (Skip). */
@@ -40,7 +27,7 @@ export function nextSceneIndex(items: PlayItem[], i: number): number {
 }
 
 /** The line shown for an item: its own, or (for cards) the scene's last shown line. */
-export function lineFor(items: PlayItem[], frames: RecordedFrame[], i: number): { frame: RecordedFrame; line: RecordedLine | undefined; lineIndex: number } | null {
+export function lineFor(items: PlayItem[], frames: LegacyFrame[], i: number): { frame: LegacyFrame; line: LegacyLine | undefined; lineIndex: number } | null {
   const it = items[i];
   if (!it) return null;
   const frame = frames[it.f];

@@ -5,7 +5,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { emotionForLine, emotionOfExpression, emotionSearchOrder, VOICE_EMOTIONS } from "@/lib/voice/emotions";
 import { avoidWindow, chooseVoiceClip, decideVoice, VOICE_FREQUENCIES, voiceChance, type VoiceClip } from "@/lib/voice/select";
 import { DEFAULT_AUDIO_SETTINGS, MAX_VOICE_BYTES, audioMetaSchema, audioSettingsSchema, channelVolume, toVoiceClip, voiceClipsByCharacter } from "@/lib/audio/schemas";
-import { recordedLineSchema } from "@/lib/replay/format";
 import { DemoRepository } from "@/lib/data/demo-repository";
 import { characterInputSchema } from "@/lib/data/schemas";
 import { resetEnvCache } from "@/lib/config/env";
@@ -159,20 +158,12 @@ describe("voice clip records", () => {
     expect(audioMetaSchema.safeParse({ name: "a", category: "music", characterId: id, emotion: "happy" }).success).toBe(false);
     expect(audioMetaSchema.safeParse({ name: "a", category: "music" }).success).toBe(true);
   });
-
-  it("recorded lines accept a voice choice, and older lines without one still read", () => {
-    const base = { kind: "dialogue", speakerId: "c", speakerName: "C", content: "Hi", expression: null, sprite: null };
-    expect(recordedLineSchema.parse(base).voiceClipId).toBeUndefined();
-    expect(recordedLineSchema.parse({ ...base, voiceClipId: "x", seq: 4 })).toMatchObject({ voiceClipId: "x", seq: 4 });
-    expect(recordedLineSchema.parse({ ...base, voiceClipId: 12 }).voiceClipId).toBeNull();
-  });
 });
 
 describe("voice clips in storage (demo storage)", () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "av-voice-"));
   const USER = { id: "bbbbbbbb-0000-4000-8000-00000000000b", email: null, isDemo: true };
   let svc: typeof import("@/lib/services/audio");
-  let voiceSvc: typeof import("@/lib/services/voice");
   let charSvc: typeof import("@/lib/services/characters");
   let repo: DemoRepository;
   const saved = { ...process.env };
@@ -207,7 +198,6 @@ describe("voice clips in storage (demo storage)", () => {
     process.env.DEMO_DATA_DIR = dir;
     resetEnvCache();
     svc = await import("@/lib/services/audio");
-    voiceSvc = await import("@/lib/services/voice");
     charSvc = await import("@/lib/services/characters");
     repo = new DemoRepository(USER.id, "Voice", dir);
     kobato = await repo.saveCharacter(null, characterInputSchema.parse({ name: "Kobato" }));
@@ -256,44 +246,6 @@ describe("voice clips in storage (demo storage)", () => {
     await repo.updateAudioAsset(c.id, { name: "Kobato hm", emotion: "questioning", category: "music" });
     const after = await repo.getAudioAsset(c.id);
     expect(after).toMatchObject({ name: "Kobato hm", emotion: "questioning", category: "voice", characterId: kobato });
-  });
-
-  it("keeps a voice choice on a replay line, only with the speaker's own clips", async () => {
-    const [kClip] = await repo.listVoiceClips([kobato]);
-    const [aClip] = await repo.listVoiceClips([aoi]);
-    const frame = { turn: 1, lines: [{ kind: "narration", speakerId: null, content: "Rain." }, { kind: "dialogue", speakerId: kobato, content: "You really remembered?" }] };
-    // Recordings only come from the old AI storyteller, so put one straight into the store.
-    const recId = "77777777-7777-4777-8777-777777777777";
-    const at = new Date().toISOString();
-    await repo.mutate((d) => {
-      d.recordings = [
-        {
-          id: recId,
-          sessionId: null,
-          scenarioId: null,
-          kind: "snapshot",
-          status: "completed",
-          formatVersion: 1,
-          title: "T",
-          header: { title: "T", scenarioId: null, scenarioTitle: "S", protagonistName: "Rin", cast: [], theme: null, cover: null },
-          ending: null,
-          turnCount: 1,
-          durationSeconds: null,
-          position: null,
-          startedAt: at,
-          completedAt: at,
-          frames: [],
-        },
-      ];
-    });
-    await repo.putRecordingFrames(recId, [{ turn: 1, frame }]);
-    await voiceSvc.assignRecordingLineVoice(ctx(), recId, 1, 1, kClip.id);
-    const lineOf = async () => ((await repo.getRecording(recId))!.frames[0].frame as typeof frame & { lines: { voiceClipId?: string }[] }).lines[1];
-    expect((await lineOf()).voiceClipId).toBe(kClip.id);
-    await expect(voiceSvc.assignRecordingLineVoice(ctx(), recId, 1, 1, aClip.id)).rejects.toThrow(/another character/);
-    await expect(voiceSvc.assignRecordingLineVoice(ctx(), recId, 1, 0, kClip.id)).rejects.toThrow(/spoken lines/);
-    await voiceSvc.assignRecordingLineVoice(ctx(), recId, 1, 1, null);
-    expect((await lineOf()).voiceClipId).toBeUndefined();
   });
 
   it("deleting a character deletes its voice clips and their files, and nothing else", async () => {

@@ -19,8 +19,8 @@ export type SceneLine = {
 /**
  * The visual novel scene: the stage (background, sprites, illustration) with
  * the dialogue box over its lower part, typewriter text and click-to-advance.
- * Shared by the story player, the script editor's preview and Replay Mode, so
- * they all look exactly the same.
+ * Shared by the story player, the script editor's preview and the reader
+ * for earlier stories, so they all look exactly the same.
  */
 export function VnScene({
   stage,
