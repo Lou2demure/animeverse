@@ -7,7 +7,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Modal } from "@/components/ui/modal";
 import type { ScenarioSummary } from "@/lib/data/types";
-import { copyRecordingToScriptAction, copyStoryToScriptAction, createScriptAction, deleteScriptAction, duplicateScriptAction } from "@/lib/scripts/actions";
+import { copyStoryToScriptAction, createScriptAction, deleteScriptAction, duplicateScriptAction } from "@/lib/scripts/actions";
 import { deleteStoryAction } from "@/lib/story/actions";
 import type { ActionResult } from "@/lib/utils/action-result";
 
@@ -124,8 +124,8 @@ export function DeleteScriptButton({ scriptId, title }: { scriptId: string; titl
   );
 }
 
-/** Copies an old AI story (or one of its recordings) into a script. The original stays. */
-export function CopyToEditorButton({ from }: { from: { storyId: string } | { recordingId: string } }) {
+/** Copies an old AI story into a script. The original stays. */
+export function CopyToEditorButton({ storyId }: { storyId: string }) {
   const { pending, error, run } = useRun();
   return (
     <>
@@ -134,7 +134,7 @@ export function CopyToEditorButton({ from }: { from: { storyId: string } | { rec
         size="sm"
         disabled={pending}
         icon={pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <PencilLine className="h-4 w-4" />}
-        onClick={() => run(() => ("storyId" in from ? copyStoryToScriptAction(from.storyId) : copyRecordingToScriptAction(from.recordingId)))}
+        onClick={() => run(() => copyStoryToScriptAction(storyId))}
       >
         {pending ? "Copying…" : "Copy to editor"}
       </Button>

@@ -31,7 +31,6 @@ src/
     (app)/assets              asset manager
     (app)/stories/[id]/edit   script editor
     play/[id]                 story player (full screen, outside the app shell)
-    replay/[id]               saved recordings of old AI stories
   components/
     ui/        Button, Panel (VN window), Badge, Field/Input/Select/Toggle, EmptyState
     scene/     SceneBackdrop (procedural sky/skyline/petals), DialogueBox
@@ -50,7 +49,7 @@ src/
     services/assets.ts        upload pipeline: validate, thumbnail, store, DB row, rollback, replace
     visuals/                  catalog (what a scenario may show), resolver (names/refs → assets + fallbacks)
     scripts/                  stories: format, compile (script → lines and stage), catalog, actions,
-                              from-recording (old AI story → script)
+                              from-legacy-story (old AI story → script)
     story/                    old AI stories, read-only (types, catalog, legacy, delete)
 supabase/
   migrations/                 schema + RLS + storage buckets/policies
@@ -129,6 +128,6 @@ Scripts are written in the editor and stored whole in `story_scripts` (migration
 
 `buildVisualCatalog()` (`src/lib/visuals`) lists what can be shown: locations, backgrounds, character images and illustrations, always the signed-in user's own. `resolveStage()` maps names or refs to those assets with fallbacks; the scenario editor's test scene and old AI stories use it.
 
-**Old AI stories** stay in their tables (`story_sessions` and children, `story_recordings`) and are read-only. See [REPLAY.md](REPLAY.md).
+**Old AI stories** stay in their tables (`story_sessions` and children) and are read-only. See [STORY_EDITOR.md](STORY_EDITOR.md#stories-from-the-ai-storyteller).
 
-**Audio** (`src/lib/audio`, `src/components/audio`, migration 0023): an owner-only audio library (`audio_assets` + private bucket `audio-assets`), per-location scene audio stored on `scenario_locations.audio`, and one client-side `AudioEngine` singleton that plays music, ambience and interface sounds. The player's volume settings live in `profiles.settings.audio`, never in a story. Scripts get it from the scenario's places; replay frames carry their own copy. Character voice barks (`src/lib/voice`, migration 0024) reuse the same table, bucket, upload pipeline and engine: clips are `audio_assets` rows with category `voice`, a character and an emotion; a line's emotion comes from its existing expression. See [AUDIO.md](AUDIO.md).
+**Audio** (`src/lib/audio`, `src/components/audio`, migration 0023): an owner-only audio library (`audio_assets` + private bucket `audio-assets`), per-location scene audio stored on `scenario_locations.audio`, and one client-side `AudioEngine` singleton that plays music, ambience and interface sounds. The player's volume settings live in `profiles.settings.audio`, never in a story. Scripts get it from the scenario's places. Character voice barks (`src/lib/voice`, migration 0024) reuse the same table, bucket, upload pipeline and engine: clips are `audio_assets` rows with category `voice`, a character and an emotion; a line's emotion comes from its existing expression. See [AUDIO.md](AUDIO.md).
