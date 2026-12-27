@@ -118,8 +118,8 @@ export const inspectAudio = <T,>(page: Page) =>
   page.evaluate(() => (window as unknown as { __animeverseAudio?: { inspect(): unknown } }).__animeverseAudio?.inspect() ?? null) as Promise<T | null>;
 
 /**
- * Gives the signed-in demo user the stories in the fixture: three stories and
- * a finished recording, written by the AI storyteller this app used to have.
+ * Gives the signed-in demo user the stories in the fixture: three
+ * stories (and a leftover saved replay, which nothing reads any more), written by the AI storyteller this app used to have.
  */
 export async function seedEarlierStories(page: Page) {
   const cookie = (await page.context().cookies()).find((c) => c.name === "av_demo_session")!;

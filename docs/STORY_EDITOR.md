@@ -42,6 +42,8 @@ One pure function decides, `compileScript` (`src/lib/scripts/compile.ts`). The p
 
 ## Stories from the AI storyteller
 
-Nothing was deleted or converted. `story_sessions` and all its tables stay as they were. Those stories are listed under **Earlier stories**, and `/play/[id]` shows them read-only in the Replay player (`src/lib/story/legacy.ts` reads the recording, or rebuilds scenes from the saved lines, without writing). **Copy to editor** makes a new, editable script from one (`src/lib/scripts/from-recording.ts`); the original stays.
+Nothing was deleted or converted. `story_sessions` and all its tables stay as they were. Those stories are listed under **Earlier stories**, and `/play/[id]` shows them read-only from start to finish (`src/lib/story/legacy.ts` puts the scenes together from the saved lines, without writing; `src/components/story/legacy-story-reader.tsx` shows them). **Copy to editor** makes a new, editable script from one (`src/lib/scripts/from-legacy-story.ts`); the original stays.
+
+Saved replays of those stories (the "Completed playthroughs" list, `/replay/[id]` and the tables `story_recordings` and `story_recording_frames`) were removed on 2026-12-26; migration `0029` drops the tables. Any story can still be played again from the beginning.
 
 The database functions of the old engine (`start_story`, `apply_story_turn`, `branch_story`, …) are still there but unused. Removing them, or the tables, is a separate decision for Louis.
