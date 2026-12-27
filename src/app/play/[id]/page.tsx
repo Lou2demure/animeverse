@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { AudioRoot } from "@/components/audio/audio-root";
-import { ReplayScreen } from "@/components/replay/replay-screen";
 import { PlayScript } from "@/components/scripts/play-script";
+import { LegacyStoryReader } from "@/components/story/legacy-story-reader";
 import { ButtonLink } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/panel";
 import { requireSession } from "@/lib/auth/session";
@@ -51,21 +51,11 @@ export default async function PlayPage({ params, searchParams }: PageProps<"/pla
 
   const legacy = await loadLegacyStory(repo, id);
   if (!legacy) notFound();
-  // Fully recorded stories already have a replay of their own, which also remembers the place.
-  const live = await repo.findLiveRecording(id);
-  if (live?.status === "completed" && live.turns.length >= legacy.recording.turnCount) redirect(`/replay/${live.id}${fromStart ? "?from=start" : ""}`);
-  if (!legacy.recording.frames.length) return <Notice title="This story was never started" body="It was created with the old AI storyteller and has no scenes to show." />;
+  if (!legacy.frames.length) return <Notice title="This story was never started" body="It was created with the old AI storyteller and has no scenes to show." />;
   return (
     <>
       <AudioRoot settings={profile.settings.audio} />
-      <ReplayScreen
-        key={`${id}:${fromStart ? "start" : "continue"}`}
-        recording={legacy.recording}
-        problems={legacy.problems}
-        settings={profile.settings}
-        fromStart={fromStart}
-        readOnly
-      />
+      <LegacyStoryReader key={id} story={legacy} settings={profile.settings} />
     </>
   );
 }

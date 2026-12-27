@@ -341,7 +341,7 @@ function AudioDetails({ asset, onGone }: { asset: AudioAsset; onGone: () => void
           className="ml-auto text-danger hover:bg-danger/10 hover:text-danger"
           icon={<Trash2 className="h-3.5 w-3.5" />}
           title="Delete this sound?"
-          body="The file is deleted permanently. Scenes that use it play without it, and saved replays skip it."
+          body="The file is deleted permanently. Scenes that use it play without it."
           onConfirm={async () => {
             getAudioEngine().stopPreview();
             const res = await deleteAudioAction(asset.id);

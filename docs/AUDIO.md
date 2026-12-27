@@ -13,7 +13,7 @@ Phase 1 of the media plan: an audio library, background music and environmental 
 
 Story audio and playback preferences never mix: a story says *what* plays in each scene, the player's settings say *how loud* (or whether) it plays.
 
-Scene audio is read live by location id, like character display settings, so a story picks up music you add later. Each replay frame also stores the resolved audio for its scene (optional field, so old recordings still load and simply play silently).
+Scene audio is read live by location id, like character display settings, so a story picks up music you add later.
 
 ## Scene music rules
 
@@ -68,7 +68,7 @@ The creator's own recordings, attached to single blocks in the script editor. No
 
 ## Tests
 
-- `tests/unit/audio.test.ts`: file sniffing, scene audio parsing and resolution, settings, replay frame compatibility, and the upload service (dedupe, limits, replace, delete) on demo storage.
+- `tests/unit/audio.test.ts`: file sniffing, scene audio parsing and resolution, settings, music carried between scenes, and the upload service (dedupe, limits, replace, delete) on demo storage.
 - `supabase/tests/audio_test.sql`: table constraints, scenario save/duplicate of audio, and owner-only access to rows and files.
 - `supabase/tests/voice_test.sql`: storage rules for the stored character voice clips. `tests/unit/character-form.test.ts` checks that they are kept and that none can be added.
 - `tests/unit/dialogue-audio.test.ts`, `supabase/tests/dialogue_audio_test.sql`, `tests/e2e/dialogue-audio.spec.ts`: dialogue audio (format, compile, settings, storage, cleanup, the editor's upload/preview/replace/remove, playback once per visit, revisits, the settings, the autoplay fallback, persistence, and no path to the AI).

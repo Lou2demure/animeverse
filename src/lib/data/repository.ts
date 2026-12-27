@@ -25,7 +25,6 @@ import type {
 import type { StoryState } from "@/lib/story/types";
 import type { VisualInstruction } from "@/lib/visuals/resolve";
 import type { SaveScriptResult, ScriptInput, ScriptPosition, ScriptSummary, StoredScript } from "@/lib/scripts/format";
-import type { RecordingSummary, StoredRecording } from "@/lib/replay/format";
 
 /**
  * User-scoped data access. Each implementation only ever reads/writes the
@@ -145,26 +144,13 @@ export interface DataRepository {
   /** Full play state. Messages are the most recent `messageLimit` (default 80). */
   getStory(id: string, opts?: { messageLimit?: number }): Promise<StoryState | null>;
   deleteStory(id: string): Promise<void>;
-  /** The stage saved after each turn (to rebuild scenes played before recording existed). */
+  /** The stage saved after each turn (to show old AI stories scene by scene). */
   getTurnStages(storyId: string): Promise<TurnStage[]>;
-
-  // playthrough recordings (replayed without AI; see src/lib/replay)
-  /** Every recording, newest first, without frames. */
-  listRecordings(): Promise<RecordingSummary[]>;
-  /** A recording with all its frames (raw JSON; check with parseRecording). */
-  getRecording(id: string): Promise<StoredRecording | null>;
-  /** The recording that grows with this story, and which turns it already has. */
-  findLiveRecording(sessionId: string): Promise<{ id: string; status: StoredRecording["status"]; turns: number[] } | null>;
-  /** Adds or replaces frames by turn. */
-  putRecordingFrames(id: string, frames: { turn: number; frame: unknown }[]): Promise<void>;
-  /** null clears it. */
-  saveReplayPosition(id: string, position: unknown | null): Promise<void>;
-  deleteRecording(id: string): Promise<void>;
 
   counts(): Promise<LibraryCounts>;
 }
 
-export type TurnStage = { turn: number; stage: VisualInstruction | null; locationId: string | null; recordedAt: string | null };
+export type TurnStage = { turn: number; stage: VisualInstruction | null; locationId: string | null };
 
 export class NotFoundError extends Error {
   constructor(what: string) {

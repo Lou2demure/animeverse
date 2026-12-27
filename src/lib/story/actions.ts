@@ -5,7 +5,7 @@ import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
 import { toActionError, type ActionResult } from "@/lib/utils/action-result";
 
-/** Deletes an old AI story, when its owner asks. Its recordings stay. */
+/** Deletes an old AI story, when its owner asks. */
 export async function deleteStoryAction(storyId: string): Promise<ActionResult> {
   const session = await requireSession();
   if (!z.uuid().safeParse(storyId).success) return { ok: false, error: "Invalid story." };
