@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AssetImage } from "@/components/ui/asset-image";
+import { PictureLayer } from "./picture-layer";
 import { StageSprite } from "./sprite";
 import { cn } from "@/lib/utils/cn";
 import type { ResolvedStage } from "@/lib/visuals/resolve";
@@ -9,7 +10,7 @@ import { SceneBackdrop } from "./scene-backdrop";
 
 /**
  * Renders a resolved stage: uploaded background, character sprites in their
- * slots, and an optional full-screen illustration. Anything that fails to
+ * places, illustrations placed on the scene, and an optional full-screen illustration. Anything that fails to
  * load degrades to the procedural backdrop or a name plate; never a broken
  * image.
  */
@@ -84,6 +85,8 @@ export function VisualStage({
       )}
       <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/40 to-transparent" />
 
+      <PictureLayer pictures={stage.pictures ?? []} behind motion={motion} />
+
       {leaving.map((c) => (
         <StageSprite
           key={`leaving-${c.characterId}`}
@@ -111,6 +114,8 @@ export function VisualStage({
           data-speaking={speakingId === c.characterId || undefined}
         />
       ))}
+
+      <PictureLayer pictures={stage.pictures ?? []} motion={motion} />
 
       {loc.card && (
         <div

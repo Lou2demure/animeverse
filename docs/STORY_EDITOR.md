@@ -9,10 +9,20 @@ Since 2026-12-23 stories are written by hand. There is no AI storyteller: writin
   - **Character dialogue**: speaker, optional expression or pose (one of the character's uploaded images; otherwise their default image), text.
   - **Scene narration**: text only, no name or portrait.
   - **Player dialogue**: text, shown under the player's name ("You" unless changed in the story settings).
-- Any block can also change the background, set who is on screen, show an illustration, use a specific voice clip, or carry its own uploaded audio: a full recording of the line or a short voice clip (see [AUDIO.md](AUDIO.md#dialogue-audio-recordings-on-text-blocks)).
+- Any block can also change the background, set who is on screen, show an illustration (on the scene or full screen), use a specific voice clip, or carry its own uploaded audio: a full recording of the line or a short voice clip (see [AUDIO.md](AUDIO.md#dialogue-audio-recordings-on-text-blocks)).
 - Blocks and scenes can be added anywhere, duplicated, deleted (with undo) and reordered by dragging, by keyboard or with the arrow buttons. Blocks can move to another scene.
 - Next to the script (or inside the open block on small screens) the scene is drawn as it will look. **Preview** opens the real player over the editor, from any block or scene, with unsaved changes included.
 - The player (`/play/[id]`) shows one line per click, Space or Enter, scene after scene (Back or ← goes to the previous line), and remembers where the reader stopped. Stories are linear: no choices, no branches.
+
+## Arranging a scene
+
+The scene next to the script can be edited by hand, like pictures in a presentation (`src/components/scripts/scene-arranger.tsx`; the arithmetic and the script changes are pure functions in `src/lib/scripts/arrange.ts`).
+
+- Select a character or illustration, drag it anywhere, pull a corner to resize it. Arrow keys move (Shift: bigger steps), + and − resize, Escape deselects. On touch screens the first tap selects, so swiping still scrolls the page. Clicking a selected item picks what lies underneath it. **Arrange in a larger view** opens the same thing big.
+- **Characters** have one place and size per scene (`scene.layout`). *Move from block N on* stores a move on that block instead (`block.layout`), which lasts until the scene ends or a later block moves them again. Changing the expression never moves anyone. A new scene starts with the default places; a button copies the places the previous scene ended with, and duplicating a scene keeps them. **Reset** goes back to the default.
+- **Illustrations** (`pictures` on a scene or block) show for the whole scene, from a block on (`stays`), or with one block; in front of or behind the characters. They keep the artwork's proportions unless the lock is opened, which stores a `ratio`.
+- Backgrounds and full-screen illustrations (`illustrationId`) fill the scene and can't be dragged. **Make it movable** turns a full-screen illustration into one on the scene.
+- Everything is stored in % of the 16:9 stage, inside the script's JSON. All fields are optional, so older stories look the same as before and no migration was needed.
 
 ## Rules for what is on screen
 
@@ -20,6 +30,7 @@ One pure function decides, `compileScript` (`src/lib/scripts/compile.ts`). The p
 
 - The background stays until a scene or block changes it, across scenes. With none chosen, the story starts at the scenario's default location. A *place* of the scenario brings its music and ambience; a plain background has none.
 - A character appears when they first speak in a scene and stays until it ends. "Who is on screen" overrides this from a block on. Four fit; whoever has been silent longest leaves.
+- Where a character stands: where they were dragged in this scene, else the place's setting for them (scenario editor), else the character's own default, else an automatic slot.
 - Blocks without text are skipped, but what they set up still applies.
 - Anything deleted later (image, background, character) falls back and is reported in the editor. A story always plays.
 

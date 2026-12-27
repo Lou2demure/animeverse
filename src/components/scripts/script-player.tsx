@@ -116,7 +116,7 @@ export function ScriptPlayer({
   useEffect(() => {
     const srcs = new Set<string>();
     for (const l of lines.slice(state.i + 1, state.i + 1 + PRELOAD_LINES)) {
-      for (const src of [l.stage.background.src, l.stage.illustration?.src, ...l.stage.characters.map((c) => c.image?.src)]) if (src) srcs.add(src);
+      for (const src of [l.stage.background.src, l.stage.illustration?.src, ...(l.stage.pictures ?? []).map((p) => p.src), ...l.stage.characters.map((c) => c.image?.src)]) if (src) srcs.add(src);
     }
     for (const src of srcs) new Image().src = src;
     // Only the next couple of blocks' audio is fetched ahead; the rest loads as the reader gets there.

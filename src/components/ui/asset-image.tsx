@@ -20,7 +20,8 @@ export function AssetImage({
   alt: string;
   className?: string;
   fallback?: React.ReactNode;
-  fit?: "cover" | "contain";
+  /** "fill" stretches: only for artwork whose shape was changed on purpose. */
+  fit?: "cover" | "contain" | "fill";
   loading?: "lazy" | "eager";
 }) {
   const [failed, setFailed] = useState<string | null>(null);
@@ -42,7 +43,7 @@ export function AssetImage({
       decoding="async"
       draggable={false}
       onError={() => setFailed(src)}
-      className={cn(fit === "cover" ? "object-cover" : "object-contain", className)}
+      className={cn(fit === "cover" ? "object-cover" : fit === "fill" ? "object-fill" : "object-contain", className)}
     />
   );
 }

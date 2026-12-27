@@ -1,8 +1,8 @@
 import { NO_SCENE_AUDIO, resolveSceneAudio, type DialogueAudio, type ResolvedSceneAudio } from "@/lib/audio/schemas";
 import type { CatalogImage, VisualCatalog } from "@/lib/visuals/catalog";
-import { placeSprite, PLAYER_NAME_COLOR, type DialogueTheme } from "@/lib/visuals/display";
-import { DEFAULT_LAYOUT, MAX_ON_STAGE, pickCharacterImage, POSITION_X, STAGE_POSITIONS, type ResolvedStage, type StagePosition } from "@/lib/visuals/resolve";
-import type { BackgroundRef, BlockAudioKind, ScriptContent, ScriptPosition } from "./format";
+import { placeExactly, placeSprite, PLAYER_NAME_COLOR, type DialogueTheme } from "@/lib/visuals/display";
+import { DEFAULT_LAYOUT, MAX_ON_STAGE, pickCharacterImage, POSITION_X, STAGE_POSITIONS, type ResolvedStage, type StagePicture, type StagePosition } from "@/lib/visuals/resolve";
+import type { BackgroundRef, BlockAudioKind, Picture, Placement, ScriptContent, ScriptPosition } from "./format";
 
 /**
  * Turns a script into what the visual novel player shows: for every block,
@@ -18,6 +18,11 @@ import type { BackgroundRef, BlockAudioKind, ScriptContent, ScriptPosition } fro
  *  - A line shows the image chosen for it, or the character's default image.
  *    Everyone else keeps the last image they had.
  *  - At most four characters fit; whoever has been silent longest steps out.
+ *  - A character stands where the creator dragged them in this scene (or, from
+ *    a block on, where that block moves them), whatever image they show. In a
+ *    scene where they weren't moved they stand at their default place.
+ *  - Illustrations placed on the scene show for the whole scene, from a block
+ *    on, or with one block, as the creator chose.
  *  - Blocks with no text aren't shown, but their background and characters
  *    still take effect.
  *  - A block's own uploaded audio (a recording or a short clip) plays with
@@ -124,6 +129,17 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
   content.scenes.forEach((scene, sceneIndex) => {
     if (scene.background) moveTo(scene.background, scene.id, null);
     let onStage: OnStage[] = [];
+    const layout = new Map<string, Placement>(Object.entries(scene.layout ?? {}));
+    const placePictures = (list: Picture[] | undefined, blockId: string | null) =>
+      (list ?? []).flatMap((p): StagePicture[] => {
+        const ill = illustrations.get(p.illustrationId);
+        if (!ill) {
+          problems.push({ sceneId: scene.id, blockId, message: "An illustration placed on the scene was deleted, so it isn't shown." });
+          return [];
+        }
+        return [{ id: p.id, illustrationId: ill.id, name: ill.name, src: ill.src, x: p.x, y: p.y, height: p.height, ratio: p.ratio ?? null, behind: !!p.behind }];
+      });
+    const staying = placePictures(scene.pictures, null);
 
     for (const [i, block] of scene.blocks.entries()) {
       const problem = (message: string) => problems.push({ sceneId: scene.id, blockId: block.id, message });
@@ -170,6 +186,10 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
         }
       }
 
+      for (const [id, p] of Object.entries(block.layout ?? {})) layout.set(id, p);
+      staying.push(...placePictures(block.pictures?.filter((p) => p.stays), block.id));
+      const pictures = [...staying, ...placePictures(block.pictures?.filter((p) => !p.stays), block.id)];
+
       let illustration: ResolvedStage["illustration"] = null;
       if (block.illustrationId) {
         const ill = illustrations.get(block.illustrationId);
@@ -206,6 +226,7 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
           background: scenery.background,
           characters: onStage.map((o, k) => {
             const ch = characters.get(o.characterId)!;
+            const placed = layout.get(ch.id);
             return {
               characterId: o.characterId,
               name: ch.name,
@@ -213,12 +234,13 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
               image: o.image,
               requested: { expression: null, pose: null, outfit: null },
               match: o.image ? "exact" : "none",
-              placement: placeSprite(ch.display, location?.characterDisplay[ch.id], POSITION_X[positions[k]]),
+              placement: placed ? placeExactly(placed) : placeSprite(ch.display, location?.characterDisplay[ch.id], POSITION_X[positions[k]]),
               nameColor: ch.nameColor,
               theme: ch.display.theme,
             };
           }),
           illustration,
+          ...(pictures.length ? { pictures } : {}),
           warnings: [],
         },
         look:

@@ -11,7 +11,7 @@ import { defaultImage } from "@/lib/scripts/compile";
 import type { BackgroundRef, OnScreenCharacter } from "@/lib/scripts/format";
 import { cn } from "@/lib/utils/cn";
 import type { CatalogImage, VisualCatalog } from "@/lib/visuals/catalog";
-import { MAX_ON_STAGE, type StagePosition } from "@/lib/visuals/resolve";
+import { MAX_ON_STAGE } from "@/lib/visuals/resolve";
 
 type CatalogCharacter = VisualCatalog["characters"][number];
 
@@ -165,52 +165,94 @@ export function BackgroundPicker({
   );
 }
 
+/**
+ * Picks one of the user's illustrations, to place on the scene (where it can
+ * be moved and resized), to fill the whole screen, or either.
+ */
 export function IllustrationPicker({
   open,
   onClose,
   catalog,
-  value,
-  onPick,
+  fullScreen,
+  onPlace,
 }: {
   open: boolean;
   onClose: () => void;
   catalog: VisualCatalog;
-  value: string | undefined;
-  onPick: (id: string | undefined) => void;
+  /** Offers "fill the whole screen" too: the one chosen now, and how to change it. */
+  fullScreen?: { value: string | undefined; onPick: (id: string | undefined) => void };
+  onPlace: (id: string) => void;
 }) {
-  const pick = (id: string | undefined) => {
-    onPick(id);
-    onClose();
-  };
   return (
-    <Modal open={open} onClose={onClose} title="Show an illustration">
-      <div className="grid gap-4 p-5" data-testid="illustration-picker">
-        <p className="text-sm text-ink-muted">The illustration fills the scene while this block is on screen.</p>
-        <Button variant={value ? "secondary" : "primary"} size="sm" className="justify-self-start" onClick={() => pick(undefined)}>
-          No illustration
-        </Button>
-        {catalog.illustrations.length > 0 && (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {catalog.illustrations.map((i) => (
-              <Tile key={i.id} name={i.name} src={i.thumb} selected={value === i.id} onClick={() => pick(i.id)} />
-            ))}
-          </div>
-        )}
-        <NewTabLink href="/assets">Upload illustrations</NewTabLink>
-      </div>
+    <Modal open={open} onClose={onClose} title="Add an illustration">
+      {open && <IllustrationForm catalog={catalog} fullScreen={fullScreen} onPlace={onPlace} onClose={onClose} />}
     </Modal>
   );
 }
 
-const POSITIONS: { value: StagePosition; label: string }[] = [
-  { value: "far_left", label: "Far left" },
-  { value: "left", label: "Left" },
-  { value: "center", label: "Center" },
-  { value: "right", label: "Right" },
-  { value: "far_right", label: "Far right" },
-];
+function IllustrationForm({ catalog, fullScreen, onPlace, onClose }: Omit<React.ComponentProps<typeof IllustrationPicker>, "open">) {
+  const [fill, setFill] = useState(!!fullScreen?.value);
+  const modes = [
+    { fill: false, label: "On the scene", hint: "Next to the characters. Drag it anywhere and resize it on the preview." },
+    { fill: true, label: "Full screen", hint: "Covers the whole scene while this block is on screen." },
+  ];
+  return (
+    <div className="grid gap-4 p-5" data-testid="illustration-picker">
+      {fullScreen && (
+        <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="How to show it">
+          {modes.map((m) => (
+            <button
+              key={m.label}
+              type="button"
+              role="radio"
+              aria-checked={fill === m.fill}
+              onClick={() => setFill(m.fill)}
+              className={cn("rounded-xl border px-3.5 py-2.5 text-left transition", fill === m.fill ? "border-accent bg-accent-soft" : "border-line hover:border-line-strong")}
+            >
+              <span className="block text-sm font-medium text-ink">{m.label}</span>
+              <span className="block text-xs text-ink-muted">{m.hint}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {fullScreen?.value && (
+        <Button
+          variant="secondary"
+          size="sm"
+          className="justify-self-start"
+          onClick={() => {
+            fullScreen.onPick(undefined);
+            onClose();
+          }}
+        >
+          No full-screen illustration
+        </Button>
+      )}
+      {catalog.illustrations.length > 0 ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {catalog.illustrations.map((i) => (
+            <Tile
+              key={i.id}
+              name={i.name}
+              src={i.thumb}
+              selected={fill && fullScreen?.value === i.id}
+              onClick={() => {
+                if (fill && fullScreen) fullScreen.onPick(i.id);
+                else onPlace(i.id);
+                onClose();
+              }}
+            />
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-ink-muted">You haven&rsquo;t uploaded any illustrations yet.</p>
+      )}
+      <NewTabLink href="/assets?tab=illustrations">Upload illustrations</NewTabLink>
+    </div>
+  );
+}
 
-/** Who is on screen from a block on, where they stand and how they look. */
+/** Who is on screen from a block on, and how they look. Where they stand is set on the scene preview. */
 export function OnScreenPicker({
   open,
   onClose,
@@ -257,7 +299,7 @@ function OnScreenForm({
     <div className="grid gap-4 p-5" data-testid="on-screen-picker">
       <p className="text-sm text-ink-muted">
         Characters appear by themselves when they first speak in a scene. Choose here to bring someone in early, send them away, or change how they look while someone else talks. It lasts
-        until the scene ends or you change it again. Up to {MAX_ON_STAGE} fit.
+        until the scene ends or you change it again. Up to {MAX_ON_STAGE} fit. To move or resize someone, drag them on the scene preview.
       </p>
       <ul className="grid gap-3">
         {characters.map((c) => {
@@ -276,21 +318,6 @@ function OnScreenForm({
                   <Portrait src={(c.images.find((i) => i.id === on?.imageId) ?? defaultImage(c.images))?.thumb} name={c.name} className="h-10 w-10 rounded-full" />
                   <span className="truncate">{c.name}</span>
                 </label>
-                {on && (
-                  <select
-                    aria-label={`Where ${c.name} stands`}
-                    value={on.position ?? ""}
-                    onChange={(e) => patch(c.id, { position: (e.target.value || undefined) as StagePosition | undefined })}
-                    className="rounded-full border border-line bg-bg-elevated/70 px-3 py-1 text-xs text-ink focus:border-accent focus:outline-none"
-                  >
-                    <option value="">Placed automatically</option>
-                    {POSITIONS.map((p) => (
-                      <option key={p.value} value={p.value} disabled={list.some((x) => x.characterId !== c.id && x.position === p.value)}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
-                )}
               </div>
               {on && <ImageStrip character={c} value={on.imageId} onChange={(imageId) => patch(c.id, { imageId })} />}
             </li>
