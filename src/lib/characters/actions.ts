@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
-import { characterInputSchema, imageMetaSchema, type VisualTraits } from "@/lib/data/schemas";
+import { characterFormSchema, imageMetaSchema, type VisualTraits } from "@/lib/data/schemas";
 import * as svc from "@/lib/services/characters";
 import { moveCharacterImage } from "@/lib/services/assets";
 import { fieldErrors, toActionError, type ActionResult } from "@/lib/utils/action-result";
@@ -21,12 +21,12 @@ function revalidateCharacter(characterId?: string) {
 export async function saveCharacterAction(characterId: string | null, input: unknown): Promise<ActionResult<{ id: string }>> {
   const session = await requireSession();
   if (characterId !== null && !id.safeParse(characterId).success) return { ok: false, error: "Invalid character." };
-  const parsed = characterInputSchema.safeParse(input);
+  const parsed = characterFormSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error, input) };
   }
   try {
-    const savedId = await session.repo.saveCharacter(characterId, parsed.data);
+    const savedId = await svc.saveCharacter(session, characterId, parsed.data);
     revalidateCharacter(savedId);
     return { ok: true, data: { id: savedId } };
   } catch (err) {

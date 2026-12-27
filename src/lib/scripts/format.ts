@@ -48,7 +48,7 @@ export type OnScreenCharacter = z.infer<typeof onScreenSchema>;
 /**
  * Audio the creator uploaded for one block (any type). "recording" is the
  * whole line spoken; "clip" is a short sound to go with it (a laugh, a gasp,
- * a sigh). Either replaces the automatic character voice for that block.
+ * a sigh).
  */
 export const BLOCK_AUDIO_KINDS = [
   { value: "recording", label: "Full dialogue recording", short: "Recording", hint: "The whole line, spoken. Auto-play waits for it to finish." },
@@ -72,7 +72,7 @@ export const scriptBlockSchema = z.object({
   onScreen: z.array(onScreenSchema).max(4).optional(),
   /** Shows a full-screen illustration with this block. */
   illustrationId: z.uuid().optional(),
-  /** Dialogue only: the voice clip for this line. Left out: picked automatically. */
+  /** Not used any more (character voice clips were removed). Still read, so older scripts keep what they stored. */
   voiceClipId: z.uuid().optional(),
   /** An uploaded recording or voice clip for this block. Left out: no audio of its own. */
   audio: blockAudioSchema.optional(),

@@ -31,15 +31,11 @@ test.describe("Phase 2 authoring (demo mode)", () => {
     await page.getByLabel("One-line hook").fill("The perfect council president, with a secret");
     await page.getByLabel("Occupation or role").fill("Student council president");
     await page.getByLabel("Appearance").fill("Long silver hair, violet eyes, immaculate uniform.");
-    await page.getByRole("tab", { name: "Personality" }).click();
-    await page.getByRole("button", { name: "+ proud" }).click();
-    const secrets = page.getByLabel("Secrets");
-    await secrets.fill("Writes anonymous letters to herself");
-    await secrets.press("Enter");
-    await page.getByRole("tab", { name: "Behaviour" }).click();
-    await page.getByLabel("How they speak").fill("Formal and precise.");
-    await page.getByRole("tab", { name: "Relationship" }).click();
-    await page.getByLabel("Starting relationship").selectOption("rivals");
+    // Only what a scripted story needs: no personality, background, behaviour, relationship or voice.
+    await expect(page.getByRole("tablist", { name: "Character sections" }).getByRole("tab")).toHaveText(["Basics", "Artwork", "Display"]);
+    await expect(page.getByText(/personality|biography|starts as|starting relationship/i)).toHaveCount(0);
+    await page.getByRole("button", { name: "Show 3 more fields" }).click();
+    await expect(page.getByLabel("Species or type")).toBeVisible();
     await page.getByRole("button", { name: "Create character" }).click();
 
     // lands on references tab of the new character
@@ -81,7 +77,7 @@ test.describe("Phase 2 authoring (demo mode)", () => {
     // profile preview
     await page.getByRole("link", { name: "View profile" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Hikari Tsukishiro" })).toBeVisible();
-    await expect(page.getByText("1 secret hidden from the player")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Appearance", "Reference images"]);
     await page.goto("/characters");
     await page.getByLabel("Search characters").fill("council");
     await expect(page.getByTestId("character-card")).toHaveCount(1);
@@ -118,8 +114,8 @@ test.describe("Phase 2 authoring (demo mode)", () => {
     await page.getByRole("button", { name: /Hikari Tsukishiro/ }).click();
     await page.getByRole("button", { name: /Ren Aizawa/ }).click();
     await expect(page.getByTestId("cast-member")).toHaveCount(2);
-    // default relationship carried over from the character
-    await expect(page.getByLabel("Hikari Tsukishiro relationship to protagonist")).toHaveValue("rivals");
+    // set per scenario; characters have no relationship of their own to fill in
+    await page.getByLabel("Hikari Tsukishiro relationship to protagonist").selectOption("rivals");
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await page.getByLabel("Relationship label").fill("a childhood friend");
 

@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { VOICE_EMOTION_VALUES, type VoiceEmotion } from "@/lib/voice/emotions";
-import { DEFAULT_VOICE_FREQUENCY, VOICE_FREQUENCY_VALUES } from "@/lib/voice/select";
 
 /**
  * Audio: the user's own music and sound effects (an audio library), the
@@ -23,9 +22,9 @@ export const AUDIO_CATEGORY_VALUES = AUDIO_CATEGORIES.map((c) => c.value) as [Au
 export const audioCategoryLabel = (c: StoredAudioCategory) =>
   c === "voice" ? "Character voice" : c === "dialogue" ? "Dialogue audio" : (AUDIO_CATEGORIES.find((x) => x.value === c)?.label ?? c);
 /**
- * Every category a stored sound can have. "voice" clips belong to one
- * character (their voice library, edited in the character editor) and are
- * kept out of the Audio library and the scene pickers. "dialogue" files are
+ * Every category a stored sound can have. "voice" clips belonged to one
+ * character's automatic voice, which was removed: none can be added or
+ * played, but stored ones are kept. "dialogue" files are
  * recordings attached to single text blocks in the script editor; they too
  * stay out of the library and live only where they are attached.
  */
@@ -41,9 +40,6 @@ export const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
 export const MAX_AUDIO_FILES = 150;
 export const MAX_AUDIO_TOTAL_BYTES = 250 * 1024 * 1024;
 export const MAX_AUDIO_DURATION_MS = 30 * 60 * 1000;
-/** Voice clips are short barks: smaller files, and their own count per character (bytes share the audio total). */
-export const MAX_VOICE_BYTES = 5 * 1024 * 1024;
-export const MAX_VOICE_CLIPS_PER_CHARACTER = 100;
 /** Dialogue audio (recordings attached to text blocks): its own file count; bytes share the audio total. */
 export const MAX_DIALOGUE_AUDIO_FILES = 3000;
 /** Unused dialogue audio (attached to no block of any story) is deleted after this long, which leaves room for undo. */
@@ -262,9 +258,6 @@ export const audioSettingsSchema = z
     sfxEnabled: flag(true),
     ambienceEnabled: flag(true),
     muted: flag(false),
-    voice: level(0.9),
-    voiceEnabled: flag(true),
-    voiceFrequency: z.enum(VOICE_FREQUENCY_VALUES).catch(DEFAULT_VOICE_FREQUENCY).default(DEFAULT_VOICE_FREQUENCY),
     /** Recordings and clips the creator attached to text blocks. */
     dialogue: level(1),
     dialogueEnabled: flag(true),
@@ -289,9 +282,6 @@ export const audioSettingsSchema = z
     sfxEnabled: true,
     ambienceEnabled: true,
     muted: false,
-    voice: 0.9,
-    voiceEnabled: true,
-    voiceFrequency: DEFAULT_VOICE_FREQUENCY,
     dialogue: 1,
     dialogueEnabled: true,
     uiSounds: {},
@@ -303,33 +293,17 @@ export function uiSoundFor(settings: AudioSettings, event: UiSoundEvent): UiSoun
   return settings.uiSounds[event] ?? { kind: "builtin", set: "soft" };
 }
 
-export type AudioChannel = "music" | "sfx" | "ambience" | "voice" | "dialogue";
+export type AudioChannel = "music" | "sfx" | "ambience" | "dialogue";
 
 /** Final volume for a channel (0–1), after master, the channel toggle and mute. */
 export function channelVolume(s: AudioSettings, channel: AudioChannel): number {
   if (s.muted) return 0;
-  const enabled = { music: s.musicEnabled, sfx: s.sfxEnabled, voice: s.voiceEnabled, dialogue: s.dialogueEnabled, ambience: s.ambienceEnabled }[channel];
+  const enabled = { music: s.musicEnabled, sfx: s.sfxEnabled, dialogue: s.dialogueEnabled, ambience: s.ambienceEnabled }[channel];
   if (!enabled) return 0;
   return clamp01(s.master * s[channel]);
 }
 
 export const clamp01 = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
-
-/** A voice clip as the player and editor use it (file URL instead of a storage path). */
-export function toVoiceClip(a: AudioAsset): import("@/lib/voice/select").VoiceClip | null {
-  if (a.category !== "voice" || !a.characterId || !a.emotion) return null;
-  return { id: a.id, characterId: a.characterId, name: a.name, emotion: a.emotion, src: audioUrl(a.storagePath), durationMs: a.durationMs };
-}
-
-/** Voice clips grouped by character, for the player and replays. */
-export function voiceClipsByCharacter(assets: AudioAsset[]): Record<string, import("@/lib/voice/select").VoiceClip[]> {
-  const out: Record<string, import("@/lib/voice/select").VoiceClip[]> = {};
-  for (const a of assets) {
-    const c = toVoiceClip(a);
-    if (c) (out[c.characterId] ??= []).push(c);
-  }
-  return out;
-}
 
 /** A recording attached to a text block, as the player and editor use it. */
 export type DialogueAudio = { id: string; name: string; src: string; durationMs: number | null };

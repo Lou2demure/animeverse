@@ -6,20 +6,23 @@ import { Check, ImagePlus, Save } from "lucide-react";
 import { BoundField } from "@/components/forms/bound-field";
 import { useUnsavedGuard } from "@/components/forms/use-unsaved-guard";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { Badge, Panel } from "@/components/ui/panel";
+import { Panel } from "@/components/ui/panel";
 import { saveCharacterAction } from "@/lib/characters/actions";
-import { RELATIONSHIP_TYPES, type CharacterImage, type CharacterInput, type VisualTraits } from "@/lib/data/schemas";
+import type { CharacterFormInput, CharacterImage, VisualTraits } from "@/lib/data/schemas";
 import { cn } from "@/lib/utils/cn";
-import { CHARACTER_SECTIONS, describeErrors, errorForField, getPath, setPath } from "./character-fields";
+import { CHARACTER_FIELDS, describeErrors, errorForField, getPath, setPath } from "./character-fields";
 import { CharacterArt } from "@/components/assets/character-art";
 import { AssetImage } from "@/components/ui/asset-image";
 import { thumbUrl } from "@/lib/visuals/urls";
 import { VisualTraitsEditor } from "./visual-traits-editor";
 import { CharacterDisplayEditor, type PreviewBackground } from "./character-display-editor";
-import { CharacterVoiceLibrary } from "./character-voice-library";
-import type { AudioAsset } from "@/lib/audio/schemas";
 
-type Tab = (typeof CHARACTER_SECTIONS)[number]["id"] | "references" | "display" | "voice";
+const TABS = [
+  { id: "basics", title: "Basics" },
+  { id: "references", title: "Artwork" },
+  { id: "display", title: "Display" },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
 
 export function CharacterEditor({
   characterId,
@@ -27,17 +30,14 @@ export function CharacterEditor({
   images = [],
   otherCharacters = [],
   backgrounds = [],
-  voiceClips = [],
   initialTab = "basics",
 }: {
   characterId: string | null;
-  initial: CharacterInput;
+  initial: CharacterFormInput;
   images?: CharacterImage[];
   otherCharacters?: { id: string; name: string }[];
   /** The user's backgrounds, for the display settings preview. */
   backgrounds?: PreviewBackground[];
-  /** This character's voice clips; null when the voice database update isn't applied yet. */
-  voiceClips?: AudioAsset[] | null;
   initialTab?: Tab;
 }) {
   const router = useRouter();
@@ -76,10 +76,8 @@ export function CharacterEditor({
       if (!res.ok) {
         setErrors(res.fieldErrors ?? {});
         setMessage({ tone: "error", text: res.fieldErrors ? describeErrors(res.fieldErrors) : res.error });
-        const firstBad = (["basics", "personality", "background", "behavior", "relationship", "references", "display"] as Tab[]).find((t) =>
-          res.fieldErrors ? tabErrorsFor(t, res.fieldErrors) : false,
-        );
-        if (firstBad) setTab(firstBad);
+        const firstBad = TABS.find((t) => (res.fieldErrors ? tabErrorsFor(t.id, res.fieldErrors) : false));
+        if (firstBad) setTab(firstBad.id);
         setFocusRequest((n) => n + 1);
         return;
       }
@@ -94,8 +92,7 @@ export function CharacterEditor({
     });
   }
 
-  const section = CHARACTER_SECTIONS.find((s) => s.id === tab);
-  const relLabel = RELATIONSHIP_TYPES.find((r) => r.value === state.defaultRelationship.type)?.label;
+  const tucked = advanced ? 0 : CHARACTER_FIELDS.filter((f) => f.advanced && !hasValue(getPath(state, f.path))).length;
   const primary = images.find((i) => i.isPrimary);
 
   return (
@@ -104,7 +101,7 @@ export function CharacterEditor({
         {/* tabs */}
         <div className="mb-6 flex items-center justify-between gap-4">
           <div role="tablist" aria-label="Character sections" className="flex gap-1 overflow-x-auto rounded-2xl border border-line p-1">
-            {[...CHARACTER_SECTIONS.map((s) => ({ id: s.id as Tab, title: s.title })), { id: "references" as Tab, title: "Artwork" }, { id: "display" as Tab, title: "Display" }, { id: "voice" as Tab, title: "Voice" }].map((t) => (
+            {TABS.map((t) => (
               <button
                 key={t.id}
                 role="tab"
@@ -123,20 +120,15 @@ export function CharacterEditor({
           </div>
         </div>
 
-        {section && (
+        {tab === "basics" && (
           <Panel className="p-6 sm:p-8" role="tabpanel">
-            <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <p className="mb-1 text-[11px] uppercase tracking-[0.25em] text-accent">{section.kicker}</p>
-                <h2 className="font-display text-2xl font-semibold">{section.title}</h2>
-                <p className="mt-1 max-w-xl text-sm text-ink-muted">{section.description}</p>
-              </div>
-              <ModeSwitch advanced={advanced} onChange={setAdvanced} />
+            <div className="mb-6">
+              <p className="mb-1 text-[11px] uppercase tracking-[0.25em] text-accent">Who they are</p>
+              <h2 className="font-display text-2xl font-semibold">Basics</h2>
+              <p className="mt-1 max-w-xl text-sm text-ink-muted">Only a name is needed. Everything else is optional.</p>
             </div>
             <div className="grid gap-5 sm:grid-cols-2">
-              {section.fields
-                .filter((f) => advanced || !f.advanced || hasValue(getPath(state, f.path)) || errorForField(f.path, errors))
-                .map((f) => (
+              {CHARACTER_FIELDS.filter((f) => advanced || !f.advanced || hasValue(getPath(state, f.path)) || errorForField(f.path, errors)).map((f) => (
                   <BoundField
                     key={f.path}
                     def={f}
@@ -149,9 +141,9 @@ export function CharacterEditor({
                   />
                 ))}
             </div>
-            {!advanced && section.fields.some((f) => f.advanced && !hasValue(getPath(state, f.path))) && (
+            {tucked > 0 && (
               <button type="button" className="mt-5 text-sm text-accent hover:underline" onClick={() => setAdvanced(true)}>
-                Show {section.fields.filter((f) => f.advanced && !hasValue(getPath(state, f.path))).length} more detailed fields
+                Show {tucked} more field{tucked === 1 ? "" : "s"}
               </button>
             )}
           </Panel>
@@ -196,20 +188,6 @@ export function CharacterEditor({
           />
         )}
 
-        {tab === "voice" &&
-          (!characterId ? (
-            <Panel className="p-8 text-center">
-              <p className="font-display text-lg">Save your character to add voice clips</p>
-              <Button className="mt-5" onClick={() => save("voice")} disabled={pending || !state.name.trim()}>
-                Save and add voice clips
-              </Button>
-            </Panel>
-          ) : voiceClips === null ? (
-            <Panel className="p-8 text-center text-sm text-ink-muted">Character voices need a database update (migration 0024) before clips can be added.</Panel>
-          ) : (
-            <CharacterVoiceLibrary characterId={characterId} characterName={state.name} initialClips={voiceClips} />
-          ))}
-
         {/* save bar */}
         <div className="sticky bottom-24 z-20 mt-6 lg:bottom-4">
           <div className="vn-panel flex items-center justify-between gap-3 rounded-2xl bg-surface-strong px-4 py-3">
@@ -252,19 +230,7 @@ export function CharacterEditor({
                 {state.occupation && <p className="text-xs text-white/75">{state.occupation}</p>}
               </div>
             </div>
-            <div className="space-y-3 p-4">
-              {state.tagline && <p className="text-sm text-ink-muted">{state.tagline}</p>}
-              {state.personality.traits.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {state.personality.traits.slice(0, 6).map((t) => (
-                    <Badge key={t} tone="violet">
-                      {t}
-                    </Badge>
-                  ))}
-                </div>
-              )}
-              <p className="text-xs text-ink-faint">Starts as: {relLabel}</p>
-            </div>
+            {state.tagline && <p className="p-4 text-sm text-ink-muted">{state.tagline}</p>}
           </Panel>
         </div>
       </aside>
@@ -276,9 +242,7 @@ function tabErrorsFor(tab: Tab, errs: Record<string, string>) {
   const keys = Object.keys(errs);
   if (tab === "references") return keys.some((k) => k.startsWith("extractedVisualTraits"));
   if (tab === "display") return keys.some((k) => k.startsWith("display"));
-  if (tab === "voice") return false;
-  const s = CHARACTER_SECTIONS.find((x) => x.id === tab)!;
-  return s.fields.some((f) => keys.some((k) => k === f.path || k.startsWith(`${f.path}.`)));
+  return CHARACTER_FIELDS.some((f) => keys.some((k) => k === f.path || k.startsWith(`${f.path}.`)));
 }
 
 function clearFieldErrors(errs: Record<string, string>, path: string) {
@@ -288,25 +252,4 @@ function clearFieldErrors(errs: Record<string, string>, path: string) {
 function hasValue(v: unknown) {
   if (Array.isArray(v)) return v.length > 0;
   return typeof v === "string" ? v.trim().length > 0 : v != null;
-}
-
-function ModeSwitch({ advanced, onChange }: { advanced: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <div className="flex rounded-full border border-line p-0.5 text-xs" role="group" aria-label="Detail level">
-      {[
-        { v: false, label: "Guided" },
-        { v: true, label: "Advanced" },
-      ].map((o) => (
-        <button
-          key={o.label}
-          type="button"
-          aria-pressed={advanced === o.v}
-          onClick={() => onChange(o.v)}
-          className={cn("rounded-full px-3 py-1 transition", advanced === o.v ? "bg-accent-soft text-ink" : "text-ink-muted hover:text-ink")}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
 }

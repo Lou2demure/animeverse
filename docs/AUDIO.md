@@ -41,33 +41,17 @@ iOS Safari ignores volume on `<audio>` elements: mute and the on/off switches wo
 
 No paid services or external APIs are used. The built-in interface sounds are synthesized in the browser (Web Audio), so they cost no storage.
 
-## Character voices
+## Character voices (removed)
 
-Short voice clips ("barks") that play now and then while a character speaks, like the voiced reactions in commercial visual novels. Phase 2 of the media plan.
+Characters used to have a Voice tab with short clips that played automatically while they spoke. It was removed on 2026-12-26, at Louis's request, with the volume, on/off and "how often" settings and the per-line clip choice. Audio is now added to the line itself (next section).
 
-**Where they live.** A voice clip is a sound like any other: an `audio_assets` row (category `voice`, plus `character_id` and `voice_emotion`, migration 0024) and a file in the private `audio-assets` bucket, uploaded through the same checks (real file type, duplicates, signed direct upload on Supabase). Each character has its own library; deleting the character deletes its clips and their files. Voice clips stay out of the Audio library and the scene pickers, and count toward the same 250 MB audio total. Limits: 5 MB per clip, 100 clips per character. The same file can be used by two characters (duplicates are checked per character).
-
-**Emotions.** Normal, Happy, Sad, Angry, Embarrassed, Surprised, Confused, Excited, Laughing, Crying, Questioning, Greeting, Disappointed, Shy, Special reactions. A dialogue line's emotion comes from the expression it already has (the same one the sprite shows), mapped by `src/lib/voice/emotions.ts` (e.g. "blushing" → Embarrassed, "smug_grin" → Happy). Only when the expression is missing or neutral do text cues help: a question → Questioning, "Hello" / "Good morning" → Greeting, "haha" → Laughing. Nothing overrides an expression the creator chose.
-
-**Choosing a clip** (`src/lib/voice/select.ts`, used by the player and "Test the voice"):
-
-1. Only a character's spoken dialogue speaks (not narration, thoughts or the player's lines), and only if that character has clips.
-2. A clip chosen by hand for the line always plays (if it still exists).
-3. Otherwise the frequency setting decides whether this line speaks: Rarely 15%, Occasionally 40% (default), Frequently 75%, Every line 100%. The chances are in one table, `VOICE_FREQUENCIES`.
-4. The clip comes from the line's emotion, else one related category (Laughing → Happy, Crying → Sad, Shy ↔ Embarrassed, Questioning ↔ Confused…), else Normal. With no clips there, the line just shows.
-5. Random, but never the clip that character played last, and a category with several clips skips up to half of its most recent ones, so it cycles. A category with one clip repeats. Each character has its own history for the current session.
-
-**Playback.** One voice at a time. A new line fades the previous voice out (about 0.1 s); each line speaks at most once, however often the screen re-renders. Skip jumps to the end without speaking. Auto waits for a voice to finish before moving on. Rapid clicking just cuts each voice short. Voices use their own channel: volume, on/off and mute in Settings → Sound and music or the player's Audio menu, independent of music, effects and ambience.
-
-**Choosing a clip for one line.** An open dialogue block in the script editor shows "Voice for this line": Automatic (with the emotion it would use) or any of that character's clips, plus Play. In the script editor the choice is saved on the block (`voiceClipId`).
-
-**Not included.** Duplicating a character doesn't copy its voice clips (the copy starts with an empty voice library).
+Nothing stored was deleted: `audio_assets` rows with category `voice` (migration 0024) and their files stay, count toward the 250 MB total, and go when their character is deleted. No new ones can be uploaded and nothing plays them. A `voiceClipId` left on a script block is kept but ignored.
 
 ## Dialogue audio (recordings on text blocks)
 
 The creator's own recordings, attached to single blocks in the script editor. No text-to-speech, no AI: every file is uploaded by the creator.
 
-**Two uses, one per block.** A **full dialogue recording** is the whole line spoken; a **short voice clip** is a laugh, gasp, sigh, greeting or other short reaction that goes with the text. Any block type can have one (dialogue, narration, player). Either one replaces the automatic character voice for that block, so the two never play together.
+**Two uses, one per block.** A **full dialogue recording** is the whole line spoken; a **short voice clip** is a laugh, gasp, sigh, greeting or other short reaction that goes with the text. Any block type can have one (dialogue, narration, player).
 
 **In the editor.** An open block shows "Audio for this block (optional)": Add audio (MP3, WAV, OGG or M4A), hear the chosen file before attaching it, pick the use, Attach. An attached file shows its name and length, plays and pauses, can switch use, be replaced (the new file is previewed first) or removed. Closed blocks show a small "Recording: name" or "Voice clip: name" line. The block only stores `audio: { assetId, kind }` in the script (`story_scripts.content`), saved with every other change; the editor's preview plays it too.
 
@@ -80,12 +64,12 @@ The creator's own recordings, attached to single blocks in the script editor. No
 - Auto-play waits for the recording or clip to finish. Rapid clicking cuts each one short.
 - Only the next two blocks' files are fetched ahead; the rest load as the reader gets there.
 - If the browser refuses sound before the first click, the block shows "Press play to hear this line." with a Play button, and the next click anywhere that doesn't move on plays it. A file that fails to load shows a short note and the story carries on.
-- Its own channel, **Dialogue audio**: on/off and volume in Settings → Sound and music and in the player's Audio menu, under the master volume and mute, independent of music, effects, ambience and character voices.
+- Its own channel, **Dialogue audio**: on/off and volume in Settings → Sound and music and in the player's Audio menu, under the master volume and mute, independent of music, effects and ambience.
 
 ## Tests
 
 - `tests/unit/audio.test.ts`: file sniffing, scene audio parsing and resolution, settings, music carried between scenes, and the upload service (dedupe, limits, replace, delete) on demo storage.
 - `supabase/tests/audio_test.sql`: table constraints, scenario save/duplicate of audio, and owner-only access to rows and files.
-- `tests/unit/voice.test.ts`, `supabase/tests/voice_test.sql`, `tests/e2e/voice.spec.ts`: character voices (emotion mapping, random choice without repeats, frequencies, manual choices, settings, storage rules, the editor, the player, skip/auto and rapid advance).
+- `supabase/tests/voice_test.sql`: storage rules for the stored character voice clips. `tests/unit/character-form.test.ts` checks that they are kept and that none can be added.
 - `tests/unit/dialogue-audio.test.ts`, `supabase/tests/dialogue_audio_test.sql`, `tests/e2e/dialogue-audio.spec.ts`: dialogue audio (format, compile, settings, storage, cleanup, the editor's upload/preview/replace/remove, playback once per visit, revisits, the settings, the autoplay fallback, persistence, and no path to the AI).
 - `tests/e2e/audio.spec.ts`: library upload/preview/edit/replace/delete, scene assignment, music following the scene with crossfades and no restarts, mute and volume, persistence after reload, interface sounds, the autoplay gate, and a story without audio.
