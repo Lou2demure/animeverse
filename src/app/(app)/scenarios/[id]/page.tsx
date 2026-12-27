@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { WriteStoryButton } from "@/components/scripts/story-actions";
 import { ScenarioActions } from "@/components/scenarios/scenario-actions";
 import { SceneBackdrop } from "@/components/scene/scene-backdrop";
+import { StoryCover } from "@/components/library/story-cover";
 import { Badge, Panel } from "@/components/ui/panel";
 import { AssetImage } from "@/components/ui/asset-image";
 import { assetUrl, thumbUrl } from "@/lib/visuals/urls";
@@ -87,8 +88,9 @@ export default async function ScenarioPage({ params }: PageProps<"/scenarios/[id
               <h2 className="mb-3 font-display text-xl font-semibold">Stories</h2>
               <ul className="space-y-2">
                 {stories.map((x) => (
-                  <li key={x.id} className="flex items-baseline justify-between gap-3 text-sm">
-                    <Link href={`/stories/${x.id}/edit`} className="min-w-0 truncate text-ink hover:text-accent">
+                  <li key={x.id} className="flex items-center gap-3 text-sm">
+                    <StoryCover id={x.id} thumbnailPath={x.thumbnailPath} className="w-16 shrink-0 rounded-lg" />
+                    <Link href={`/stories/${x.id}/edit`} className="min-w-0 flex-1 truncate text-ink hover:text-accent">
                       {x.title}
                     </Link>
                     {x.blockCount > 0 && (

@@ -84,7 +84,7 @@ export type DemoDocument = {
   /** Audio library (added without a version bump: missing = none). */
   audio?: AudioAsset[];
   /** Stories written in the script editor (added without a version bump: missing = none). */
-  scripts?: (StoredScript & { sceneCount: number; blockCount: number })[];
+  scripts?: (Omit<StoredScript, "thumbnailPath"> & { sceneCount: number; blockCount: number; thumbnailPath?: string | null })[];
 };
 
 export function demoDataDir() {
@@ -694,6 +694,7 @@ export class DemoRepository implements DataRepository {
         sceneCount: s.sceneCount,
         blockCount: s.blockCount,
         position: parsePosition(s.position),
+        thumbnailPath: s.thumbnailPath ?? null,
         updatedAt: s.updatedAt,
         lastPlayedAt: s.lastPlayedAt,
       }));
@@ -705,7 +706,7 @@ export class DemoRepository implements DataRepository {
     if (!s) return null;
     const { sceneCount: _s, blockCount: _b, ...script } = s;
     void [_s, _b];
-    return script;
+    return { ...script, thumbnailPath: s.thumbnailPath ?? null };
   }
 
   async createScript(scenarioId: string | null, input: ScriptInput) {
@@ -761,11 +762,23 @@ export class DemoRepository implements DataRepository {
     });
   }
 
+  async setScriptThumbnail(id: string, path: string | null) {
+    return this.mutate((d) => {
+      const s = d.scripts?.find((x) => x.id === id);
+      if (!s) throw new NotFoundError("Story");
+      const previous = s.thumbnailPath ?? null;
+      s.thumbnailPath = path;
+      s.updatedAt = now();
+      return previous;
+    });
+  }
+
   async deleteScript(id: string) {
-    await this.mutate((d) => {
-      const before = d.scripts?.length ?? 0;
-      d.scripts = (d.scripts ?? []).filter((s) => s.id !== id);
-      if (d.scripts.length === before) throw new NotFoundError("Story");
+    return this.mutate((d) => {
+      const gone = d.scripts?.find((s) => s.id === id);
+      if (!gone) throw new NotFoundError("Story");
+      d.scripts = d.scripts!.filter((s) => s !== gone);
+      return gone.thumbnailPath ?? null;
     });
   }
 

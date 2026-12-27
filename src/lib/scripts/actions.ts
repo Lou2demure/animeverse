@@ -6,6 +6,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
 import { pruneDialogueAudio } from "@/lib/services/audio";
+import { copyStoryThumbnail, removeStoryThumbnail, removeThumbnailFile } from "@/lib/services/story-thumbnails";
 import { loadLegacyStory } from "@/lib/story/legacy";
 import { loadReplay } from "@/lib/replay/load";
 import type { DataRepository } from "@/lib/data/repository";
@@ -69,14 +70,30 @@ export async function saveScriptPositionAction(scriptId: string, position: unkno
   return { ok: true };
 }
 
+/** Takes the story back to the placeholder. (Uploading goes through /api/assets/upload.) */
+export async function removeScriptThumbnailAction(scriptId: string): Promise<ActionResult> {
+  const session = await requireSession();
+  if (!id.safeParse(scriptId).success) return INVALID;
+  try {
+    await removeStoryThumbnail(session, scriptId);
+  } catch (err) {
+    return toActionError(err, "removeScriptThumbnail");
+  }
+  revalidateLists();
+  return { ok: true };
+}
+
 export async function duplicateScriptAction(scriptId: string): Promise<ActionResult> {
-  const { repo } = await requireSession();
+  const session = await requireSession();
+  const { repo } = session;
   if (!id.safeParse(scriptId).success) return INVALID;
   try {
     const stored = await repo.getScript(scriptId);
     if (!stored) return { ok: false, error: "Story not found. It may have been deleted." };
     const s = parseScript(stored);
-    await repo.createScript(s.scenarioId, { title: `${s.title.slice(0, 113)} (copy)`, description: s.description, playerName: s.playerName, content: s.content });
+    const copyId = await repo.createScript(s.scenarioId, { title: `${s.title.slice(0, 113)} (copy)`, description: s.description, playerName: s.playerName, content: s.content });
+    // The story itself is copied by now; a thumbnail that can't be is no reason to report a failure.
+    if (s.thumbnailPath) await copyStoryThumbnail(session, s.thumbnailPath, copyId).catch((e) => console.error("[duplicateScript] thumbnail", e));
   } catch (err) {
     if (err instanceof ScriptUnreadableError) return { ok: false, error: err.message };
     return toActionError(err, "duplicateScript");
@@ -89,7 +106,7 @@ export async function deleteScriptAction(scriptId: string): Promise<ActionResult
   const session = await requireSession();
   if (!id.safeParse(scriptId).success) return INVALID;
   try {
-    await session.repo.deleteScript(scriptId);
+    await removeThumbnailFile(await session.repo.deleteScript(scriptId));
   } catch (err) {
     return toActionError(err, "deleteScript");
   }

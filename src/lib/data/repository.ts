@@ -138,7 +138,10 @@ export interface DataRepository {
   saveScript(id: string, expectedRevision: number, editorId: string, input: ScriptInput): Promise<SaveScriptResult>;
   /** Remembers where the reader stopped. Never touches the script or its revision. */
   saveScriptPosition(id: string, position: ScriptPosition | null): Promise<void>;
-  deleteScript(id: string): Promise<void>;
+  /** Sets or clears (null) the thumbnail and returns the file it replaced. Never touches the script or its revision. */
+  setScriptThumbnail(id: string, path: string | null): Promise<string | null>;
+  /** Returns the thumbnail file the story leaves behind. */
+  deleteScript(id: string): Promise<string | null>;
 
   // stories played with the old AI storyteller (kept, read-only)
   listSessions(opts?: { limit?: number }): Promise<StorySessionSummary[]>;

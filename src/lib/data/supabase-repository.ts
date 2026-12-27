@@ -897,7 +897,7 @@ export class SupabaseRepository implements DataRepository {
   async listScripts({ limit = 50 } = {}): Promise<ScriptSummary[]> {
     const { data, error } = await this.db
       .from("story_scripts")
-      .select("id, title, description, scenario_id, scene_count, block_count, position, updated_at, last_played_at, scenarios(title)")
+      .select("id, title, description, scenario_id, scene_count, block_count, position, thumbnail_path, updated_at, last_played_at, scenarios(title)")
       .eq("owner_id", this.userId)
       .order("updated_at", { ascending: false })
       .limit(limit);
@@ -911,6 +911,7 @@ export class SupabaseRepository implements DataRepository {
       sceneCount: s.scene_count,
       blockCount: s.block_count,
       position: parsePosition(s.position),
+      thumbnailPath: s.thumbnail_path,
       updatedAt: s.updated_at,
       lastPlayedAt: s.last_played_at,
     }));
@@ -919,7 +920,7 @@ export class SupabaseRepository implements DataRepository {
   async getScript(id: string): Promise<StoredScript | null> {
     const { data, error } = await this.db
       .from("story_scripts")
-      .select("id, scenario_id, title, description, player_name, format_version, content, revision, editor_id, position, created_at, updated_at, last_played_at")
+      .select("id, scenario_id, title, description, player_name, format_version, content, revision, editor_id, position, thumbnail_path, created_at, updated_at, last_played_at")
       .eq("id", id)
       .eq("owner_id", this.userId)
       .maybeSingle();
@@ -936,6 +937,7 @@ export class SupabaseRepository implements DataRepository {
       revision: data.revision,
       editorId: data.editor_id,
       position: data.position,
+      thumbnailPath: data.thumbnail_path,
       createdAt: data.created_at,
       updatedAt: data.updated_at,
       lastPlayedAt: data.last_played_at,
@@ -984,10 +986,26 @@ export class SupabaseRepository implements DataRepository {
     if (!data?.length) throw new NotFoundError("Story");
   }
 
+  async setScriptThumbnail(id: string, path: string | null) {
+    const { data: prev, error: e } = await this.db.from("story_scripts").select("thumbnail_path").eq("id", id).eq("owner_id", this.userId).maybeSingle();
+    if (e) fail("Save thumbnail", e);
+    if (!prev) throw new NotFoundError("Story");
+    const { data, error } = await this.db
+      .from("story_scripts")
+      .update({ thumbnail_path: path, updated_at: new Date().toISOString() })
+      .eq("id", id)
+      .eq("owner_id", this.userId)
+      .select("id");
+    if (error) fail("Save thumbnail", error);
+    if (!data?.length) throw new NotFoundError("Story");
+    return prev.thumbnail_path as string | null;
+  }
+
   async deleteScript(id: string) {
-    const { data, error } = await this.db.from("story_scripts").delete().eq("id", id).eq("owner_id", this.userId).select("id");
+    const { data, error } = await this.db.from("story_scripts").delete().eq("id", id).eq("owner_id", this.userId).select("thumbnail_path");
     if (error) fail("Delete story", error);
     if (!data?.length) throw new NotFoundError("Story");
+    return data[0].thumbnail_path as string | null;
   }
 
   async listSessions({ limit = 50 } = {}): Promise<StorySessionSummary[]> {

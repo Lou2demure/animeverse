@@ -12,6 +12,7 @@ Since 2026-12-23 stories are written by hand. There is no AI storyteller: writin
 - Any block can also change the background, set who is on screen, show an illustration, use a specific voice clip, or carry its own uploaded audio: a full recording of the line or a short voice clip (see [AUDIO.md](AUDIO.md#dialogue-audio-recordings-on-text-blocks)).
 - Blocks and scenes can be added anywhere, duplicated, deleted (with undo) and reordered by dragging, by keyboard or with the arrow buttons. Blocks can move to another scene.
 - Next to the script (or inside the open block on small screens) the scene is drawn as it will look. **Preview** opens the real player over the editor, from any block or scene, with unsaved changes included.
+- A story can have its own **thumbnail** (PNG, JPG or WebP), uploaded, replaced or removed next to its title in the editor. Cards crop it to 16:9 and never stretch it. Without one, a drawn placeholder is shown, picked by the story's id.
 - The player (`/play/[id]`) shows one line per click, Space or Enter, scene after scene (Back or ← goes to the previous line), and remembers where the reader stopped. Stories are linear: no choices, no branches.
 
 ## Rules for what is on screen
@@ -32,9 +33,12 @@ One pure function decides, `compileScript` (`src/lib/scripts/compile.ts`). The p
 | The art a script can use (the signed-in user's own) | `src/lib/scripts/catalog.ts` |
 | Server actions | `src/lib/scripts/actions.ts` |
 | Editor, pickers, autosave, player | `src/components/scripts/` |
+| Thumbnail upload and files | `src/components/scripts/thumbnail-editor.tsx`, `src/lib/services/story-thumbnails.ts` |
 | Table `story_scripts` (one row per story, content as jsonb, RLS) | `supabase/migrations/20261223000025_story_scripts.sql` |
 
 **Saving.** Changes save about a second after typing stops. Each save names the revision it is based on; if another tab saved in between, nothing is overwritten and the editor asks. Until the server confirms, the work is also kept in the browser (localStorage) and restored on the next visit. Failed saves retry by themselves.
+
+**Thumbnails.** `story_scripts.thumbnail_path` points at one WebP (up to 1280 px, original proportions) under `<user_id>/story-thumbnails/` in `scene-assets` (`src/lib/services/story-thumbnails.ts`). It saves the moment it is uploaded, outside the script's revision, so it can't conflict with autosave. Replacing, removing or deleting the story removes the file; duplicating a story copies it. `StoryCover` (`src/components/library/story-cover.tsx`) draws it everywhere.
 
 ## Stories from the AI storyteller
 
