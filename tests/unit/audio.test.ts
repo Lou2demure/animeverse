@@ -15,7 +15,7 @@ import {
   type SceneAudioCatalog,
 } from "@/lib/audio/schemas";
 import { sniffAudio } from "@/lib/utils/audio-sniff";
-import { frameAudio, recordedFrameSchema, type RecordedFrame } from "@/lib/replay/format";
+import { frameAudio, type LegacyFrame } from "@/lib/story/legacy-format";
 import { DemoRepository } from "@/lib/data/demo-repository";
 import { defaultSettings, userSettingsSchema } from "@/lib/data/types";
 import { scenarioInputSchema } from "@/lib/data/schemas";
@@ -139,30 +139,23 @@ describe("player audio settings", () => {
   });
 });
 
-describe("replay audio", () => {
-  const frame = (turn: number, audio?: unknown) =>
-    recordedFrameSchema.parse({
-      turn,
-      stage: { locationId: null, locationName: null, background: { id: null, name: null, src: null }, characters: [], illustration: null },
-      lines: [],
-      ...(audio === undefined ? {} : { audio }),
-    });
-  const track = (id: string) => ({ mode: "track", track: { id, name: id, src: `/api/files/audio-assets/u/audio/${id}.mp3`, loop: true, volume: 1 } });
-
-  it("reads recordings made before audio existed (no audio field)", () => {
-    const f = frame(1);
-    expect(f.audio).toBeUndefined();
-    expect(frameAudio([f], 0)).toEqual({ music: { mode: "keep", track: null }, ambience: [] });
+describe("audio in earlier stories", () => {
+  const frame = (turn: number, audio?: LegacyFrame["audio"]): LegacyFrame => ({
+    turn,
+    chapter: null,
+    stage: { locationId: null, locationName: null, background: { id: null, name: null, src: null, fallback: "gradient" }, characters: [], illustration: null, warnings: [] },
+    lines: [],
+    chapterEnd: null,
+    ending: null,
+    audio,
   });
-
-  it("damaged audio in a frame is ignored, not fatal", () => {
-    expect(frame(1, { music: 42, ambience: "x" }).audio).toEqual({ music: { mode: "keep", track: null }, ambience: [] });
-  });
+  const track = (id: string) => ({ mode: "track" as const, track: { id, name: id, src: `/api/files/audio-assets/u/audio/${id}.mp3`, loop: true, volume: 1 } });
 
   it("carries music forward through scenes set to keep playing, and stops at silence", () => {
-    const frames: RecordedFrame[] = [frame(1, { music: track("a"), ambience: [] }), frame(2, { music: { mode: "keep", track: null }, ambience: [] }), frame(3), frame(4, { music: { mode: "silence", track: null }, ambience: [] }), frame(5)];
+    const frames = [frame(1, { music: track("a"), ambience: [] }), frame(2, { music: { mode: "keep", track: null }, ambience: [] }), frame(3), frame(4, { music: { mode: "silence", track: null }, ambience: [] }), frame(5)];
+    expect(frameAudio([frame(1)], 0)).toEqual({ music: { mode: "keep", track: null }, ambience: [] });
     expect(frameAudio(frames, 1).music).toMatchObject({ mode: "track", track: { id: "a" } });
-    expect(frameAudio(frames, 2).music).toMatchObject({ mode: "track", track: { id: "a" } }); // an old frame in between
+    expect(frameAudio(frames, 2).music).toMatchObject({ mode: "track", track: { id: "a" } }); // no audio of its own
     expect(frameAudio(frames, 4).music.mode).toBe("silence");
   });
 });

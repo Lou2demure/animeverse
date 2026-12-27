@@ -12,7 +12,6 @@ const PROTECTED_PREFIXES = [
   "/explore",
   "/settings",
   "/play",
-  "/replay",
   "/api/files",
   "/api/me",
   "/api/assets",

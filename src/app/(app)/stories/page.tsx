@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { ScrollText } from "lucide-react";
 import { ScriptCard, StoryCard } from "@/components/library/cards";
 import { PageHeader } from "@/components/layout/page-header";
-import { RecordingCard } from "@/components/replay/recording-card";
 import { CopyToEditorButton, DeleteLegacyStoryButton, DeleteScriptButton, DuplicateScriptButton, NewStoryButton } from "@/components/scripts/story-actions";
 import { EmptyState, SectionHeader } from "@/components/ui/panel";
 import { requireSession } from "@/lib/auth/session";
@@ -18,13 +17,11 @@ const orNull = <T,>(what: string, p: Promise<T>): Promise<T | null> =>
 
 export default async function StoriesPage() {
   const { repo } = await requireSession();
-  const [scripts, sessions, recordings, scenarios] = await Promise.all([
+  const [scripts, sessions, scenarios] = await Promise.all([
     orNull("scripts", repo.listScripts({ limit: 500 })),
     orNull("stories", repo.listSessions({ limit: 500 })),
-    orNull("recordings", repo.listRecordings()),
     repo.listScenarios({ limit: 500 }),
   ]);
-  const completed = recordings?.filter((r) => r.status === "completed") ?? [];
   return (
     <>
       <PageHeader
@@ -78,28 +75,13 @@ export default async function StoriesPage() {
                   story={s}
                   actions={
                     <>
-                      {s.messageCount > 0 && <CopyToEditorButton from={{ storyId: s.id }} />}
+                      {s.messageCount > 0 && <CopyToEditorButton storyId={s.id} />}
                       <span className="ml-auto">
                         <DeleteLegacyStoryButton storyId={s.id} title={s.title} />
                       </span>
                     </>
                   }
                 />
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {(recordings === null || completed.length > 0) && (
-        <section id="completed-playthroughs" className="mt-12 scroll-mt-6" data-testid="completed-playthroughs">
-          <SectionHeader kicker="Saved replays" title="Completed playthroughs" />
-          {recordings === null ? (
-            <LoadError what="Your recordings" />
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {completed.map((r) => (
-                <RecordingCard key={r.id} rec={r} />
               ))}
             </div>
           )}

@@ -32,11 +32,13 @@ This is the checklist for the first real deployment (Supabase + Vercel, and opti
    | `…0019_character_display` | Visual novel display settings |
    | `…0020_free_local_ai` | Free local-model calls don't count toward the daily AI limit |
    | `…0021_ai_cost_controls` | Hosted AI budgets, credits, limits, alerts, own API keys, batch jobs (see [AI_COSTS.md](AI_COSTS.md)) |
-   | `…0022_playthrough_recordings` | Saved playthroughs for AI-free replay (`story_recordings`, `story_recording_frames`; see [REPLAY.md](REPLAY.md)) |
+   | `…0022_playthrough_recordings` | Saved playthroughs of the old AI stories (`story_recordings`, `story_recording_frames`). Dropped again by `0029` |
    | `…0023_audio` | Audio library and scene audio (`audio_assets`, private bucket `audio-assets`, `scenario_locations.audio`; see [AUDIO.md](AUDIO.md)) |
    | `…0024_character_voices` | Character voice clips (`audio_assets.character_id`, `voice_emotion`, category `voice`; see [AUDIO.md](AUDIO.md#character-voices)) |
    | `…0025_story_scripts` | Stories written in the script editor (`story_scripts`; see [STORY_EDITOR.md](STORY_EDITOR.md)). Only adds a table |
    | `…0026_dialogue_audio` | Recordings and voice clips on text blocks (category `dialogue` on `audio_assets`, function `dialogue_audio_in_use()`; see [AUDIO.md](AUDIO.md#dialogue-audio-recordings-on-text-blocks)). Additive |
+   | `…0028_story_thumbnails` | Custom story thumbnails (`story_scripts.thumbnail_path`; files in `scene-assets`). Additive. **Apply before deploying the code that uses it** |
+   | `…0029_remove_saved_replays` | **Deletes data**: drops `story_recordings` and `story_recording_frames`. Run it only after the code without saved replays is live, and back the two tables up first |
 3. **Auth** → URL configuration: set **Site URL** to the app's URL and add `<app-url>/auth/callback` to **Redirect URLs** (add the Vercel preview pattern too if you use previews, e.g. `https://*-<team>.vercel.app/auth/callback`).
 4. **Auth** → Providers: email is on by default. Decide whether to require email confirmation; the app handles both.
 5. Storage needs no manual setup: the migrations create the private buckets `character-images` and `scene-assets` (10 MB per file, PNG/JPEG/WebP/GIF) and `audio-assets` (15 MB per file, MP3/WAV/OGG/M4A).

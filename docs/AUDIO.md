@@ -13,7 +13,7 @@ Phase 1 of the media plan: an audio library, background music and environmental 
 
 Story audio and playback preferences never mix: a story says *what* plays in each scene, the player's settings say *how loud* (or whether) it plays.
 
-Scene audio is read live by location id, like character display settings, so a story picks up music you add later. Each replay frame also stores the resolved audio for its scene (optional field, so old recordings still load and simply play silently).
+Scene audio is read live by location id, like character display settings, so a story picks up music you add later.
 
 ## Scene music rules
 
@@ -49,7 +49,7 @@ Short voice clips ("barks") that play now and then while a character speaks, lik
 
 **Emotions.** Normal, Happy, Sad, Angry, Embarrassed, Surprised, Confused, Excited, Laughing, Crying, Questioning, Greeting, Disappointed, Shy, Special reactions. A dialogue line's emotion comes from the expression it already has (the same one the sprite shows), mapped by `src/lib/voice/emotions.ts` (e.g. "blushing" → Embarrassed, "smug_grin" → Happy). Only when the expression is missing or neutral do text cues help: a question → Questioning, "Hello" / "Good morning" → Greeting, "haha" → Laughing. Nothing overrides an expression the creator chose.
 
-**Choosing a clip** (`src/lib/voice/select.ts`, used by the player, replays and "Test the voice"):
+**Choosing a clip** (`src/lib/voice/select.ts`, used by the player and "Test the voice"):
 
 1. Only a character's spoken dialogue speaks (not narration, thoughts or the player's lines), and only if that character has clips.
 2. A clip chosen by hand for the line always plays (if it still exists).
@@ -59,7 +59,7 @@ Short voice clips ("barks") that play now and then while a character speaks, lik
 
 **Playback.** One voice at a time. A new line fades the previous voice out (about 0.1 s); each line speaks at most once, however often the screen re-renders. Skip jumps to the end without speaking. Auto waits for a voice to finish before moving on. Rapid clicking just cuts each voice short. Voices use their own channel: volume, on/off and mute in Settings → Sound and music or the player's Audio menu, independent of music, effects and ambience.
 
-**Choosing a clip for one line.** An open dialogue block in the script editor (and a line in a replay) shows "Voice for this line": Automatic (with the emotion it would use) or any of that character's clips, plus Play. In the script editor the choice is saved on the block (`voiceClipId`); in a replay of an old AI story it's saved on the recorded line.
+**Choosing a clip for one line.** An open dialogue block in the script editor shows "Voice for this line": Automatic (with the emotion it would use) or any of that character's clips, plus Play. In the script editor the choice is saved on the block (`voiceClipId`).
 
 **Not included.** Duplicating a character doesn't copy its voice clips (the copy starts with an empty voice library).
 
@@ -84,7 +84,7 @@ The creator's own recordings, attached to single blocks in the script editor. No
 
 ## Tests
 
-- `tests/unit/audio.test.ts`: file sniffing, scene audio parsing and resolution, settings, replay frame compatibility, and the upload service (dedupe, limits, replace, delete) on demo storage.
+- `tests/unit/audio.test.ts`: file sniffing, scene audio parsing and resolution, settings, music carried between scenes, and the upload service (dedupe, limits, replace, delete) on demo storage.
 - `supabase/tests/audio_test.sql`: table constraints, scenario save/duplicate of audio, and owner-only access to rows and files.
 - `tests/unit/voice.test.ts`, `supabase/tests/voice_test.sql`, `tests/e2e/voice.spec.ts`: character voices (emotion mapping, random choice without repeats, frequencies, manual choices, settings, storage rules, the editor, the player, skip/auto and rapid advance).
 - `tests/unit/dialogue-audio.test.ts`, `supabase/tests/dialogue_audio_test.sql`, `tests/e2e/dialogue-audio.spec.ts`: dialogue audio (format, compile, settings, storage, cleanup, the editor's upload/preview/replace/remove, playback once per visit, revisits, the settings, the autoplay fallback, persistence, and no path to the AI).

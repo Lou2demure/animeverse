@@ -6,13 +6,13 @@ import { after } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
 import { pruneDialogueAudio } from "@/lib/services/audio";
+import { copyStoryThumbnail, removeStoryThumbnail, removeThumbnailFile } from "@/lib/services/story-thumbnails";
 import { loadLegacyStory } from "@/lib/story/legacy";
-import { loadReplay } from "@/lib/replay/load";
 import type { DataRepository } from "@/lib/data/repository";
-import type { RecordedFrame, RecordingHeader } from "@/lib/replay/format";
+import type { LegacyStory } from "@/lib/story/legacy-format";
 import { toActionError, type ActionResult } from "@/lib/utils/action-result";
 import { DEFAULT_PLAYER_NAME, emptyScript, MAX_SCRIPT_BYTES, parseScript, scriptInputSchema, scriptPositionSchema, ScriptUnreadableError, type SaveScriptResult } from "./format";
-import { scriptFromRecording } from "./from-recording";
+import { scriptFromLegacyStory } from "./from-legacy-story";
 
 /** Server calls for the script editor and player. None of them use AI. */
 const id = z.uuid();
@@ -69,14 +69,30 @@ export async function saveScriptPositionAction(scriptId: string, position: unkno
   return { ok: true };
 }
 
+/** Takes the story back to the placeholder. (Uploading goes through /api/assets/upload.) */
+export async function removeScriptThumbnailAction(scriptId: string): Promise<ActionResult> {
+  const session = await requireSession();
+  if (!id.safeParse(scriptId).success) return INVALID;
+  try {
+    await removeStoryThumbnail(session, scriptId);
+  } catch (err) {
+    return toActionError(err, "removeScriptThumbnail");
+  }
+  revalidateLists();
+  return { ok: true };
+}
+
 export async function duplicateScriptAction(scriptId: string): Promise<ActionResult> {
-  const { repo } = await requireSession();
+  const session = await requireSession();
+  const { repo } = session;
   if (!id.safeParse(scriptId).success) return INVALID;
   try {
     const stored = await repo.getScript(scriptId);
     if (!stored) return { ok: false, error: "Story not found. It may have been deleted." };
     const s = parseScript(stored);
-    await repo.createScript(s.scenarioId, { title: `${s.title.slice(0, 113)} (copy)`, description: s.description, playerName: s.playerName, content: s.content });
+    const copyId = await repo.createScript(s.scenarioId, { title: `${s.title.slice(0, 113)} (copy)`, description: s.description, playerName: s.playerName, content: s.content });
+    // The story itself is copied by now; a thumbnail that can't be is no reason to report a failure.
+    if (s.thumbnailPath) await copyStoryThumbnail(session, s.thumbnailPath, copyId).catch((e) => console.error("[duplicateScript] thumbnail", e));
   } catch (err) {
     if (err instanceof ScriptUnreadableError) return { ok: false, error: err.message };
     return toActionError(err, "duplicateScript");
@@ -89,7 +105,7 @@ export async function deleteScriptAction(scriptId: string): Promise<ActionResult
   const session = await requireSession();
   if (!id.safeParse(scriptId).success) return INVALID;
   try {
-    await session.repo.deleteScript(scriptId);
+    await removeThumbnailFile(await session.repo.deleteScript(scriptId));
   } catch (err) {
     return toActionError(err, "deleteScript");
   }
@@ -107,7 +123,7 @@ export async function copyStoryToScriptAction(storyId: string): Promise<ActionRe
   try {
     const story = await loadLegacyStory(repo, storyId);
     if (!story) return { ok: false, error: "Story not found. It may have been deleted." };
-    newId = await copyToScript(repo, story.recording.title, story.scenarioId, story.recording.header, story.recording.frames);
+    newId = await copyToScript(repo, story);
   } catch (err) {
     return toActionError(err, "copyStoryToScript");
   }
@@ -115,25 +131,7 @@ export async function copyStoryToScriptAction(storyId: string): Promise<ActionRe
   redirect(`/stories/${newId}/edit`);
 }
 
-/** The same, from a saved recording (its story may be long gone). */
-export async function copyRecordingToScriptAction(recordingId: string): Promise<ActionResult> {
-  const { repo } = await requireSession();
-  if (!id.safeParse(recordingId).success) return { ok: false, error: "Invalid recording." };
-  let newId: string;
-  try {
-    const loaded = await loadReplay(repo, recordingId);
-    if (!loaded) return { ok: false, error: "Recording not found. It may have been deleted." };
-    if (!loaded.ok) return { ok: false, error: loaded.error };
-    const { header, frames, title } = loaded.recording;
-    newId = await copyToScript(repo, title, header.scenarioId, header, frames);
-  } catch (err) {
-    return toActionError(err, "copyRecordingToScript");
-  }
-  revalidateLists();
-  redirect(`/stories/${newId}/edit`);
-}
-
-async function copyToScript(repo: DataRepository, title: string, scenarioId: string | null, header: RecordingHeader, frames: RecordedFrame[]): Promise<string> {
+async function copyToScript(repo: DataRepository, { title, scenarioId, header, frames }: LegacyStory): Promise<string> {
   const [scenario, characters, images, backgrounds, illustrations] = await Promise.all([
     scenarioId ? repo.getScenario(scenarioId) : null,
     repo.listCharacters({ limit: 1000 }),
@@ -141,7 +139,7 @@ async function copyToScript(repo: DataRepository, title: string, scenarioId: str
     repo.listLibraryAssets("background"),
     repo.listLibraryAssets("illustration"),
   ]);
-  const input = scriptFromRecording({
+  const input = scriptFromLegacyStory({
     title,
     header,
     frames,

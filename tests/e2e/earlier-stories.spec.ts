@@ -6,10 +6,13 @@ import { enterDemo, readStory, seedEarlierStories, waitSaved } from "./helpers";
  * readable from start to finish, and copyable to the script editor.
  */
 
-/** Reads a replay to its end with Space, collecting every line shown. */
-async function readReplay(page: Page) {
+/** A saved replay in the fixture, from before the feature was removed. */
+const SAVED_REPLAY = "481271d0-5b83-426c-9544-7a40e51d7fea";
+
+/** Reads an earlier story to its end with Space, collecting every line shown. */
+async function readEarlier(page: Page) {
   const lines: string[] = [];
-  const end = page.getByTestId("replay-end");
+  const end = page.getByTestId("legacy-end");
   for (let i = 0; i < 400 && !(await end.isVisible()); i++) {
     const text = page.getByTestId("dialogue-text");
     if (await text.isVisible()) {
@@ -25,7 +28,7 @@ async function readReplay(page: Page) {
 test.describe("Earlier AI stories", () => {
   test.skip(({ isMobile }) => isMobile, "Desktop flow");
 
-  test("are kept: read them, replay a recording, copy one to the editor", async ({ page }) => {
+  test("are kept: read them again and again, copy one to the editor; saved replays are gone", async ({ page }) => {
     test.setTimeout(120_000);
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -37,35 +40,31 @@ test.describe("Earlier AI stories", () => {
     await expect(cards).toHaveCount(3);
     await expect(page.getByTestId("ending-badge")).toHaveCount(1);
 
-    // ---- A story from before recordings existed, read-only from start to end ----
+    // ---- Read-only, from start to end ----
     const old = cards.filter({ hasText: "before recordings" });
     await old.getByRole("link", { name: "Read" }).click();
     await expect(page.getByTestId("dialogue-text")).toBeVisible();
     await expect(page.getByTestId("action-panel")).toHaveCount(0);
     await expect(page.getByTestId("choice")).toHaveCount(0);
-    const first = await readReplay(page);
+    const first = await readEarlier(page);
     expect(first.length).toBeGreaterThan(5);
 
-    // ---- The finished recording replays the same twice, and remembers the place ----
+    // ---- And again from the beginning, as often as you like ----
+    await page.getByRole("button", { name: "Read again" }).click();
+    await expect(page.getByTestId("legacy-end")).toBeHidden();
+    expect(await readEarlier(page)).toEqual(first);
+
+    // ---- A finished story still reaches its ending ----
     await page.goto("/stories");
-    const rec = page.getByTestId("recording-card");
-    await expect(rec).toHaveCount(1);
-    await expect(rec).toContainText("Hikari");
-    await rec.getByRole("link", { name: "Replay" }).click();
-    await expect(page).toHaveURL(/\/replay\/[0-9a-f-]{36}\?from=start$/);
-    const replayUrl = page.url().replace(/\?.*$/, "");
-    const once = await readReplay(page);
-    await expect(page.getByTestId("replay-end")).toContainText("Ren: Unwritten");
-    await page.getByRole("button", { name: "Replay again" }).click();
-    await expect(page.getByTestId("replay-end")).toBeHidden();
-    expect(await readReplay(page)).toEqual(once);
-    await page.goto(`${replayUrl}?from=start`);
-    for (let i = 0; i < 12; i++) await page.keyboard.press("Space");
-    const shown = await page.getByTestId("dialogue-text").getAttribute("data-text");
-    await page.waitForTimeout(1_500); // the place is saved shortly after each move
+    await cards.filter({ has: page.getByTestId("ending-badge") }).getByRole("link", { name: "Read" }).click();
+    await readEarlier(page);
+    await expect(page.getByTestId("legacy-end")).toContainText("Ren: Unwritten");
+
+    // ---- Saved replays are gone: no section, no controls, no page ----
     await page.goto("/stories");
-    await rec.getByRole("link", { name: "Continue" }).click();
-    await expect(page.getByTestId("dialogue-text")).toHaveAttribute("data-text", shown!);
+    await expect(cards).toHaveCount(3);
+    await expect(page.getByText(/replay|completed playthroughs/i)).toHaveCount(0);
+    expect((await page.goto(`/replay/${SAVED_REPLAY}`))!.status()).toBe(404);
 
     // ---- Copy to the editor: the same words, now editable; the original stays ----
     await page.goto("/stories");

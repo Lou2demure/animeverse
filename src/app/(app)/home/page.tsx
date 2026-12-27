@@ -3,6 +3,7 @@ import Link from "next/link";
 import { BookOpen, Compass, LibraryBig, PencilLine, Play, UserRoundPlus } from "lucide-react";
 import { CharacterCard, ScenarioCard, ScriptCard } from "@/components/library/cards";
 import { SceneBackdrop } from "@/components/scene/scene-backdrop";
+import { StoryCover } from "@/components/library/story-cover";
 import { ButtonLink } from "@/components/ui/button";
 import { Badge, EmptyState, Panel, SectionHeader } from "@/components/ui/panel";
 import { requireSession } from "@/lib/auth/session";
@@ -30,6 +31,7 @@ export default async function HomePage() {
       {/* Continue writing hero */}
       <section className="relative overflow-hidden rounded-3xl border border-line text-white shadow-panel">
         <SceneBackdrop preset={current ? "sakura" : "twilight"} petals={8} seed={3} />
+        {current?.thumbnailPath && <StoryCover id={current.id} thumbnailPath={current.thumbnailPath} className="!absolute inset-0 !aspect-auto" />}
         <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent" />
         <div className="relative z-10 flex min-h-[280px] flex-col justify-end gap-4 p-6 sm:min-h-[320px] sm:p-10">
           <p className="text-sm text-white/75">

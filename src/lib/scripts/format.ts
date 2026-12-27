@@ -183,6 +183,8 @@ export type StoredScript = {
   /** The editor window that saved last. */
   editorId: string | null;
   position: unknown;
+  /** The custom thumbnail (bucket scene-assets). Null: the placeholder is shown. */
+  thumbnailPath: string | null;
   createdAt: string;
   updatedAt: string;
   lastPlayedAt: string | null;
@@ -197,6 +199,7 @@ export type ScriptSummary = {
   sceneCount: number;
   blockCount: number;
   position: ScriptPosition | null;
+  thumbnailPath: string | null;
   updatedAt: string;
   lastPlayedAt: string | null;
 };

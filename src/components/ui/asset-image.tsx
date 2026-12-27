@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ImageOff } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
@@ -25,6 +25,13 @@ export function AssetImage({
   loading?: "lazy" | "eager";
 }) {
   const [failed, setFailed] = useState<string | null>(null);
+  const img = useRef<HTMLImageElement>(null);
+  // On a server-rendered page the file can fail before React listens for
+  // onError. Ask for it once more, so that a failure is heard.
+  useEffect(() => {
+    const el = img.current;
+    if (el?.complete && !el.naturalWidth) el.src = el.getAttribute("src")!;
+  }, []);
   if (!src || failed === src) {
     return (
       fallback ?? (
@@ -37,6 +44,7 @@ export function AssetImage({
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
+      ref={img}
       src={src}
       alt={alt}
       loading={loading}

@@ -40,6 +40,7 @@ import { BackgroundPicker, NewTabLink } from "./pickers";
 import { newerSaved } from "./saved-scripts";
 import { SceneArranger } from "./scene-arranger";
 import { ScriptPlayer } from "./script-player";
+import { ThumbnailEditor } from "./thumbnail-editor";
 import { clearBackup, readBackup, useAutosave, type SaveStatus } from "./use-autosave";
 
 type Doc = ScriptInput;
@@ -387,40 +388,43 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
         </Notice>
       )}
 
-      <Panel className="mb-6 grid gap-4 p-4 sm:p-6">
+      <Panel className="mb-6 grid gap-4 p-4 sm:p-6 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-6">
         <h1 className="sr-only">Edit story</h1>
-        <div className="grid gap-4 sm:grid-cols-[1fr_14rem]">
-          <Field label="Story title" htmlFor="story-title">
-            <Input id="story-title" value={doc.title} maxLength={120} placeholder="Untitled story" onChange={(e) => setDoc((d) => ({ ...d, title: e.target.value }))} className="font-display text-lg" />
+        <ThumbnailEditor scriptId={script.id} initialPath={script.thumbnailPath} />
+        <div className="grid min-w-0 content-start gap-4">
+          <div className="grid gap-4 sm:grid-cols-[1fr_14rem]">
+            <Field label="Story title" htmlFor="story-title">
+              <Input id="story-title" value={doc.title} maxLength={120} placeholder="Untitled story" onChange={(e) => setDoc((d) => ({ ...d, title: e.target.value }))} className="font-display text-lg" />
+            </Field>
+            <Field label="Player's name" htmlFor="story-player">
+              <Input id="story-player" value={doc.playerName} maxLength={40} placeholder={DEFAULT_PLAYER_NAME} onChange={(e) => setDoc((d) => ({ ...d, playerName: e.target.value }))} />
+            </Field>
+          </div>
+          <Field label="Description" htmlFor="story-description">
+            <Textarea id="story-description" value={doc.description} maxLength={1000} rows={2} placeholder="What is this story about? (optional)" onChange={(e) => setDoc((d) => ({ ...d, description: e.target.value }))} className="!min-h-0" />
           </Field>
-          <Field label="Player's name" htmlFor="story-player">
-            <Input id="story-player" value={doc.playerName} maxLength={40} placeholder={DEFAULT_PLAYER_NAME} onChange={(e) => setDoc((d) => ({ ...d, playerName: e.target.value }))} />
-          </Field>
+          <p className="text-xs text-ink-muted">
+            {scenario ? (
+              <>
+                Set in{" "}
+                <Link href={`/scenarios/${scenario.id}`} className="text-accent hover:underline">
+                  {scenario.title}
+                </Link>
+                , with its characters and places.
+                {scenario.protagonistName && scenario.protagonistName !== playerName && (
+                  <>
+                    {" "}
+                    <button type="button" className="text-accent hover:underline" onClick={() => setDoc((d) => ({ ...d, playerName: scenario.protagonistName!.slice(0, 40) }))}>
+                      Call the player {scenario.protagonistName}
+                    </button>
+                  </>
+                )}
+              </>
+            ) : (
+              "The scenario this story was written in was deleted. You can use any of your characters."
+            )}
+          </p>
         </div>
-        <Field label="Description" htmlFor="story-description">
-          <Textarea id="story-description" value={doc.description} maxLength={1000} rows={2} placeholder="What is this story about? (optional)" onChange={(e) => setDoc((d) => ({ ...d, description: e.target.value }))} className="!min-h-0" />
-        </Field>
-        <p className="text-xs text-ink-muted">
-          {scenario ? (
-            <>
-              Set in{" "}
-              <Link href={`/scenarios/${scenario.id}`} className="text-accent hover:underline">
-                {scenario.title}
-              </Link>
-              , with its characters and places.
-              {scenario.protagonistName && scenario.protagonistName !== playerName && (
-                <>
-                  {" "}
-                  <button type="button" className="text-accent hover:underline" onClick={() => setDoc((d) => ({ ...d, playerName: scenario.protagonistName!.slice(0, 40) }))}>
-                    Call the player {scenario.protagonistName}
-                  </button>
-                </>
-              )}
-            </>
-          ) : (
-            "The scenario this story was written in was deleted. You can use any of your characters."
-          )}
-        </p>
       </Panel>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">

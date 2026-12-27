@@ -1,4 +1,4 @@
-import type { RecordedFrame, RecordingHeader } from "@/lib/replay/format";
+import type { LegacyFrame, LegacyHeader } from "@/lib/story/legacy-format";
 import {
   DEFAULT_PLAYER_NAME,
   MAX_BLOCK_TEXT,
@@ -13,9 +13,9 @@ import {
 } from "./format";
 
 /**
- * Turns an old AI playthrough into an ordinary script, so it can be edited
+ * Turns an old AI story into an ordinary script, so it can be edited
  * and played like any other story. Only copies: the saved lines, in order,
- * with the art and scenery each one was shown with. The playthrough itself is
+ * with the art and scenery each one was shown with. The story itself is
  * not touched, and no AI is involved.
  *
  *  - one scene per chapter
@@ -24,10 +24,10 @@ import {
  *    "(thought)" lines and narration, since blocks need a real character
  *  - an ending's epilogue becomes the closing narration
  */
-export function scriptFromRecording(input: {
+export function scriptFromLegacyStory(input: {
   title: string;
-  header: RecordingHeader;
-  frames: RecordedFrame[];
+  header: LegacyHeader;
+  frames: LegacyFrame[];
   /** Ids that still exist, so the copy never starts out with broken references. */
   known: { locations: Set<string>; backgrounds: Set<string>; illustrations: Set<string>; characters: Set<string>; images: Set<string> };
 }): ScriptInput {
@@ -110,7 +110,7 @@ export function scriptFromRecording(input: {
 
 const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 
-function backgroundOf(frame: RecordedFrame, known: { locations: Set<string>; backgrounds: Set<string> }): BackgroundRef | null {
+function backgroundOf(frame: LegacyFrame, known: { locations: Set<string>; backgrounds: Set<string> }): BackgroundRef | null {
   const { locationId, background } = frame.stage;
   if (locationId && known.locations.has(locationId)) return { kind: "location", id: locationId };
   if (background.id && known.backgrounds.has(background.id)) return { kind: "background", id: background.id };

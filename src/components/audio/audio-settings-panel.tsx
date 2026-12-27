@@ -24,7 +24,7 @@ import { useAudio, useAudioSettingsWriter } from "./use-audio";
 
 type ChannelKey = "music" | "sfx" | "ambience" | "voice" | "dialogue";
 const CHANNELS: { key: ChannelKey; toggle: "musicEnabled" | "sfxEnabled" | "ambienceEnabled" | "voiceEnabled" | "dialogueEnabled"; label: string; hint: string }[] = [
-  { key: "music", toggle: "musicEnabled", label: "Background music", hint: "Scene music in stories and replays." },
+  { key: "music", toggle: "musicEnabled", label: "Background music", hint: "Scene music in stories." },
   { key: "sfx", toggle: "sfxEnabled", label: "Sound effects", hint: "Clicks, menus, choices, saving and loading." },
   { key: "ambience", toggle: "ambienceEnabled", label: "Environmental sounds", hint: "Rain, wind, crowds and other scene sounds." },
   { key: "dialogue", toggle: "dialogueEnabled", label: "Dialogue audio", hint: "Recordings and voice clips attached to lines in a story's script." },
