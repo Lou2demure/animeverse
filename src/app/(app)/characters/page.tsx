@@ -16,7 +16,7 @@ export default async function CharactersPage() {
       <PageHeader
         kicker="Character library"
         title="Characters"
-        description="Your cast, reusable across every scenario. Each one keeps their own personality, history and reference art."
+        description="Your cast, reusable across every scenario. Each one keeps their own artwork and expressions."
         actions={
           <ButtonLink href="/characters/new" icon={<Plus className="h-4 w-4" />}>
             New character
@@ -29,7 +29,7 @@ export default async function CharactersPage() {
         <EmptyState
           icon={<UserRoundPlus className="h-8 w-8" />}
           title="Your library is empty"
-          body="Create your first character: give them a look, a personality and a few secrets."
+          body="Create your first character: give them a name, then upload their artwork and expressions."
           action={<ButtonLink href="/characters/new">Create a character</ButtonLink>}
         />
       )}

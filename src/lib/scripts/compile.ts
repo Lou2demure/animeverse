@@ -26,7 +26,7 @@ import type { BackgroundRef, BlockAudioKind, Picture, Placement, ScriptContent, 
  *  - Blocks with no text aren't shown, but their background and characters
  *    still take effect.
  *  - A block's own uploaded audio (a recording or a short clip) plays with
- *    it and replaces the automatic character voice for that block.
+ *    it.
  *  - Anything deleted since falls back (default image, previous background,
  *    no sprite) and is listed in `problems`. The story always plays.
  */
@@ -36,7 +36,6 @@ export type CompiledLine = {
   speakerName: string | null;
   content: string;
   expression: string | null;
-  voiceClipId: string | null;
 };
 
 export type CompiledBlock = {
@@ -218,7 +217,6 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
           speakerName: kind === "player" ? playerName : kind === "dialogue" ? (speaker?.name ?? (block.characterId ? (content.names[block.characterId] ?? null) : null)) : null,
           content: block.text.trim(),
           expression,
-          voiceClipId: (kind === "dialogue" && block.voiceClipId) || null,
         },
         stage: {
           locationId: scenery.locationId,

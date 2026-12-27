@@ -41,7 +41,6 @@ export default async function PlayPage({ params, searchParams }: PageProps<"/pla
           key={`${id}:${script.revision}:${fromStart ? "start" : "continue"}`}
           script={script}
           catalog={assets.catalog}
-          voices={assets.voices}
           dialogueAudio={assets.dialogueAudio}
           settings={profile.settings}
           fromStart={fromStart}

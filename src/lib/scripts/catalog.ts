@@ -1,15 +1,13 @@
 import "server-only";
 import type { DataRepository } from "@/lib/data/repository";
 import { buildVisualCatalog, type VisualCatalog } from "@/lib/visuals/catalog";
-import { toDialogueAudio, voiceClipsByCharacter, type DialogueAudio } from "@/lib/audio/schemas";
-import type { VoiceClip } from "@/lib/voice/select";
+import { toDialogueAudio, type DialogueAudio } from "@/lib/audio/schemas";
 import { charactersInScript, dialogueAudioInScript, type Script } from "./format";
 
 export type ScriptAssets = {
   catalog: VisualCatalog;
   /** Characters offered in the editor: the scenario's cast (everyone, if the scenario was deleted). */
   castIds: string[];
-  voices: Record<string, VoiceClip[]>;
   /** The uploaded recordings and clips the script's blocks use (only those). */
   dialogueAudio: Record<string, DialogueAudio>;
   scenario: { id: string; title: string; protagonistName: string | null } | null;
@@ -32,12 +30,11 @@ export async function loadScriptAssets(repo: DataRepository, script: Pick<Script
   const castIds = (scenario ? scenario.cast.map((m) => m.characterId) : everyone.map((c) => c.id)).filter((id) => names.has(id));
   const ids = [...new Set([...castIds, ...charactersInScript(script.content).filter((id) => names.has(id))])];
   const wanted = new Set(dialogueAudioInScript(script.content));
-  const [images, display, audio, voiceClips, dialogueFiles] = await Promise.all([
+  const [images, display, audio, dialogueFiles] = await Promise.all([
     ids.length ? repo.listAllCharacterImages(ids) : ({} as Awaited<ReturnType<DataRepository["listAllCharacterImages"]>>),
     repo.getStageDisplay(scenario?.id ?? null, ids).catch(() => undefined),
     // Sound is never allowed to stop a story from opening.
     repo.getSceneAudio(scenario?.id ?? null).catch(() => undefined),
-    ids.length ? repo.listVoiceClips(ids).catch(() => []) : [],
     wanted.size ? repo.listAudioAssets("dialogue").catch(() => []) : [],
   ]);
   const dialogueAudio: Record<string, DialogueAudio> = {};
@@ -70,7 +67,6 @@ export async function loadScriptAssets(repo: DataRepository, script: Pick<Script
   return {
     catalog,
     castIds,
-    voices: voiceClipsByCharacter(voiceClips),
     dialogueAudio,
     scenario: scenario ? { id: scenario.id, title: scenario.title, protagonistName: scenario.protagonist?.name ?? null } : null,
   };

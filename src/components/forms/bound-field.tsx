@@ -1,8 +1,7 @@
 "use client";
 
-import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { Field, Input, Textarea } from "@/components/ui/field";
 import { ListInput } from "@/components/ui/list-input";
-import { RELATIONSHIP_TYPES } from "@/lib/data/schemas";
 import { cn } from "@/lib/utils/cn";
 import type { FieldDef } from "@/components/characters/character-fields";
 
@@ -52,20 +51,10 @@ export function BoundField({
           value={(value as string[]) ?? []}
           onChange={onChange}
           placeholder={def.placeholder ?? "Type and press Enter"}
-          suggestions={def.suggestions}
           maxItems={def.maxItems}
           maxLength={def.maxLength}
           invalid={invalid}
         />
-      )}
-      {def.kind === "relationship" && (
-        <Select id={id} value={(value as string) ?? "strangers"} onChange={(e) => onChange(e.target.value)}>
-          {RELATIONSHIP_TYPES.map((r) => (
-            <option key={r.value} value={r.value}>
-              {r.label}
-            </option>
-          ))}
-        </Select>
       )}
     </Field>
   );

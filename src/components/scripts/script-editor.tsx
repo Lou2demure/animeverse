@@ -58,7 +58,7 @@ const nameOfScene = (scenes: ScriptScene[], i: number) => scenes[i]?.name.trim()
  */
 export function ScriptEditor({ script, assets, settings }: { script: Script; assets: ScriptAssets; settings: UserSettings }) {
   const router = useRouter();
-  const { catalog, castIds, voices, scenario } = assets;
+  const { catalog, castIds, scenario } = assets;
   // Recordings uploaded in this visit join the ones the script already used.
   const [uploadedAudio, setUploadedAudio] = useState<DialogueAudioMap>({});
   const dialogueAudio = useMemo(() => ({ ...assets.dialogueAudio, ...uploadedAudio }), [assets.dialogueAudio, uploadedAudio]);
@@ -510,7 +510,6 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
                         compiled={byBlock.get(b.id)}
                         problems={problems.get(b.id) ?? NONE}
                         otherScenes={scenes.map((s, k) => ({ id: s.id, name: nameOfScene(scenes, k) })).filter((s) => s.id !== scene.id)}
-                        voices={voices}
                         dialogueAudio={dialogueAudio}
                         onAudioUploaded={addDialogueAudio}
                         actions={actions}
@@ -604,7 +603,6 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
           catalog={catalog}
           playerName={playerName}
           settings={settings}
-          voices={voices}
           dialogueAudio={dialogueAudio}
           startIndex={previewAt}
           onExit={(blockId) => {
@@ -838,7 +836,6 @@ function PreviewOverlay({
   catalog,
   playerName,
   settings,
-  voices,
   dialogueAudio,
   startIndex,
   onExit,
@@ -847,7 +844,6 @@ function PreviewOverlay({
   catalog: VisualCatalog;
   playerName: string;
   settings: UserSettings;
-  voices: ScriptAssets["voices"];
   dialogueAudio: DialogueAudioMap;
   startIndex: number;
   onExit: (blockId: string | null) => void;
@@ -870,7 +866,6 @@ function PreviewOverlay({
         sceneNames={doc.content.scenes.map((s) => s.name.trim())}
         playerName={playerName}
         settings={settings}
-        voices={voices}
         startIndex={startIndex}
         preview={preview}
       />

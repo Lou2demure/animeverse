@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { VoiceLibrary } from "@/components/audio/character-voice";
 import type { UserSettings } from "@/lib/data/types";
 import { saveScriptPositionAction } from "@/lib/scripts/actions";
 import { compileScript, resumeIndex, type DialogueAudioMap } from "@/lib/scripts/compile";
@@ -14,14 +13,12 @@ import { useFreshScript } from "./saved-scripts";
 export function PlayScript({
   script,
   catalog,
-  voices,
   dialogueAudio,
   settings,
   fromStart,
 }: {
   script: Script;
   catalog: VisualCatalog;
-  voices: VoiceLibrary;
   dialogueAudio: DialogueAudioMap;
   settings: UserSettings;
   fromStart: boolean;
@@ -37,7 +34,6 @@ export function PlayScript({
         sceneNames={script.content.scenes.map((s) => s.name)}
         playerName={script.playerName}
         settings={settings}
-        voices={voices}
         startIndex={fromStart ? 0 : resumeIndex(compiled, script.position)}
         editHref={`/stories/${script.id}/edit`}
         onPosition={(p) => {

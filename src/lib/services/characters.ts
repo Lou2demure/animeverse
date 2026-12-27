@@ -2,6 +2,7 @@ import "server-only";
 import { getAI } from "@/lib/ai";
 import { ANALYZE_REFERENCE_SYSTEM, analyzeReferenceMessages, referenceAnalysisSchema, type ReferenceAnalysis } from "@/lib/ai/tasks";
 import { NotFoundError, type DataRepository } from "@/lib/data/repository";
+import { characterInputSchema, type CharacterFormInput } from "@/lib/data/schemas";
 import type { AppUser } from "@/lib/data/types";
 import { getFileStorage } from "@/lib/storage";
 import { copyCharacterImages, UserFacingError } from "./assets";
@@ -12,6 +13,19 @@ import { sniffImage } from "@/lib/utils/image-sniff";
 type Ctx = { user: AppUser; repo: DataRepository };
 
 export { UserFacingError, uploadCharacterImage, deleteCharacterImage } from "./assets";
+
+/**
+ * Saves the character form. Saving writes the whole character, so the older
+ * details the form no longer has (personality, background, behaviour,
+ * relationship) are carried over from what is stored, never blanked.
+ */
+export async function saveCharacter(ctx: Ctx, characterId: string | null, input: CharacterFormInput): Promise<string> {
+  if (!characterId) return ctx.repo.saveCharacter(null, characterInputSchema.parse(input));
+  const stored = await ctx.repo.getCharacter(characterId);
+  if (!stored) throw new NotFoundError("Character");
+  const { personality, background, behavior, defaultRelationship } = stored;
+  return ctx.repo.saveCharacter(characterId, { ...input, personality, background, behavior, defaultRelationship });
+}
 
 export async function deleteCharacter(ctx: Ctx, characterId: string) {
   const character = await ctx.repo.getCharacter(characterId);

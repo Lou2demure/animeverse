@@ -10,8 +10,6 @@ import {
   MAX_AUDIO_TOTAL_BYTES,
   MAX_DIALOGUE_AUDIO_FILES,
   DIALOGUE_AUDIO_GRACE_MS,
-  MAX_VOICE_BYTES,
-  MAX_VOICE_CLIPS_PER_CHARACTER,
   audioMetaSchema,
   audioNameFromFile,
   type AudioAsset,
@@ -54,41 +52,25 @@ function clampDuration(ms: unknown): number | null {
 
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
-type Scope = { voice: boolean; dialogue: boolean; characterId: string | null };
+type Scope = { dialogue: boolean; characterId: string | null };
 
-/** Library sound, one character's voice clip, or a text block's dialogue audio: decides limits and duplicate checks. */
+/** Library sound or a text block's dialogue audio: decides limits and duplicate checks. */
 function scopeOf(meta: Partial<AudioMeta> | undefined, replacing?: AudioAsset | null): Scope {
-  if (replacing) return { voice: replacing.category === "voice", dialogue: replacing.category === "dialogue", characterId: replacing.characterId };
-  const voice = meta?.category === "voice";
-  return { voice, dialogue: meta?.category === "dialogue", characterId: voice ? (meta?.characterId ?? null) : null };
+  return { dialogue: (replacing ?? meta)?.category === "dialogue", characterId: null };
 }
 
-function sizeError(size: number, scope?: Scope): string | null {
+function sizeError(size: number): string | null {
   if (size <= 0) return "That file is empty.";
-  if (scope?.voice && size > MAX_VOICE_BYTES) {
-    return `That clip is ${MB(size)}, over the ${Math.round(MAX_VOICE_BYTES / 1024 / 1024)} MB limit for voice clips. Voice barks are usually a few seconds long; an MP3 or OGG version is much smaller.`;
-  }
   if (size > MAX_AUDIO_BYTES) {
     return `That file is ${MB(size)}, over the ${AUDIO_LIMIT_TEXT} limit for sound files. Try an MP3 or OGG version, which are much smaller than WAV.`;
   }
   return null;
 }
 
-/** A voice clip must belong to one of the user's own characters. */
-async function checkCharacter(ctx: Ctx, scope: Scope) {
-  if (!scope.voice) return;
-  if (!scope.characterId || !(await ctx.repo.getCharacter(scope.characterId))) throw new NotFoundError("Character");
-}
-
 /** Room left in the user's audio quota for a new file of `size` bytes (replacing `replacing` frees its size). */
 async function checkQuota(ctx: Ctx, size: number, replacing?: AudioAsset, scope?: Scope) {
   const all = await ctx.repo.listAudioAssets();
-  if (!replacing && scope?.voice) {
-    const clips = all.filter((a) => a.category === "voice" && a.characterId === scope.characterId).length;
-    if (clips >= MAX_VOICE_CLIPS_PER_CHARACTER) {
-      throw new UserFacingError(`A character can have up to ${MAX_VOICE_CLIPS_PER_CHARACTER} voice clips. Delete some to make room.`);
-    }
-  } else if (!replacing && scope?.dialogue) {
+  if (!replacing && scope?.dialogue) {
     if (all.filter((a) => a.category === "dialogue").length >= MAX_DIALOGUE_AUDIO_FILES) {
       throw new UserFacingError(`You can keep up to ${MAX_DIALOGUE_AUDIO_FILES} dialogue recordings. Remove audio from blocks you no longer need; unused files are cleared after a day.`);
     }
@@ -107,6 +89,7 @@ async function checkQuota(ctx: Ctx, size: number, replacing?: AudioAsset, scope?
 function parseMeta(meta: Partial<AudioMeta>, fileName: string): AudioMeta {
   const parsed = audioMetaSchema.safeParse({ ...meta, name: meta.name?.trim() || audioNameFromFile(fileName) });
   if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the sound's details and try again.");
+  if (parsed.data.category === "voice") throw new UserFacingError("Character voice clips are no longer available. Add audio to a line in the script editor instead.");
   return parsed.data;
 }
 
@@ -130,9 +113,8 @@ export async function uploadAudio(
   const replacing = opts.replaceId ? await ctx.repo.getAudioAsset(opts.replaceId) : undefined;
   if (opts.replaceId && !replacing) throw new NotFoundError("Sound");
   const scope = scopeOf(meta, replacing);
-  const tooBig = sizeError(file.size, scope);
+  const tooBig = sizeError(file.size);
   if (tooBig) throw new UserFacingError(tooBig);
-  await checkCharacter(ctx, scope);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const kind = checkBytes(bytes);
   const hash = sha256(bytes);
@@ -178,9 +160,8 @@ export async function beginAudioUpload(
   const replacing = input.replaceId ? await ctx.repo.getAudioAsset(input.replaceId) : undefined;
   if (input.replaceId && !replacing) throw new NotFoundError("Sound");
   const scope = scopeOf(input.meta, replacing);
-  const tooBig = sizeError(input.size, scope);
+  const tooBig = sizeError(input.size);
   if (tooBig) throw new UserFacingError(tooBig);
-  await checkCharacter(ctx, scope);
   if (!replacing && /^[0-9a-f]{64}$/.test(input.contentHash)) {
     const existing = await ctx.repo.findAudioAssetByHash(input.contentHash, scope);
     if (existing) return { mode: "duplicate", asset: existing };
@@ -210,7 +191,7 @@ export async function finishAudioUpload(
     throw new NotFoundError("Sound");
   }
   const scope = scopeOf(input.meta, replacing);
-  const tooBig = sizeError(file.bytes.byteLength, scope);
+  const tooBig = sizeError(file.bytes.byteLength);
   if (tooBig) {
     await drop();
     throw new UserFacingError(tooBig);
@@ -231,7 +212,6 @@ export async function finishAudioUpload(
     }
   }
   try {
-    await checkCharacter(ctx, scope);
     await checkQuota(ctx, file.bytes.byteLength, replacing ?? undefined, scope);
   } catch (err) {
     await drop();

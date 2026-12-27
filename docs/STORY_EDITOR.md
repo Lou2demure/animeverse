@@ -9,7 +9,7 @@ Since 2026-12-23 stories are written by hand. There is no AI storyteller: writin
   - **Character dialogue**: speaker, optional expression or pose (one of the character's uploaded images; otherwise their default image), text.
   - **Scene narration**: text only, no name or portrait.
   - **Player dialogue**: text, shown under the player's name ("You" unless changed in the story settings).
-- Any block can also change the background, set who is on screen, show an illustration (on the scene or full screen), use a specific voice clip, or carry its own uploaded audio: a full recording of the line or a short voice clip (see [AUDIO.md](AUDIO.md#dialogue-audio-recordings-on-text-blocks)).
+- Any block can also change the background, set who is on screen, show an illustration (on the scene or full screen), or carry its own uploaded audio: a full recording of the line or a short voice clip (see [AUDIO.md](AUDIO.md#dialogue-audio-recordings-on-text-blocks)).
 - Blocks and scenes can be added anywhere, duplicated, deleted (with undo) and reordered by dragging, by keyboard or with the arrow buttons. Blocks can move to another scene.
 - Next to the script (or inside the open block on small screens) the scene is drawn as it will look. **Preview** opens the real player over the editor, from any block or scene, with unsaved changes included.
 - A story can have its own **thumbnail** (PNG, JPG or WebP), uploaded, replaced or removed next to its title in the editor. Cards crop it to 16:9 and never stretch it. Without one, a drawn placeholder is shown, picked by the story's id.

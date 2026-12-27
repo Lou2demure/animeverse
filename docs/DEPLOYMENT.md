@@ -34,7 +34,7 @@ This is the checklist for the first real deployment (Supabase + Vercel, and opti
    | `…0021_ai_cost_controls` | Hosted AI budgets, credits, limits, alerts, own API keys, batch jobs (see [AI_COSTS.md](AI_COSTS.md)) |
    | `…0022_playthrough_recordings` | Saved playthroughs of the old AI stories (`story_recordings`, `story_recording_frames`). Dropped again by `0029` |
    | `…0023_audio` | Audio library and scene audio (`audio_assets`, private bucket `audio-assets`, `scenario_locations.audio`; see [AUDIO.md](AUDIO.md)) |
-   | `…0024_character_voices` | Character voice clips (`audio_assets.character_id`, `voice_emotion`, category `voice`; see [AUDIO.md](AUDIO.md#character-voices)) |
+   | `…0024_character_voices` | Character voice clips, a feature since removed; still needed (`audio_assets.character_id`, `voice_emotion`, category `voice`; see [AUDIO.md](AUDIO.md#character-voices-removed)) |
    | `…0025_story_scripts` | Stories written in the script editor (`story_scripts`; see [STORY_EDITOR.md](STORY_EDITOR.md)). Only adds a table |
    | `…0026_dialogue_audio` | Recordings and voice clips on text blocks (category `dialogue` on `audio_assets`, function `dialogue_audio_in_use()`; see [AUDIO.md](AUDIO.md#dialogue-audio-recordings-on-text-blocks)). Additive |
    | `…0028_story_thumbnails` | Custom story thumbnails (`story_scripts.thumbnail_path`; files in `scene-assets`). Additive. **Apply before deploying the code that uses it** |
