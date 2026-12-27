@@ -42,7 +42,8 @@ const MAX_PIXELS = 40_000_000;
 export const LIBRARY_FOLDER: Record<LibraryKind, string> = { background: "backgrounds", illustration: "illustrations" };
 export const LIBRARY_BUCKET: Bucket = "scene-assets";
 
-async function storeImage(user: AppUser, bucket: Bucket, folder: string, file: File): Promise<StoredImageFile> {
+/** Checks an uploaded image (size, real type, pixel limits) and renders a WebP that fits in `edge` pixels, upright and uncropped. */
+export async function readUploadedImage(file: File, edge: number) {
   if (file.size === 0) throw new UserFacingError("That file is empty.");
   if (file.size > MAX_IMAGE_BYTES) throw new UserFacingError("Images must be 10 MB or smaller.");
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -50,18 +51,23 @@ async function storeImage(user: AppUser, bucket: Bucket, folder: string, file: F
   if (!kind) throw new UserFacingError("Only PNG, JPEG, WebP and GIF images are supported.");
 
   let meta: Metadata;
-  let thumb: Buffer;
+  let preview: Buffer;
   try {
     const img = sharp(bytes, { limitInputPixels: MAX_PIXELS, animated: false });
     meta = await img.metadata();
-    thumb = await img
+    preview = await img
       .rotate()
-      .resize({ width: THUMB_EDGE, height: THUMB_EDGE, fit: "inside", withoutEnlargement: true })
+      .resize({ width: edge, height: edge, fit: "inside", withoutEnlargement: true })
       .webp({ quality: 80, alphaQuality: 90 })
       .toBuffer();
   } catch {
     throw new UserFacingError("That image couldn't be read. It may be damaged or too large.");
   }
+  return { bytes, kind, meta, preview };
+}
+
+async function storeImage(user: AppUser, bucket: Bucket, folder: string, file: File): Promise<StoredImageFile> {
+  const { bytes, kind, meta, preview: thumb } = await readUploadedImage(file, THUMB_EDGE);
 
   const id = crypto.randomUUID();
   const key = `${user.id}/${folder}/${id}.${kind.ext}`;

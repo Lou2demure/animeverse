@@ -7,6 +7,7 @@ import type { ScriptSummary } from "@/lib/scripts/format";
 import { relativeTime } from "@/lib/utils/cn";
 import { ENDING_LABEL, ENDING_TONE } from "@/lib/story/types";
 import { ButtonLink } from "@/components/ui/button";
+import { StoryCover } from "@/components/library/story-cover";
 import { Badge, Panel } from "@/components/ui/panel";
 
 export function CharacterCard({ character }: { character: CharacterSummary }) {
@@ -76,25 +77,31 @@ export function ScenarioCard({ scenario, href }: { scenario: ScenarioSummary; hr
 export function ScriptCard({ script, actions }: { script: ScriptSummary; actions?: React.ReactNode }) {
   const resumable = script.position && !script.position.finished;
   return (
-    <Panel className="flex h-full flex-col gap-1 p-5 transition hover:-translate-y-0.5 hover:shadow-glow" data-testid="script-card">
-      <Link href={`/stories/${script.id}/edit`} className="font-display text-lg font-semibold text-ink hover:text-accent">
-        {script.title}
+    <Panel className="flex h-full flex-col overflow-hidden transition hover:-translate-y-0.5 hover:shadow-glow" data-testid="script-card">
+      {/* The title below is the same link, so this one stays out of the tab order. */}
+      <Link href={`/stories/${script.id}/edit`} tabIndex={-1} aria-hidden>
+        <StoryCover id={script.id} thumbnailPath={script.thumbnailPath} />
       </Link>
-      {script.scenarioTitle && <p className="text-sm text-ink-muted">{script.scenarioTitle}</p>}
-      {script.description && <p className="line-clamp-2 text-sm text-ink-muted">{script.description}</p>}
-      <p className="mt-1 text-xs text-ink-faint">
-        {script.sceneCount} scene{script.sceneCount === 1 ? "" : "s"} · {script.blockCount} block{script.blockCount === 1 ? "" : "s"} · edited {relativeTime(script.updatedAt)}
-      </p>
-      <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
-        {script.blockCount > 0 && (
-          <ButtonLink href={resumable ? `/play/${script.id}` : `/play/${script.id}?from=start`} size="sm" icon={<Play className="h-4 w-4" />}>
-            {resumable ? "Continue" : "Play"}
+      <div className="flex flex-1 flex-col gap-1 p-5">
+        <Link href={`/stories/${script.id}/edit`} className="font-display text-lg font-semibold text-ink hover:text-accent">
+          {script.title}
+        </Link>
+        {script.scenarioTitle && <p className="text-sm text-ink-muted">{script.scenarioTitle}</p>}
+        {script.description && <p className="line-clamp-2 text-sm text-ink-muted">{script.description}</p>}
+        <p className="mt-1 text-xs text-ink-faint">
+          {script.sceneCount} scene{script.sceneCount === 1 ? "" : "s"} · {script.blockCount} block{script.blockCount === 1 ? "" : "s"} · edited {relativeTime(script.updatedAt)}
+        </p>
+        <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
+          {script.blockCount > 0 && (
+            <ButtonLink href={resumable ? `/play/${script.id}` : `/play/${script.id}?from=start`} size="sm" icon={<Play className="h-4 w-4" />}>
+              {resumable ? "Continue" : "Play"}
+            </ButtonLink>
+          )}
+          <ButtonLink href={`/stories/${script.id}/edit`} size="sm" variant="secondary" icon={<PencilLine className="h-4 w-4" />}>
+            Edit
           </ButtonLink>
-        )}
-        <ButtonLink href={`/stories/${script.id}/edit`} size="sm" variant="secondary" icon={<PencilLine className="h-4 w-4" />}>
-          Edit
-        </ButtonLink>
-        {actions && <span className="ml-auto flex items-center">{actions}</span>}
+          {actions && <span className="ml-auto flex items-center">{actions}</span>}
+        </div>
       </div>
     </Panel>
   );
@@ -103,28 +110,33 @@ export function ScriptCard({ script, actions }: { script: ScriptSummary; actions
 /** A story played with the old AI storyteller: kept, and read-only. */
 export function StoryCard({ story, actions }: { story: StorySessionSummary; actions?: React.ReactNode }) {
   return (
-    <Panel className="flex h-full flex-col gap-1 p-5 transition hover:-translate-y-0.5 hover:shadow-glow" data-testid="story-card">
-      <div className="mb-1 flex flex-wrap gap-1.5">
-        <Badge tone="violet">Earlier story</Badge>
-        {story.ending && (
-          <Badge tone={ENDING_TONE[story.ending.kind]} data-testid="ending-badge">
-            {ENDING_LABEL[story.ending.kind]}
-          </Badge>
-        )}
-      </div>
-      <Link href={`/play/${story.id}`} className="font-display text-lg font-semibold text-ink hover:text-accent">
-        {story.title}
+    <Panel className="flex h-full flex-col overflow-hidden transition hover:-translate-y-0.5 hover:shadow-glow" data-testid="story-card">
+      <Link href={`/play/${story.id}`} tabIndex={-1} aria-hidden>
+        <StoryCover id={story.id} thumbnailPath={null} />
       </Link>
-      {story.scenarioTitle && <p className="text-sm text-ink-muted">{story.scenarioTitle}</p>}
-      {story.ending && <p className="text-sm italic text-ink-muted">&ldquo;{story.ending.title}&rdquo;</p>}
-      <p className="mt-1 text-xs text-ink-faint">
-        {story.messageCount} lines · played {relativeTime(story.lastPlayedAt)}
-      </p>
-      <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
-        <ButtonLink href={`/play/${story.id}`} size="sm" icon={<Play className="h-4 w-4" />}>
-          Read
-        </ButtonLink>
-        {actions}
+      <div className="flex flex-1 flex-col gap-1 p-5">
+        <div className="mb-1 flex flex-wrap gap-1.5">
+          <Badge tone="violet">Earlier story</Badge>
+          {story.ending && (
+            <Badge tone={ENDING_TONE[story.ending.kind]} data-testid="ending-badge">
+              {ENDING_LABEL[story.ending.kind]}
+            </Badge>
+          )}
+        </div>
+        <Link href={`/play/${story.id}`} className="font-display text-lg font-semibold text-ink hover:text-accent">
+          {story.title}
+        </Link>
+        {story.scenarioTitle && <p className="text-sm text-ink-muted">{story.scenarioTitle}</p>}
+        {story.ending && <p className="text-sm italic text-ink-muted">&ldquo;{story.ending.title}&rdquo;</p>}
+        <p className="mt-1 text-xs text-ink-faint">
+          {story.messageCount} lines · played {relativeTime(story.lastPlayedAt)}
+        </p>
+        <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
+          <ButtonLink href={`/play/${story.id}`} size="sm" icon={<Play className="h-4 w-4" />}>
+            Read
+          </ButtonLink>
+          {actions}
+        </div>
       </div>
     </Panel>
   );

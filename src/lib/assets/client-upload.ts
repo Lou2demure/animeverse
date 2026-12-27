@@ -3,8 +3,9 @@ import { prepareImageForUpload } from "@/lib/utils/prepare-upload";
 /** Browser-side upload to /api/assets/upload (one file per request). */
 export async function uploadAsset(opts: {
   file: File;
-  target: "character" | "background" | "illustration";
+  target: "character" | "background" | "illustration" | "story";
   characterId?: string;
+  storyId?: string;
   replaceId?: string;
   meta?: Record<string, unknown>;
 }): Promise<{ ok: true; asset: unknown } | { ok: false; error: string }> {
@@ -14,6 +15,7 @@ export async function uploadAsset(opts: {
     body.set("file", file);
     body.set("target", opts.target);
     if (opts.characterId) body.set("characterId", opts.characterId);
+    if (opts.storyId) body.set("storyId", opts.storyId);
     if (opts.replaceId) body.set("replaceId", opts.replaceId);
     if (opts.meta) body.set("meta", JSON.stringify(opts.meta));
     const res = await fetch("/api/assets/upload", { method: "POST", body });
