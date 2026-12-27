@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, CloudOff, Copy, Eye, ImageIcon, Loader2, Play, Plus, Trash2 } from "lucide-react";
-import { StageFrame } from "@/components/scene/stage-frame";
 import { AssetImage } from "@/components/ui/asset-image";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm-button";
@@ -16,7 +15,7 @@ import { Panel } from "@/components/ui/panel";
 import type { DialogueAudio } from "@/lib/audio/schemas";
 import type { UserSettings } from "@/lib/data/types";
 import type { ScriptAssets } from "@/lib/scripts/catalog";
-import { compileScript, lineIndexOf, resolveScenery, type CompiledBlock, type DialogueAudioMap } from "@/lib/scripts/compile";
+import { compileScript, lineIndexOf, resolveScenery, type DialogueAudioMap } from "@/lib/scripts/compile";
 import {
   BLOCK_TYPES,
   copyBlock,
@@ -39,6 +38,7 @@ import type { VisualCatalog } from "@/lib/visuals/catalog";
 import { BLOCK_ICON, BlockCard, type BlockActions } from "./block-card";
 import { BackgroundPicker, NewTabLink } from "./pickers";
 import { newerSaved } from "./saved-scripts";
+import { SceneArranger } from "./scene-arranger";
 import { ScriptPlayer } from "./script-player";
 import { ThumbnailEditor } from "./thumbnail-editor";
 import { clearBackup, readBackup, useAutosave, type SaveStatus } from "./use-autosave";
@@ -260,6 +260,16 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
     };
   }, [editScene, editScenes, insert, openPreview, roomFor, speakerFor]);
 
+  /** Moving and resizing on the preview. Changes that throw something away can be undone. */
+  const arrange = useCallback(
+    (change: (s: ScriptScene) => ScriptScene, undoLabel?: string) => {
+      const before = docRef.current.content.scenes.find((s) => s.id === scene.id);
+      editScene(scene.id, change);
+      if (before && undoLabel) setUndo({ label: undoLabel, apply: (d) => (d.content.scenes.some((s) => s.id === before.id) ? withScene(d, before.id, (s) => restoreArrangement(s, before)) : d) });
+    },
+    [editScene, scene.id],
+  );
+
   const openScene = (id: string) => {
     setSceneId(id);
     setSelectedId(null);
@@ -282,7 +292,23 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
 
   const selected = scene.blocks.find((b) => b.id === selectedId) ?? null;
   const stillBlock = byBlock.get(selected?.id ?? scene.blocks.at(-1)?.id ?? "");
-  const still = useMemo(() => (stillBlock ? <Still block={stillBlock} /> : null), [stillBlock]);
+  const previousScene = scenes[sceneIndex - 1];
+  const previousName = sceneIndex > 0 ? nameOfScene(scenes, sceneIndex - 1) : "";
+  const still = useMemo(
+    () =>
+      stillBlock ? (
+        <SceneArranger
+          key={scene.id}
+          block={stillBlock}
+          blockNumber={scene.blocks.findIndex((b) => b.id === stillBlock.blockId) + 1}
+          scene={scene}
+          previous={previousScene ? { name: previousName, scene: previousScene } : null}
+          catalog={catalog}
+          onEdit={arrange}
+        />
+      ) : null,
+    [stillBlock, scene, previousScene, previousName, catalog, arrange],
+  );
   const starting = startingBackground(shown.content, sceneIndex, catalog);
 
   const play = async () => {
@@ -556,7 +582,7 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
       </div>
 
       {undo && (
-        <div role="status" className="vn-panel fixed inset-x-4 bottom-24 z-40 mx-auto flex w-fit max-w-[calc(100%-2rem)] items-center gap-3 rounded-full bg-surface-strong py-2 pl-5 pr-2 text-sm text-ink lg:bottom-6" data-testid="undo">
+        <div role="status" className="vn-panel fixed inset-x-4 bottom-24 z-[60] mx-auto flex w-fit max-w-[calc(100%-2rem)] items-center gap-3 rounded-full bg-surface-strong py-2 pl-5 pr-2 text-sm text-ink lg:bottom-6" data-testid="undo">
           {undo.label}
           <Button
             size="sm"
@@ -609,6 +635,26 @@ function withScene(d: Doc, sceneId: string, change: (s: ScriptScene) => ScriptSc
   const i = scenes.findIndex((s) => s.id === sceneId);
   const at = i < 0 ? scenes.length - 1 : i;
   return { ...d, content: { ...d.content, scenes: scenes.map((s, k) => (k === at ? change(s) : s)) } };
+}
+
+/** Puts back where things stood and which illustrations were placed, without touching what was written since. */
+function restoreArrangement(s: ScriptScene, before: ScriptScene): ScriptScene {
+  const was = new Map(before.blocks.map((b) => [b.id, b]));
+  const back = <T extends Pick<ScriptScene, "layout" | "pictures">>(now: T, then: Pick<ScriptScene, "layout" | "pictures">): T => {
+    const { layout: _l, pictures: _p, ...rest } = now;
+    void [_l, _p];
+    return { ...(rest as T), ...(then.layout ? { layout: then.layout } : {}), ...(then.pictures ? { pictures: then.pictures } : {}) };
+  };
+  return {
+    ...back(s, before),
+    blocks: s.blocks.map((b) => {
+      const old = was.get(b.id);
+      if (!old) return b;
+      const { illustrationId: _i, onScreen: _o, ...rest } = back(b, old);
+      void [_i, _o];
+      return { ...rest, ...(old.illustrationId ? { illustrationId: old.illustrationId } : {}), ...(old.onScreen ? { onScreen: old.onScreen } : {}) };
+    }),
+  };
 }
 
 /** The background a scene opens with: its own, or whatever the story is showing by then. */
@@ -745,22 +791,6 @@ function BlockRow({ first, open, onOpen, onAdd, children }: { first: boolean; op
       </li>
       {children}
     </>
-  );
-}
-
-/** The scene at one block, drawn like the player draws it. */
-function Still({ block }: { block: CompiledBlock }) {
-  return (
-    <StageFrame
-      background={block.stage.background.src}
-      sprites={block.stage.characters.map((c) => ({ key: c.characterId, name: c.name, src: c.image?.src ?? null, hasAlpha: c.image?.hasAlpha, placement: c.placement }))}
-      illustration={block.stage.illustration?.src}
-      kind={block.line.kind === "narration" ? "narration" : "dialogue"}
-      speaker={block.line.speakerName ?? undefined}
-      nameColor={block.look.nameColor}
-      theme={block.look.theme}
-      line={block.line.content || "…"}
-    />
   );
 }
 

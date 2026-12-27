@@ -128,6 +128,11 @@ export function placeSprite(display: CharacterDisplay | undefined, override: Dis
   return { scale, x, y, heightPct: (SPRITE_BASE_HEIGHT * scale) / 100 };
 }
 
+/** Where a sprite goes when the creator dragged it there: exactly where they left it, whatever the defaults say. */
+export function placeExactly(p: { x: number; y: number; scale: number }): SpritePlacement {
+  return { x: p.x, y: p.y, scale: p.scale, heightPct: (SPRITE_BASE_HEIGHT * p.scale) / 100 };
+}
+
 function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n));
 }

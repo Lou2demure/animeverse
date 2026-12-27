@@ -6,7 +6,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { AlertTriangle, ArrowDown, ArrowUp, Copy, Eye, GripVertical, ImageIcon, MessageCircle, Mic, Play, ScrollText, Sparkles, Trash2, UserRound, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { defaultImage, type CompiledBlock } from "@/lib/scripts/compile";
-import { BLOCK_TYPES, blockTypeInfo, MAX_BLOCK_TEXT, withSpeaker, withType, type BlockType, type ScriptBlock } from "@/lib/scripts/format";
+import { BLOCK_TYPES, blockTypeInfo, MAX_BLOCK_TEXT, MAX_PICTURES, newPicture, withSpeaker, withType, type BlockType, type ScriptBlock } from "@/lib/scripts/format";
 import type { VisualCatalog } from "@/lib/visuals/catalog";
 import type { DialogueAudio } from "@/lib/audio/schemas";
 import { BlockAudioEditor } from "./block-audio-editor";
@@ -44,7 +44,7 @@ type Props = {
   dialogueAudio: Record<string, DialogueAudio>;
   onAudioUploaded: (a: DialogueAudio) => void;
   actions: BlockActions;
-  /** A still of the scene at this block, shown inside the card on small screens. */
+  /** The scene at this block, ready to arrange, shown inside the card on small screens. */
   still: React.ReactNode;
 };
 
@@ -82,6 +82,7 @@ export const BlockCard = memo(function BlockCard({ block, index, total, selected
   const cast = catalog.characters.filter((c) => castIds.includes(c.id) || c.id === block.characterId);
   const background = block.background && nameOfBackground(block, catalog);
   const illustration = block.illustrationId ? (catalog.illustrations.find((i) => i.id === block.illustrationId)?.name ?? "Deleted illustration") : null;
+  const pictures = block.pictures ?? [];
 
   return (
     <li
@@ -203,7 +204,7 @@ export const BlockCard = memo(function BlockCard({ block, index, total, selected
             </p>
           ))}
 
-          {(selected || background || block.onScreen || illustration) && (
+          {(selected || background || block.onScreen || illustration || pictures.length > 0) && (
             <div className="flex flex-wrap items-center gap-2">
               {(selected || background) && (
                 <Extra icon={<ImageIcon className="h-3.5 w-3.5" />} active={!!background} onClick={() => setPicker("background")} onClear={background ? () => set({ background: undefined }) : undefined} clearLabel="Remove the background change">
@@ -218,10 +219,18 @@ export const BlockCard = memo(function BlockCard({ block, index, total, selected
                 </Extra>
               )}
               {(illustration || (selected && catalog.illustrations.length > 0)) && (
-                <Extra icon={<Sparkles className="h-3.5 w-3.5" />} active={!!illustration} onClick={() => setPicker("illustration")} onClear={illustration ? () => set({ illustrationId: undefined }) : undefined} clearLabel="Remove the illustration">
-                  {illustration ? `Illustration: ${illustration}` : "Show illustration"}
+                <Extra icon={<Sparkles className="h-3.5 w-3.5" />} active={!!illustration} onClick={() => setPicker("illustration")} onClear={illustration ? () => set({ illustrationId: undefined }) : undefined} clearLabel="Remove the full-screen illustration">
+                  {illustration ? `Full screen: ${illustration}` : "Show illustration"}
                 </Extra>
               )}
+              {pictures.map((p) => {
+                const name = catalog.illustrations.find((i) => i.id === p.illustrationId)?.name ?? "Deleted illustration";
+                return (
+                  <Extra key={p.id} icon={<Sparkles className="h-3.5 w-3.5" />} active onClick={() => actions.select(block.id)} onClear={() => set({ pictures: pictures.length > 1 ? pictures.filter((x) => x.id !== p.id) : undefined })} clearLabel={`Remove ${name}`}>
+                    On the scene: {name}
+                  </Extra>
+                );
+              })}
               {selected && otherScenes.length > 0 && (
                 <select
                   value=""
@@ -244,7 +253,7 @@ export const BlockCard = memo(function BlockCard({ block, index, total, selected
                   aria-expanded={showStill}
                   className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs text-ink-muted hover:border-line-strong hover:text-ink xl:hidden"
                 >
-                  <Eye className="h-3.5 w-3.5" /> {showStill ? "Hide the scene" : "Show the scene"}
+                  <Eye className="h-3.5 w-3.5" /> {showStill ? "Hide the scene" : "Arrange the scene"}
                 </button>
               )}
             </div>
@@ -288,7 +297,17 @@ export const BlockCard = memo(function BlockCard({ block, index, total, selected
         value={block.onScreen}
         onPick={(onScreen) => set({ onScreen })}
       />
-      <IllustrationPicker open={picker === "illustration"} onClose={() => setPicker(null)} catalog={catalog} value={block.illustrationId} onPick={(illustrationId) => set({ illustrationId })} />
+      <IllustrationPicker
+        open={picker === "illustration"}
+        onClose={() => setPicker(null)}
+        catalog={catalog}
+        fullScreen={{ value: block.illustrationId, onPick: (illustrationId) => set({ illustrationId }) }}
+        onPlace={(id) => {
+          if (pictures.length < MAX_PICTURES) set({ pictures: [...pictures, newPicture(id)] });
+          // Straight to where it can be moved (small screens keep the preview folded away).
+          setShowStill(true);
+        }}
+      />
     </li>
   );
 }, same);

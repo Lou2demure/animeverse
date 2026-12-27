@@ -58,9 +58,15 @@ export type ResolvedStage = {
     nameColor: string;
     theme: DialogueTheme | null;
   }[];
+  /** Covers the whole scene. */
   illustration: { id: string; name: string; src: string } | null;
+  /** Illustrations placed on the scene (scripts only). */
+  pictures?: StagePicture[];
   warnings: string[];
 };
+
+/** A foreground illustration: centre and height in % of the stage. `ratio` is set only if it was stretched on purpose. */
+export type StagePicture = { id: string; illustrationId: string; name: string; src: string; x: number; y: number; height: number; ratio: number | null; behind: boolean };
 
 export const MAX_ON_STAGE = 4;
 

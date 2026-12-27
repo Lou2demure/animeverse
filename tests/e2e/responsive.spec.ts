@@ -35,7 +35,7 @@ test.describe("Phone layout", () => {
     await addBlock(page, "Player dialogue", "Together?");
     await mio.locator("textarea").tap();
     await mio.getByTestId("image-strip").getByRole("radio").nth(2).tap();
-    await mio.getByRole("button", { name: "Show the scene" }).tap();
+    await mio.getByRole("button", { name: "Arrange the scene" }).tap();
     await expect(mio.getByRole("img", { name: "Mio" })).toBeVisible();
     await expectNoSideScroll(page, "editor with an open block");
     await page.getByRole("button", { name: "Move block 3 up" }).tap();

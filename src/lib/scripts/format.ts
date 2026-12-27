@@ -36,11 +36,50 @@ export const blockTypeInfo = (t: BlockType) => BLOCK_TYPES.find((b) => b.value =
 export const backgroundRefSchema = z.object({ kind: z.enum(["location", "background"]), id: z.uuid() });
 export type BackgroundRef = z.infer<typeof backgroundRefSchema>;
 
+const pct = (min: number, max: number) => z.number().finite().min(min).max(max);
+
+/**
+ * Where the creator dragged a character to and how big they made them, in the
+ * same stage percentages as lib/visuals/display.ts: `x` is their centre, `y`
+ * how far their lower edge sits below the bottom of the scene (negative:
+ * above it), `scale` their size. Wider limits than a character's own default
+ * placement, because anything can be dragged anywhere.
+ */
+export const PLACEMENT_LIMITS = { x: { min: -50, max: 150 }, y: { min: -150, max: 150 }, scale: { min: 10, max: 400 } } as const;
+export const placementSchema = z.object({
+  x: pct(PLACEMENT_LIMITS.x.min, PLACEMENT_LIMITS.x.max),
+  y: pct(PLACEMENT_LIMITS.y.min, PLACEMENT_LIMITS.y.max),
+  scale: pct(PLACEMENT_LIMITS.scale.min, PLACEMENT_LIMITS.scale.max),
+});
+export type Placement = z.infer<typeof placementSchema>;
+/** Placements by character id. Characters not listed stand where they always did. */
+export const layoutSchema = z.record(z.uuid(), placementSchema);
+
+/** A foreground illustration placed on the scene, next to the characters. */
+export const MAX_PICTURES = 8;
+export const PICTURE_LIMITS = { x: { min: -50, max: 150 }, y: { min: -50, max: 150 }, height: { min: 3, max: 400 }, ratio: { min: 0.05, max: 20 } } as const;
+export const pictureSchema = z.object({
+  id: z.uuid(),
+  illustrationId: z.uuid(),
+  /** Its centre, in % of the scene's width and height. */
+  x: pct(PICTURE_LIMITS.x.min, PICTURE_LIMITS.x.max),
+  y: pct(PICTURE_LIMITS.y.min, PICTURE_LIMITS.y.max),
+  /** In % of the scene's height. The width follows from the artwork's own proportions. */
+  height: pct(PICTURE_LIMITS.height.min, PICTURE_LIMITS.height.max),
+  /** Width ÷ height, only when the creator chose to stretch it. */
+  ratio: pct(PICTURE_LIMITS.ratio.min, PICTURE_LIMITS.ratio.max).optional(),
+  /** Drawn behind the characters instead of in front of them. */
+  behind: z.boolean().optional(),
+  /** On a block: stays until the scene ends. Left out: shown with that block only. */
+  stays: z.boolean().optional(),
+});
+export type Picture = z.infer<typeof pictureSchema>;
+
 export const onScreenSchema = z.object({
   characterId: z.uuid(),
   /** Left out: the character's default image. */
   imageId: z.uuid().optional(),
-  /** Left out: placed automatically. */
+  /** A fixed slot, from before characters could be dragged. Left out: placed automatically. */
   position: z.enum(STAGE_POSITIONS).optional(),
 });
 export type OnScreenCharacter = z.infer<typeof onScreenSchema>;
@@ -70,8 +109,12 @@ export const scriptBlockSchema = z.object({
   background: backgroundRefSchema.optional(),
   /** Sets exactly who is on screen from this block on. Left out: speakers join as they speak. */
   onScreen: z.array(onScreenSchema).max(4).optional(),
+  /** Moves or resizes characters from this block on, until the scene ends or a later block moves them again. */
+  layout: layoutSchema.optional(),
   /** Shows a full-screen illustration with this block. */
   illustrationId: z.uuid().optional(),
+  /** Illustrations placed on the scene with this block. */
+  pictures: z.array(pictureSchema).max(MAX_PICTURES).optional(),
   /** Not used any more (character voice clips were removed). Still read, so older scripts keep what they stored. */
   voiceClipId: z.uuid().optional(),
   /** An uploaded recording or voice clip for this block. Left out: no audio of its own. */
@@ -84,6 +127,10 @@ export const scriptSceneSchema = z.object({
   name: z.string().trim().max(80),
   /** Where the scene starts. Left out: carries on from the previous scene. */
   background: backgroundRefSchema.optional(),
+  /** Where characters stand in this scene and how big they are. Every scene has its own. */
+  layout: layoutSchema.optional(),
+  /** Illustrations on the scene from its first block to its last. */
+  pictures: z.array(pictureSchema).max(MAX_PICTURES).optional(),
   blocks: z.array(scriptBlockSchema),
 });
 export type ScriptScene = z.infer<typeof scriptSceneSchema>;
@@ -190,6 +237,10 @@ export function countBlocks(content: Pick<ScriptContent, "scenes">): number {
 // ---------------------------------------------------------------------------
 const newId = () => crypto.randomUUID();
 
+export function newPicture(illustrationId: string): Picture {
+  return { id: newId(), illustrationId, x: 50, y: 40, height: 50 };
+}
+
 export function newBlock(type: BlockType, characterId?: string): ScriptBlock {
   return { id: newId(), type, text: "", ...(type === "dialogue" && characterId ? { characterId } : {}) };
 }
@@ -202,12 +253,24 @@ export function emptyScript(): ScriptContent {
   return { scenes: [newScene("Scene 1")], names: {} };
 }
 
+const copyPictures = (list: Picture[]) => list.map((p) => ({ ...p, id: newId() }));
+
+/** A copy to put in the same scene. Illustrations that stay are on that scene already, so they aren't doubled. */
 export function copyBlock(b: ScriptBlock): ScriptBlock {
-  return { ...structuredClone(b), id: newId() };
+  const { pictures, ...rest } = structuredClone(b);
+  const own = pictures?.filter((p) => !p.stays) ?? [];
+  return { ...rest, id: newId(), ...(own.length ? { pictures: copyPictures(own) } : {}) };
 }
 
 export function copyScene(s: ScriptScene): ScriptScene {
-  return { ...structuredClone(s), id: newId(), name: `${s.name} (copy)`.slice(0, 80), blocks: s.blocks.map(copyBlock) };
+  const copy = structuredClone(s);
+  return {
+    ...copy,
+    id: newId(),
+    name: `${s.name} (copy)`.slice(0, 80),
+    ...(copy.pictures ? { pictures: copyPictures(copy.pictures) } : {}),
+    blocks: copy.blocks.map((b) => ({ ...b, id: newId(), ...(b.pictures ? { pictures: copyPictures(b.pictures) } : {}) })),
+  };
 }
 
 /** Changes a block's type, dropping what the new type doesn't use. */

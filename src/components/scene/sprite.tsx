@@ -23,6 +23,7 @@ export function StageSprite({
   front = false,
   enter = false,
   leaving = false,
+  still = false,
   className,
   ...data
 }: {
@@ -38,6 +39,8 @@ export function StageSprite({
   enter?: boolean;
   /** Fading out where they stood. */
   leaving?: boolean;
+  /** No gliding: follows the pointer while it is dragged in the editor. */
+  still?: boolean;
   className?: string;
 } & { [k: `data-${string}`]: string | boolean | undefined }) {
   return (
@@ -45,8 +48,8 @@ export function StageSprite({
       aria-hidden={leaving || undefined}
       data-motion
       className={cn(
-        "pointer-events-none absolute flex -translate-x-1/2 items-end justify-center",
-        "transition-[left,bottom,height,filter] duration-500 ease-out",
+        "pointer-events-none absolute flex w-max -translate-x-1/2 items-end justify-center",
+        !still && "transition-[left,bottom,height,filter] duration-500 ease-out",
         front ? "z-[4]" : "z-[2]",
         enter && "animate-[sprite-in_0.45s_ease]",
         leaving && "opacity-0 animate-[sprite-out_0.45s_ease]",
