@@ -5,6 +5,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { AlertTriangle, ArrowDown, ArrowUp, Copy, Eye, GripVertical, ImageIcon, MessageCircle, Mic, Play, ScrollText, Sparkles, Trash2, UserRound, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { withOnScreen } from "@/lib/scripts/arrange";
 import { defaultImage, type CompiledBlock } from "@/lib/scripts/compile";
 import { BLOCK_TYPES, blockTypeInfo, MAX_BLOCK_TEXT, MAX_PICTURES, newPicture, withSpeaker, withType, type BlockType, type ScriptBlock } from "@/lib/scripts/format";
 import type { VisualCatalog } from "@/lib/visuals/catalog";
@@ -204,7 +205,7 @@ export const BlockCard = memo(function BlockCard({ block, index, total, selected
             </p>
           ))}
 
-          {(selected || background || block.onScreen || illustration || pictures.length > 0) && (
+          {(selected || background || block.onScreen || illustration || pictures.length > 0 || !!block.leaves) && (
             <div className="flex flex-wrap items-center gap-2">
               {(selected || background) && (
                 <Extra icon={<ImageIcon className="h-3.5 w-3.5" />} active={!!background} onClick={() => setPicker("background")} onClear={background ? () => set({ background: undefined }) : undefined} clearLabel="Remove the background change">
@@ -223,8 +224,17 @@ export const BlockCard = memo(function BlockCard({ block, index, total, selected
                   {illustration ? `Full screen: ${illustration}` : "Show illustration"}
                 </Extra>
               )}
+              {(block.leaves ?? []).map((id) => {
+                const name = catalog.characters.find((c) => c.id === id)?.name ?? names[id] ?? "Deleted character";
+                return (
+                  <Extra key={id} icon={<UserRound className="h-3.5 w-3.5" />} active onClick={() => actions.select(block.id)} onClear={() => set({ leaves: block.leaves!.length > 1 ? block.leaves!.filter((x) => x !== id) : undefined })} clearLabel={`Bring back ${name}`}>
+                    Leaves: {name}
+                  </Extra>
+                );
+              })}
               {pictures.map((p) => {
-                const name = catalog.illustrations.find((i) => i.id === p.illustrationId)?.name ?? "Deleted illustration";
+                const copied = p.characterId ? catalog.characters.find((c) => c.id === p.characterId)?.name : undefined;
+                const name = copied ? `${copied} (copy)` : (catalog.illustrations.find((i) => i.id === p.illustrationId)?.name ?? "Deleted illustration");
                 return (
                   <Extra key={p.id} icon={<Sparkles className="h-3.5 w-3.5" />} active onClick={() => actions.select(block.id)} onClear={() => set({ pictures: pictures.length > 1 ? pictures.filter((x) => x.id !== p.id) : undefined })} clearLabel={`Remove ${name}`}>
                     On the scene: {name}
@@ -295,7 +305,7 @@ export const BlockCard = memo(function BlockCard({ block, index, total, selected
         characters={catalog.characters}
         current={compiled}
         value={block.onScreen}
-        onPick={(onScreen) => set({ onScreen })}
+        onPick={(onScreen) => update((b) => withOnScreen(b, onScreen))}
       />
       <IllustrationPicker
         open={picker === "illustration"}

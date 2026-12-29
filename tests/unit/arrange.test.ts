@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import { imageMetaSchema, scenarioInputSchema, type CharacterImage, type Illustration } from "@/lib/data/schemas";
 import {
   addPicture,
+  bringBack,
   boxOfPlacement,
   copyArrangement,
+  duplicatePicture,
   findPicture,
   isArranged,
   moveBox,
+  moveLayer,
   pictureGeometry,
+  pictureOfCharacter,
   PICTURE_HEIGHT,
   placeCharacter,
   placeForWholeScene,
@@ -17,10 +21,13 @@ import {
   resetCharacter,
   resizeBox,
   scaleBox,
+  setCharacterImage,
   setPictureSpan,
   SPRITE_HEIGHT,
+  takeOffScreen,
   updatePicture,
   widthOf,
+  withOnScreen,
 } from "@/lib/scripts/arrange";
 import { compileScript } from "@/lib/scripts/compile";
 import { copyBlock, copyScene, MAX_PICTURES, newPicture, scriptContentSchema, type ScriptBlock, type ScriptContent, type ScriptScene } from "@/lib/scripts/format";
@@ -215,5 +222,86 @@ describe("dragging and resizing", () => {
         play(addPicture(scene(say(A)), { ...newPicture(LETTER), ...pictureGeometry(m, true) }, "scene", ""));
       }
     }
+  });
+});
+
+describe("layers", () => {
+  /** Ids back to front at a line. */
+  const stack = (c: ReturnType<typeof play>, line: number) => {
+    const { characters, pictures = [] } = c.lines[line].stage;
+    return [...characters.map((x) => ({ id: x.characterId, z: x.layer! })), ...pictures.map((x) => ({ id: x.id, z: x.layer! }))].sort((a, b) => a.z - b.z).map((x) => x.id);
+  };
+  const p = newPicture(LETTER);
+
+  it("without an order: speaker in front of the others, illustrations in front unless sent behind", () => {
+    const s = addPicture(scene(say(A), say(B), say(A)), p, "scene", "");
+    expect([1, 2].map((i) => stack(play(s), i))).toEqual([[A, B, p.id], [B, A, p.id]]);
+    expect(stack(play(updatePicture(s, p.id, { behind: true })), 1)).toEqual([p.id, A, B]);
+  });
+
+  it("keeps the chosen order for the scene, whoever speaks, and only for that scene", () => {
+    let s = addPicture(scene(say(A), say(B), say(A)), p, "scene", "");
+    s = moveLayer(s, [A, B, p.id], A, 1);
+    s = moveLayer(s, [B, A, p.id], p.id, -1);
+    const c = play(s, scene(say(A), say(B)));
+    expect([1, 2].map((i) => stack(c, i))).toEqual([[B, p.id, A], [B, p.id, A]]);
+    expect(stack(c, 4)).toEqual([A, B]);
+    expect(moveLayer(s, [B, p.id, A], A, 1)).toBe(s);
+  });
+
+  it("orders what is on stage without disturbing what isn't, and survives copying the scene", () => {
+    let s = addPicture(scene(say(A), say(B)), p, "scene", "");
+    s = moveLayer(s, [A, B, p.id], p.id, -1); // A, letter, B
+    s = moveLayer(s, [A, p.id], A, 1); // at the first block, before B arrived
+    expect(stack(play(s), 1)).toEqual([p.id, A, B]);
+    const copy = copyScene(s);
+    expect(stack(play(copy), 1)).toEqual([copy.pictures![0].id, A, B]);
+  });
+
+  it("puts a duplicate right in front of the original, for as long", () => {
+    let s = addPicture(scene(say(A), say(B)), p, "scene", "");
+    s = moveLayer(s, [A, B, p.id], p.id, -1);
+    s = duplicatePicture(s, p.id, uuid(777));
+    expect(stack(play(s), 1)).toEqual([A, p.id, uuid(777), B]);
+    expect(s.pictures![1]).toMatchObject({ illustrationId: LETTER, height: p.height, x: p.x + 5 });
+  });
+});
+
+describe("who is on screen", () => {
+  const image = (c: ReturnType<typeof play>, line: number, id: string) => c.lines[line].stage.characters.find((x) => x.characterId === id)?.image?.id;
+  const now = (c: ReturnType<typeof play>, line: number) => c.lines[line].stage.characters.map((x) => ({ characterId: x.characterId, imageId: x.image?.id ?? null }));
+
+  it("replaces the image of the speaker, or of someone else, without moving anyone", () => {
+    const s = scene(say(A), say(B), say(B));
+    const second = s.blocks[1].id;
+    const other = play(setCharacterImage(s, second, A, HAPPY, now(play(s), 1)));
+    expect([0, 1, 2].map((i) => image(other, i, A))).toEqual([uuid(100), HAPPY, HAPPY]);
+    expect([A, B].map((id) => at(other, 1, id))).toEqual([A, B].map((id) => at(play(s), 1, id)));
+    const own = setCharacterImage(s, s.blocks[0].id, A, HAPPY, now(play(s), 0));
+    expect(own.blocks[0].imageId).toBe(HAPPY);
+    expect(setCharacterImage(own, s.blocks[0].id, A, undefined, now(play(own), 0))).toEqual(s);
+  });
+
+  it("takes someone off the screen from a block on, even when they speak, until brought back", () => {
+    const s = scene(say(A), say(B), say(A));
+    const gone = takeOffScreen(s, s.blocks[1].id, A);
+    const c = play(gone, scene(say(A)));
+    expect(c.lines.map((l) => l.stage.characters.map((x) => x.characterId))).toEqual([[A], [B], [B], [A]]);
+    expect(c.lines[2].line.speakerName).toBe("Aoi");
+    expect(c.lines[2].away).toEqual([{ characterId: A, name: "Aoi" }]);
+    expect(c.lines[3].away).toEqual([]);
+    expect(bringBack(gone, A)).toEqual(s);
+    // Choosing them for a later block brings them back from there
+    const later = { ...gone, blocks: gone.blocks.map((b, i) => (i === 2 ? withOnScreen(b, [{ characterId: A }]) : b)) };
+    expect(play(later).lines[2].stage.characters.map((x) => x.characterId)).toEqual([A]);
+    expect(withOnScreen(gone.blocks[1], [{ characterId: A }])).not.toHaveProperty("leaves");
+  });
+
+  it("copies a character as a still that keeps its image", () => {
+    const s = scene(say(A), say(A, { imageId: HAPPY }));
+    const copy = pictureOfCharacter(A, uuid(100), { cx: 30, cy: 50, h: 80, aspect: 0.5 });
+    const c = play(addPicture(s, copy, "onward", s.blocks[0].id));
+    expect(c.lines[1].stage.pictures).toEqual([expect.objectContaining({ name: "Aoi (copy)", x: 38, height: 80, src: expect.stringContaining("100") })]);
+    expect(play(addPicture(s, { ...copy, characterId: uuid(998) }, "scene", "")).problems).toHaveLength(1);
   });
 });

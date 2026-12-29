@@ -2,6 +2,7 @@ import { NO_SCENE_AUDIO, resolveSceneAudio, type DialogueAudio, type ResolvedSce
 import type { CatalogImage, VisualCatalog } from "@/lib/visuals/catalog";
 import { placeExactly, placeSprite, PLAYER_NAME_COLOR, type DialogueTheme } from "@/lib/visuals/display";
 import { DEFAULT_LAYOUT, MAX_ON_STAGE, pickCharacterImage, POSITION_X, STAGE_POSITIONS, type ResolvedStage, type StagePicture, type StagePosition } from "@/lib/visuals/resolve";
+import { stackOf } from "./arrange";
 import type { BackgroundRef, BlockAudioKind, Picture, Placement, ScriptContent, ScriptPosition } from "./format";
 
 /**
@@ -21,6 +22,10 @@ import type { BackgroundRef, BlockAudioKind, Picture, Placement, ScriptContent, 
  *  - A character stands where the creator dragged them in this scene (or, from
  *    a block on, where that block moves them), whatever image they show. In a
  *    scene where they weren't moved they stand at their default place.
+ *  - A character taken off the screen stays away until the scene ends or a
+ *    block puts them back, even when they speak.
+ *  - What is in front of what follows the scene's layers. Without any, the
+ *    speaker is in front of the others and illustrations are in front of all.
  *  - Illustrations placed on the scene show for the whole scene, from a block
  *    on, or with one block, as the creator chose.
  *  - Blocks with no text aren't shown, but their background and characters
@@ -49,6 +54,8 @@ export type CompiledBlock = {
   audioKey: string;
   /** The block's own recording or voice clip (null: none, or its file was deleted). */
   blockAudio: (DialogueAudio & { kind: BlockAudioKind }) | null;
+  /** Characters who were taken off the screen earlier in the scene (or here) and could come back. */
+  away: { characterId: string; name: string }[];
   /** False for blocks with no text yet: the player skips them. */
   shown: boolean;
 };
@@ -131,13 +138,16 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
     const layout = new Map<string, Placement>(Object.entries(scene.layout ?? {}));
     const placePictures = (list: Picture[] | undefined, blockId: string | null) =>
       (list ?? []).flatMap((p): StagePicture[] => {
-        const ill = illustrations.get(p.illustrationId);
+        const owner = p.characterId ? characters.get(p.characterId) : undefined;
+        const copied = owner?.images.find((i) => i.id === p.illustrationId);
+        const ill = p.characterId ? (owner && copied ? { id: copied.id, name: `${owner.name} (copy)`, src: copied.src } : undefined) : illustrations.get(p.illustrationId);
         if (!ill) {
           problems.push({ sceneId: scene.id, blockId, message: "An illustration placed on the scene was deleted, so it isn't shown." });
           return [];
         }
         return [{ id: p.id, illustrationId: ill.id, name: ill.name, src: ill.src, x: p.x, y: p.y, height: p.height, ratio: p.ratio ?? null, behind: !!p.behind }];
       });
+    const away = new Set<string>();
     const staying = placePictures(scene.pictures, null);
 
     for (const [i, block] of scene.blocks.entries()) {
@@ -156,6 +166,7 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
         onStage = [];
         for (const c of block.onScreen) {
           if (onStage.some((o) => o.characterId === c.characterId)) continue;
+          away.delete(c.characterId);
           if (!characters.has(c.characterId)) {
             problem(`${content.names[c.characterId] ?? "A character"} was deleted, so they aren't shown on screen.`);
             continue;
@@ -164,12 +175,15 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
         }
       }
 
+      for (const id of block.leaves ?? []) away.add(id);
+      onStage = onStage.filter((o) => !away.has(o.characterId));
+
       const speaker = block.type === "dialogue" && block.characterId ? characters.get(block.characterId) : undefined;
       if (block.type === "dialogue") {
         if (!block.characterId) problem("Choose who says this line.");
         else if (!speaker) problem(`${content.names[block.characterId] ?? "The character who says this line"} was deleted. Choose another character, or the line plays without artwork.`);
       }
-      if (speaker) {
+      if (speaker && !away.has(speaker.id)) {
         const here = onStage.find((o) => o.characterId === speaker.id);
         const placedNow = block.onScreen?.some((c) => c.characterId === speaker.id && c.imageId) ?? false;
         // The line's own image wins; an image set for them on this same block comes next; otherwise their default.
@@ -205,6 +219,14 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
 
       const location = scenery.locationId ? catalog.locations.find((l) => l.id === scenery.locationId) : undefined;
       const positions = layOut(onStage);
+      const stack = stackOf(
+        scene.layers,
+        pictures.filter((p) => p.behind).map((p) => p.id),
+        onStage.map((o) => o.characterId),
+        speaker?.id ?? null,
+        pictures.filter((p) => !p.behind).map((p) => p.id),
+      );
+      const layerOf = new Map(stack.map((id, k) => [id, k + 1]));
       const expression = speaker ? (onStage.find((o) => o.characterId === speaker.id)?.image?.expression ?? null) : null;
       const kind = block.type;
       blocks.push({
@@ -235,10 +257,11 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
               placement: placed ? placeExactly(placed) : placeSprite(ch.display, location?.characterDisplay[ch.id], POSITION_X[positions[k]]),
               nameColor: ch.nameColor,
               theme: ch.display.theme,
+              layer: layerOf.get(ch.id),
             };
           }),
           illustration,
-          ...(pictures.length ? { pictures } : {}),
+          ...(pictures.length ? { pictures: pictures.map((p) => ({ ...p, layer: layerOf.get(p.id) })) } : {}),
           warnings: [],
         },
         look:
@@ -249,6 +272,7 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
               : { nameColor: undefined, theme: catalog.theme },
         audio: scenery.audio.music.mode === "keep" ? { ...scenery.audio, music } : scenery.audio,
         audioKey: scenery.key,
+        away: [...away].flatMap((id) => (characters.has(id) ? [{ characterId: id, name: characters.get(id)!.name }] : [])),
         blockAudio,
         shown: block.text.trim().length > 0,
       });

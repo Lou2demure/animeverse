@@ -57,10 +57,14 @@ export const layoutSchema = z.record(z.uuid(), placementSchema);
 
 /** A foreground illustration placed on the scene, next to the characters. */
 export const MAX_PICTURES = 8;
+export const MAX_LAYERS = 1000;
 export const PICTURE_LIMITS = { x: { min: -50, max: 150 }, y: { min: -50, max: 150 }, height: { min: 3, max: 400 }, ratio: { min: 0.05, max: 20 } } as const;
 export const pictureSchema = z.object({
   id: z.uuid(),
+  /** One of the user's illustrations or, with `characterId`, one of that character's images. */
   illustrationId: z.uuid(),
+  /** Set for a copy of a character: a still of them that doesn't speak or change with their lines. */
+  characterId: z.uuid().optional(),
   /** Its centre, in % of the scene's width and height. */
   x: pct(PICTURE_LIMITS.x.min, PICTURE_LIMITS.x.max),
   y: pct(PICTURE_LIMITS.y.min, PICTURE_LIMITS.y.max),
@@ -68,7 +72,7 @@ export const pictureSchema = z.object({
   height: pct(PICTURE_LIMITS.height.min, PICTURE_LIMITS.height.max),
   /** Width ÷ height, only when the creator chose to stretch it. */
   ratio: pct(PICTURE_LIMITS.ratio.min, PICTURE_LIMITS.ratio.max).optional(),
-  /** Drawn behind the characters instead of in front of them. */
+  /** Starts out behind the characters instead of in front of them (until the scene has its own `layers`). */
   behind: z.boolean().optional(),
   /** On a block: stays until the scene ends. Left out: shown with that block only. */
   stays: z.boolean().optional(),
@@ -109,6 +113,8 @@ export const scriptBlockSchema = z.object({
   background: backgroundRefSchema.optional(),
   /** Sets exactly who is on screen from this block on. Left out: speakers join as they speak. */
   onScreen: z.array(onScreenSchema).max(4).optional(),
+  /** Characters taken off the screen from this block on, even if they speak, until the scene ends or `onScreen` brings them back. */
+  leaves: z.array(z.uuid()).max(50).optional(),
   /** Moves or resizes characters from this block on, until the scene ends or a later block moves them again. */
   layout: layoutSchema.optional(),
   /** Shows a full-screen illustration with this block. */
@@ -129,6 +135,12 @@ export const scriptSceneSchema = z.object({
   background: backgroundRefSchema.optional(),
   /** Where characters stand in this scene and how big they are. Every scene has its own. */
   layout: layoutSchema.optional(),
+  /**
+   * What is drawn in front of what in this scene: ids of characters and placed
+   * illustrations, back to front. Left out: illustrations in front of the
+   * characters, and whoever speaks in front of the others.
+   */
+  layers: z.array(z.uuid()).max(MAX_LAYERS).optional(),
   /** Illustrations on the scene from its first block to its last. */
   pictures: z.array(pictureSchema).max(MAX_PICTURES).optional(),
   blocks: z.array(scriptBlockSchema),
@@ -237,8 +249,10 @@ export function countBlocks(content: Pick<ScriptContent, "scenes">): number {
 // ---------------------------------------------------------------------------
 const newId = () => crypto.randomUUID();
 
+export const PICTURE_START = { x: 50, y: 40, height: 50 };
+
 export function newPicture(illustrationId: string): Picture {
-  return { id: newId(), illustrationId, x: 50, y: 40, height: 50 };
+  return { id: newId(), illustrationId, ...PICTURE_START };
 }
 
 export function newBlock(type: BlockType, characterId?: string): ScriptBlock {
@@ -253,7 +267,12 @@ export function emptyScript(): ScriptContent {
   return { scenes: [newScene("Scene 1")], names: {} };
 }
 
-const copyPictures = (list: Picture[]) => list.map((p) => ({ ...p, id: newId() }));
+const copyPictures = (list: Picture[], ids = new Map<string, string>()) =>
+  list.map((p) => {
+    const id = newId();
+    ids.set(p.id, id);
+    return { ...p, id };
+  });
 
 /** A copy to put in the same scene. Illustrations that stay are on that scene already, so they aren't doubled. */
 export function copyBlock(b: ScriptBlock): ScriptBlock {
@@ -264,12 +283,16 @@ export function copyBlock(b: ScriptBlock): ScriptBlock {
 
 export function copyScene(s: ScriptScene): ScriptScene {
   const copy = structuredClone(s);
+  const ids = new Map<string, string>();
+  const pictures = copy.pictures && copyPictures(copy.pictures, ids);
+  const blocks = copy.blocks.map((b) => ({ ...b, id: newId(), ...(b.pictures ? { pictures: copyPictures(b.pictures, ids) } : {}) }));
   return {
     ...copy,
     id: newId(),
     name: `${s.name} (copy)`.slice(0, 80),
-    ...(copy.pictures ? { pictures: copyPictures(copy.pictures) } : {}),
-    blocks: copy.blocks.map((b) => ({ ...b, id: newId(), ...(b.pictures ? { pictures: copyPictures(b.pictures) } : {}) })),
+    ...(pictures ? { pictures } : {}),
+    ...(copy.layers ? { layers: copy.layers.map((id) => ids.get(id) ?? id) } : {}),
+    blocks,
   };
 }
 
@@ -292,11 +315,15 @@ export function withSpeaker(b: ScriptBlock, characterId: string): ScriptBlock {
 /** Every character a script uses, in order of appearance. */
 export function charactersInScript(content: ScriptContent): string[] {
   const ids = new Set<string>();
-  for (const s of content.scenes)
+  const copies = (list: Picture[] | undefined) => list?.forEach((p) => p.characterId && ids.add(p.characterId));
+  for (const s of content.scenes) {
+    copies(s.pictures);
     for (const b of s.blocks) {
       if (b.type === "dialogue" && b.characterId) ids.add(b.characterId);
       for (const c of b.onScreen ?? []) ids.add(c.characterId);
+      copies(b.pictures);
     }
+  }
   return [...ids];
 }
 
