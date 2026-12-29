@@ -130,7 +130,7 @@ export function AudioLibrary({
     <div className="space-y-6" data-testid="audio-library">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <p className="max-w-3xl text-sm text-ink-muted">
-          Your own music and sound effects. Give scenes background music and environmental sounds in a scenario&rsquo;s Visuals step, and choose interface sounds in
+          Your own music and sound effects. Give scenes background music and environmental sounds in the script editor, and choose interface sounds in
           Settings → Audio. Files stay private to you.
         </p>
         <div className="w-56 text-xs text-ink-muted" data-testid="audio-usage">

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addBlock, chooseFile, clickOn, createCharacter, createScenario, enterDemo, waitSaved, writeStory } from "./helpers";
+import { addBlock, chooseFile, clickOn, createCharacter, createOlderStory, createStory, enterDemo, waitSaved } from "./helpers";
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -20,7 +20,12 @@ function near(a: Rect, b: Rect, within = 1.2) {
 }
 
 const item = (root: Locator, name: string) => root.getByTestId("arrange-item").and(root.locator(`[data-name="${name}"]`));
-const inEditor = (root: Locator, name: string) => rectOn(root.getByTestId("arrange-surface"), item(root, name));
+const inEditor = async (root: Locator, name: string) => {
+  // Until an image has loaded, its shape is a guess.
+  await expect.poll(() => root.locator("img").evaluateAll((els) => els.every((i) => (i as HTMLImageElement).complete))).toBe(true);
+  await root.page().waitForTimeout(150);
+  return rectOn(root.getByTestId("arrange-surface"), item(root, name));
+};
 
 /** Presses the mouse somewhere and drags by a share of the stage. */
 async function dragBy(page: Page, stage: Locator, el: Locator, dx: number, dy: number, grab = { x: 0.5, y: 0.35 }) {
@@ -58,8 +63,7 @@ test.describe("Arranging a scene by hand", () => {
     await enterDemo(page, "Aoi");
     await createCharacter(page, "Hikari", true);
     await createCharacter(page, "Ren", true);
-    await createScenario(page, "Rooftop Days", ["Hikari", "Ren"]);
-    const id = await writeStory(page);
+    const id = await createStory(page, "Rooftop Days", ["Hikari", "Ren"]);
     await addBlock(page, "Character dialogue", "Over here!", "Hikari");
     await addBlock(page, "Character dialogue", "Coming.", "Ren");
     const third = await addBlock(page, "Character dialogue", "Hurry up.", "Hikari");
@@ -164,8 +168,7 @@ test.describe("Arranging a scene by hand", () => {
     await chooseFile(page, page.getByRole("button", { name: "Upload backgrounds" }), "rooftop.png");
     await page.getByRole("button", { name: "Import image" }).click();
     await expect(page.getByTestId("background-card")).toHaveCount(1);
-    await createScenario(page, "Letters", ["Hikari"], [{ name: "Rooftop", background: "rooftop" }]);
-    const id = await writeStory(page);
+    const id = await createOlderStory(page, "Letters", ["Hikari"], [{ name: "Rooftop", background: "rooftop" }]);
     await addBlock(page, "Character dialogue", "Read this.", "Hikari");
     await addBlock(page, "Scene narration", "A letter.");
     const side = page.getByTestId("side-preview");
@@ -174,7 +177,7 @@ test.describe("Arranging a scene by hand", () => {
     // Only the character can be grabbed: the background is not an item
     await expect(side.getByTestId("arrange-item")).toHaveCount(1);
 
-    await side.getByRole("button", { name: "Add illustration" }).click();
+    await side.getByRole("button", { name: "Add from your library" }).click();
     await page.getByRole("dialog").getByRole("button", { name: /confession/i }).click();
     const art = side.getByTestId("arrange-item").nth(1);
     await expect(side.getByTestId("resize-top-left")).toBeVisible(); // selected right away
@@ -238,8 +241,7 @@ test.describe("Arranging a scene by hand", () => {
     await createCharacter(page, "Hikari", true);
     await createCharacter(page, "Ren", true);
     await uploadIllustration(page, "confession.jpg");
-    await createScenario(page, "Layers", ["Hikari", "Ren"]);
-    const id = await writeStory(page);
+    const id = await createStory(page, "Layers", ["Hikari", "Ren"]);
     await addBlock(page, "Character dialogue", "One.", "Hikari");
     await addBlock(page, "Character dialogue", "Two.", "Ren");
     await addBlock(page, "Character dialogue", "Three.", "Hikari");
@@ -265,7 +267,7 @@ test.describe("Arranging a scene by hand", () => {
     await expect(tool("Send backward")).toBeDisabled();
     await tool("Bring forward").click();
     await expect.poll(() => order(big, "frame-sprite")).toEqual(["Ren", "Hikari"]);
-    await big.getByRole("button", { name: "Add illustration" }).click();
+    await big.getByRole("button", { name: "Add from your library" }).click();
     await page.getByRole("dialog").getByRole("button", { name: /confession/i }).click();
     await expect(big.getByTestId("arrange-item")).toHaveCount(3);
     const art = (await big.locator('[data-item^="picture:"]').getAttribute("data-name"))!;
@@ -348,8 +350,7 @@ test.describe("Arranging a scene by hand", () => {
     test.setTimeout(90_000);
     await enterDemo(page, "Sora");
     await createCharacter(page, "Mio", true);
-    await createScenario(page, "Rainy Station", ["Mio"]);
-    const id = await writeStory(page);
+    const id = await createStory(page, "Rainy Station", ["Mio"]);
     const block = await addBlock(page, "Character dialogue", "Then we wait.", "Mio");
     await block.getByRole("button", { name: "Arrange the scene" }).tap();
     const surface = block.getByTestId("arrange-surface");

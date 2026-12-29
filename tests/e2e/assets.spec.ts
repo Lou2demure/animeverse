@@ -1,5 +1,6 @@
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { createOlderStory } from "./helpers";
 
 const fixture = (f: string) => path.join(process.cwd(), "tests", "fixtures", f);
 
@@ -23,7 +24,7 @@ async function expectNoBrokenImages(page: Page) {
 test.describe("User-uploaded visual assets (demo mode)", () => {
   test.skip(({ isMobile }) => isMobile, "Covered on desktop");
 
-  test("upload art, attach it to a scenario, preview fallbacks, replace and delete", async ({ page }) => {
+  test("upload art, use it in a story, replace and delete", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
 
@@ -82,66 +83,28 @@ test.describe("User-uploaded visual assets (demo mode)", () => {
     await expect(page.getByLabel("Storage used")).toContainText("5 files");
     await expectNoBrokenImages(page);
 
-    // ---- scenario visuals ----
-    await page.goto("/scenarios/new");
-    await page.getByLabel("Title").fill("Rooftop Promise");
-    await page.getByLabel("Story premise").fill("A promise made on the school rooftop.");
-    await page.getByRole("button", { name: /Cast/ }).click();
-    await page.getByRole("button", { name: /Hikari/ }).click();
-    await page.getByRole("button", { name: /Visuals/ }).click();
-
-    await page.getByRole("button", { name: "Add location" }).click();
-    await page.getByLabel("Location name").fill("Rooftop");
-    await page.getByLabel("Background", { exact: true }).selectOption({ label: "School rooftop" });
-    await page.getByRole("button", { name: "Link an illustration" }).click();
-    await page.getByLabel("Which moment is it for?").fill("Hikari confesses on the rooftop");
-
-    // stage preview resolves uploaded art with fallbacks
-    const stage = page.getByTestId("visual-stage");
-    await expect(stage.getByRole("img", { name: "School rooftop" })).toBeVisible();
-    await page.getByRole("checkbox", { name: "Hikari" }).check();
-    await page.getByLabel("Hikari expression").selectOption("angry");
-    await expect(page.getByTestId("match-note")).toHaveText("exact match");
-    await page.getByLabel("Hikari expression").selectOption("happy");
-    await expect(page.getByTestId("match-note")).toHaveText("closest match"); // smug grin is in the happy family
-    await page.getByLabel("Hikari expression").selectOption("sad");
-    await expect(page.getByTestId("match-note")).toHaveText("using neutral");
-    await expect(stage.getByTestId("stage-character")).toHaveAttribute("data-match", "neutral");
-    await page.getByLabel("Show illustration").selectOption({ label: "Confession" });
-    await expect(stage.getByRole("img", { name: "Confession" })).toBeVisible();
-    await expectNoBrokenImages(page);
-
-    await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
-    await expect(page).toHaveURL(/\/scenarios\/new\?draft=[0-9a-f-]{36}&step=visuals$/);
-    const scenarioUrl = page.url().replace(/\/new\?draft=([0-9a-f-]{36}).*$/, "/$1");
-
-    // reload keeps the visuals
-    await page.reload();
-    await expect(page.getByLabel("Location name")).toHaveValue("Rooftop");
-    await expect(page.getByLabel("Which moment is it for?")).toHaveValue("Hikari confesses on the rooftop");
-
-    await page.goto(scenarioUrl);
-    await expect(page.getByRole("heading", { name: "Locations" })).toBeVisible();
-    await expect(page.getByText("1 cinematic illustration planned for this scenario")).toBeVisible();
+    // ---- an earlier story uses the background for one of its places ----
+    const storyId = await createOlderStory(page, "Rooftop Promise", ["Hikari"], [{ name: "Rooftop", background: "School rooftop" }]);
+    await expect(page.getByTestId("scene-background")).toContainText("Rooftop");
+    await expect(page.getByTestId("scene-background").locator("img")).toBeVisible();
 
     // ---- usage, replace, delete ----
     await page.goto("/assets?tab=backgrounds");
     await page.getByTestId("background-card").click();
     dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("link", { name: "Rooftop Promise · Rooftop" })).toBeVisible();
+    await expect(dialog.getByText("Rooftop Promise · Rooftop")).toBeVisible();
     await chooseFile(page, dialog.getByRole("button", { name: "Replace file" }), "confession.jpg");
     await expect(dialog.getByText("Image replaced")).toBeVisible();
     await dialog.getByRole("button", { name: "Delete" }).click();
     const confirm = page.getByRole("dialog", { name: "Delete this background?" }).or(page.locator("dialog[open]").last());
-    await expect(confirm.getByText(/Those locations fall back to another background/)).toBeVisible();
+    await expect(confirm.getByText(/Those places fall back to another background/)).toBeVisible();
     await confirm.getByRole("button", { name: "Delete" }).last().click();
     await expect(page.getByTestId("background-card")).toHaveCount(0);
 
-    // the location survives, without a background; stage falls back to the built-in sky
-    await page.goto(`${scenarioUrl}/edit?step=visuals`);
-    await expect(page.getByLabel("Location name")).toHaveValue("Rooftop");
-    await expect(page.getByLabel("Background", { exact: true })).toHaveValue("");
-    await expect(page.getByText("built-in sky", { exact: true })).toBeVisible();
+    // the place survives, without a picture; the scene falls back to the built-in sky
+    await page.goto(`/stories/${storyId}/edit`);
+    await expect(page.getByTestId("scene-background")).toContainText("Rooftop");
+    await expect(page.getByTestId("scene-background").locator("img")).toHaveCount(0);
 
     expect(errors, errors.join("\n")).toEqual([]);
   });

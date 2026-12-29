@@ -9,9 +9,10 @@ import { pruneDialogueAudio } from "@/lib/services/audio";
 import { copyStoryThumbnail, removeStoryThumbnail, removeThumbnailFile } from "@/lib/services/story-thumbnails";
 import { loadLegacyStory } from "@/lib/story/legacy";
 import type { DataRepository } from "@/lib/data/repository";
+import { characterInputSchema } from "@/lib/data/schemas";
 import type { LegacyStory } from "@/lib/story/legacy-format";
 import { toActionError, type ActionResult } from "@/lib/utils/action-result";
-import { DEFAULT_PLAYER_NAME, emptyScript, MAX_SCRIPT_BYTES, parseScript, scriptInputSchema, scriptPositionSchema, ScriptUnreadableError, type SaveScriptResult } from "./format";
+import { DEFAULT_PLAYER_NAME, emptyScript, MAX_CAST, MAX_SCRIPT_BYTES, parseScript, scriptInputSchema, scriptPositionSchema, ScriptUnreadableError, type SaveScriptResult } from "./format";
 import { scriptFromLegacyStory } from "./from-legacy-story";
 
 /** Server calls for the script editor and player. None of them use AI. */
@@ -23,20 +24,36 @@ function revalidateLists() {
   revalidatePath("/home");
 }
 
-/** Starts an empty story in a scenario and opens it in the editor. */
-export async function createScriptAction(scenarioId: string): Promise<ActionResult> {
+const newStorySchema = scriptInputSchema.pick({ title: true, description: true }).extend({ cast: z.array(id).max(MAX_CAST) });
+
+/** Makes an empty story with these characters. The page then adds the thumbnail and opens the editor. */
+export async function createStoryAction(input: unknown): Promise<ActionResult<{ id: string }>> {
   const { repo } = await requireSession();
-  if (!id.safeParse(scenarioId).success) return { ok: false, error: "Invalid scenario." };
-  let newId: string;
+  const parsed = newStorySchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the details and try again." };
   try {
-    const scenario = await repo.getScenario(scenarioId);
-    if (!scenario) return { ok: false, error: "Scenario not found. It may have been deleted." };
-    newId = await repo.createScript(scenarioId, { title: scenario.title, description: "", playerName: DEFAULT_PLAYER_NAME, content: emptyScript() });
+    const own = new Set((await repo.listCharacters({ limit: 1000 })).map((c) => c.id));
+    const cast = [...new Set(parsed.data.cast)].filter((c) => own.has(c));
+    const newId = await repo.createScript(null, { title: parsed.data.title, description: parsed.data.description, playerName: DEFAULT_PLAYER_NAME, content: emptyScript(cast) });
+    revalidateLists();
+    return { ok: true, data: { id: newId } };
   } catch (err) {
-    return toActionError(err, "createScript");
+    return toActionError(err, "createStory");
   }
-  revalidateLists();
-  redirect(`/stories/${newId}/edit`);
+}
+
+/** Makes a character from just a name, without leaving the story. Everything else can be filled in later. */
+export async function quickCreateCharacterAction(name: string): Promise<ActionResult<{ id: string }>> {
+  const { repo } = await requireSession();
+  const parsed = characterInputSchema.safeParse({ name });
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Give your character a name" };
+  try {
+    const newId = await repo.saveCharacter(null, parsed.data);
+    for (const p of ["/characters", "/home", "/assets"]) revalidatePath(p);
+    return { ok: true, data: { id: newId } };
+  } catch (err) {
+    return toActionError(err, "quickCreateCharacter");
+  }
 }
 
 /**

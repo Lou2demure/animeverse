@@ -3,7 +3,7 @@ import { prepareImageForUpload } from "@/lib/utils/prepare-upload";
 /** Browser-side upload to /api/assets/upload (one file per request). */
 export async function uploadAsset(opts: {
   file: File;
-  target: "character" | "background" | "illustration" | "story";
+  target: "character" | "background" | "illustration" | "object" | "story";
   characterId?: string;
   storyId?: string;
   replaceId?: string;

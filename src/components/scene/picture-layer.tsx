@@ -8,7 +8,8 @@ import type { StagePicture } from "@/lib/visuals/resolve";
  * The illustrations placed on a scene, each on its own layer between the
  * characters (or simply in front of or behind them). Positions and heights are in % of the
  * stage, so they look the same on every screen; the width follows from the
- * artwork, so it is never distorted unless it was stretched on purpose.
+ * artwork, so it is never distorted unless it was stretched on purpose. A
+ * turned one keeps its centre where it is.
  */
 export function PictureLayer({ pictures, motion = false }: { pictures: StagePicture[]; motion?: boolean }) {
   return pictures.map((p) => (
@@ -18,7 +19,7 @@ export function PictureLayer({ pictures, motion = false }: { pictures: StagePict
         data-testid="stage-picture"
         data-picture={p.name}
         className={cn("pointer-events-none absolute w-max -translate-x-1/2 -translate-y-1/2", p.behind ? "z-[1]" : "z-[4]", motion && "animate-[fade-in_0.45s_ease]")}
-        style={{ left: `${p.x}%`, top: `${p.y}%`, height: `${p.height}%`, zIndex: p.layer, ...(p.ratio ? { aspectRatio: p.ratio, width: "auto" } : {}) }}
+        style={{ left: `${p.x}%`, top: `${p.y}%`, height: `${p.height}%`, zIndex: p.layer, ...(p.rotation ? { rotate: `${p.rotation}deg` } : {}), ...(p.ratio ? { aspectRatio: p.ratio, width: "auto" } : {}) }}
       >
         <AssetImage
           src={p.src}

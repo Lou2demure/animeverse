@@ -32,37 +32,58 @@ export async function createCharacter(page: Page, name: string, art = false) {
   return /characters\/([0-9a-f-]{36})/.exec(page.url())![1];
 }
 
-/** Creates a finished scenario with these characters and locations, and opens its page. */
-export async function createScenario(page: Page, title: string, cast: string[], locations: { name: string; background?: string }[] = []) {
-  await page.goto("/scenarios/new");
+/** Makes a story with these characters, the way people do, and opens its script. Returns its id. */
+export async function createStory(page: Page, title: string, cast: string[] = []) {
+  await page.goto("/stories/new");
   await page.getByLabel("Title").fill(title);
-  await page.getByLabel("Story premise").fill("A story about meeting again.");
-  await page.getByRole("button", { name: /Protagonist/ }).click();
-  await page.getByRole("button", { name: /Play as myself/ }).click();
-  await page.getByRole("button", { name: /Cast/ }).click();
-  for (const c of cast) await page.getByRole("button", { name: new RegExp(c) }).click();
-  if (locations.length) {
-    await page.getByRole("button", { name: /Visuals/ }).click();
-    for (const [i, l] of locations.entries()) {
-      await page.getByRole("button", { name: "Add location" }).click();
-      await page.getByLabel("Location name").nth(i).fill(l.name);
-      if (l.background) await page.getByLabel("Background", { exact: true }).nth(i).selectOption({ label: l.background });
-    }
-  }
-  await page.getByRole("button", { name: /Opening/ }).click();
-  await page.getByLabel(/Mark as ready/).check();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
-  await page.getByRole("button", { name: "Done" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-}
-
-/** Starts a new story from the open scenario page. Returns its id. */
-export async function writeStory(page: Page) {
-  await page.getByRole("button", { name: "Write a story" }).click();
+  await page.getByRole("button", { name: "Choose characters" }).click();
+  for (const name of cast) await page.getByTestId("pick-character").filter({ hasText: name }).click();
+  await page.getByRole("button", { name: "Create story" }).click();
   await expect(page).toHaveURL(/\/stories\/[0-9a-f-]{36}\/edit$/, { timeout: 15_000 });
   await expect(page.getByTestId("script-editor")).toBeVisible();
   return /stories\/([0-9a-f-]{36})/.exec(page.url())![1];
+}
+
+type DemoDoc = { characters: { id: string; name: string }[]; backgrounds: { id: string; name: string }[]; scenarios: { id: string }[]; scripts?: object[] } & Record<string, unknown>;
+
+/** Changes the signed-in demo user's stored data directly. */
+export async function editDemoData(page: Page, change: (doc: DemoDoc) => void) {
+  const file = await demoFile(page);
+  const doc = JSON.parse(fs.readFileSync(file, "utf8")) as DemoDoc;
+  change(doc);
+  fs.writeFileSync(file, JSON.stringify(doc));
+}
+
+/**
+ * A story from before Scenarios were removed: it belongs to a scenario, uses
+ * that scenario's places and music, and has no list of characters of its own.
+ */
+export async function createOlderStory(page: Page, title: string, cast: string[], locations: { name: string; background?: string; audio?: object }[] = []) {
+  const [id, scenarioId, now] = [crypto.randomUUID(), crypto.randomUUID(), new Date().toISOString()];
+  await editDemoData(page, (d) => {
+    const idOf = (list: { id: string; name: string }[], name: string) => list.find((x) => x.name === name)!.id;
+    d.scenarios.push({
+      id: scenarioId,
+      title,
+      description: "", setting: "", worldBuilding: "", premise: "A story about meeting again.", openingSituation: "", initialConflict: "", tone: "",
+      pacing: "balanced", genres: [], customGenres: [], builderMode: "guided", status: "ready",
+      protagonist: null, protagonistId: null, npcRelationships: [], worldFacts: [], illustrationLinks: [], dialogueTheme: null,
+      cast: cast.map((name) => ({ characterId: idOf(d.characters, name), role: "supporting", relationshipToProtagonist: "strangers", relationshipNotes: "", presentAtStart: true })),
+      locations: locations.map((l, i) => ({
+        id: crypto.randomUUID(), name: l.name, description: "", backgroundId: l.background ? idOf(d.backgrounds, l.background) : null, isDefault: i === 0, characterDisplay: {},
+        audio: l.audio ?? { music: { mode: "keep", assetId: null, loop: true, volume: 1 }, ambience: [] },
+      })),
+      createdAt: now, updatedAt: now,
+    } as { id: string });
+    (d.scripts ??= []).push({
+      id, scenarioId, title: "Untitled story", description: "", playerName: "You",
+      content: { scenes: [{ id: crypto.randomUUID(), name: "Scene 1", blocks: [] }], names: {} },
+      sceneCount: 1, blockCount: 0, formatVersion: 1, revision: 1, editorId: null, position: null, createdAt: now, updatedAt: now, lastPlayedAt: null,
+    });
+  });
+  await page.goto(`/stories/${id}/edit`);
+  await expect(page.getByTestId("script-editor")).toBeVisible();
+  return id;
 }
 
 type BlockKind = "Character dialogue" | "Scene narration" | "Player dialogue";
@@ -117,16 +138,22 @@ export async function readStory(page: Page): Promise<Shown[]> {
 export const inspectAudio = <T,>(page: Page) =>
   page.evaluate(() => (window as unknown as { __animeverseAudio?: { inspect(): unknown } }).__animeverseAudio?.inspect() ?? null) as Promise<T | null>;
 
+async function demoUser(page: Page) {
+  const cookie = (await page.context().cookies()).find((c) => c.name === "av_demo_session")!;
+  return (JSON.parse(Buffer.from(cookie.value.split(".")[0], "base64url").toString()) as { uid: string }).uid;
+}
+async function demoFile(page: Page) {
+  const dir = path.join(process.cwd(), process.env.E2E_DATA_DIR ?? ".demo-data/e2e", "users");
+  fs.mkdirSync(dir, { recursive: true });
+  return path.join(dir, `${await demoUser(page)}.json`);
+}
+
 /**
  * Gives the signed-in demo user the stories in the fixture: three
  * stories (and a leftover saved replay, which nothing reads any more), written by the AI storyteller this app used to have.
  */
 export async function seedEarlierStories(page: Page) {
-  const cookie = (await page.context().cookies()).find((c) => c.name === "av_demo_session")!;
-  const { uid } = JSON.parse(Buffer.from(cookie.value.split(".")[0], "base64url").toString()) as { uid: string };
   const doc = JSON.parse(fs.readFileSync(fixture("legacy-ai-stories.json"), "utf8"));
-  doc.profile.id = uid;
-  const dir = path.join(process.cwd(), process.env.E2E_DATA_DIR ?? ".demo-data/e2e", "users");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, `${uid}.json`), JSON.stringify(doc));
+  doc.profile.id = await demoUser(page);
+  fs.writeFileSync(await demoFile(page), JSON.stringify(doc));
 }

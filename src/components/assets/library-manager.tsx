@@ -2,7 +2,6 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { Loader2, MapPin, RefreshCw, Search, Trash2, Upload } from "lucide-react";
 import { ImageImporter } from "@/components/assets/image-importer";
 import { AssetImage } from "@/components/ui/asset-image";
@@ -12,7 +11,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { ListInput } from "@/components/ui/list-input";
 import { Modal } from "@/components/ui/modal";
 import { Badge, EmptyState } from "@/components/ui/panel";
-import { deleteLibraryAssetAction, setLocationBackgroundAction, updateLibraryAssetAction } from "@/lib/assets/actions";
+import { deleteLibraryAssetAction, updateLibraryAssetAction } from "@/lib/assets/actions";
 import { pickFiles, uploadAsset } from "@/lib/assets/client-upload";
 import type { AssetUsage } from "@/lib/data/repository";
 import {
@@ -33,13 +32,13 @@ const COPY = {
   background: {
     noun: "background",
     plural: "Backgrounds",
-    intro: "Reusable scenery for every scenario: classrooms, bedrooms, cafés, streets, fantasy realms. Attach them to scenario locations; the story switches scenery as characters move.",
+    intro: "Reusable scenery for every story: classrooms, bedrooms, cafés, streets, fantasy realms. Choose them for your scenes in the script editor.",
     empty: "Upload a classroom, a café or any place your stories visit.",
   },
   illustration: {
     noun: "illustration",
     plural: "Illustrations",
-    intro: "Special full-screen art for big moments: a confession, a battle, the end of a chapter. Link them to story events in a scenario's Visuals step.",
+    intro: "Special art for your stories: a confession or a battle shown full screen, or an object placed in a scene. Choose it in the script editor.",
     empty: "Upload cinematic art for your story's key moments.",
   },
 } as const;
@@ -73,10 +72,10 @@ export function LibraryManager({
 
   const usedIn = (id: string) =>
     kind === "background"
-      ? usage.locations.filter((l) => l.backgroundId === id).map((l) => ({ scenarioId: l.scenarioId, label: `${l.scenarioTitle} · ${l.locationName}` }))
+      ? usage.locations.filter((l) => l.backgroundId === id).map((l) => `${l.scenarioTitle} · ${l.locationName}`)
       : usage.illustrations
           .filter((l) => l.illustrationId === id)
-          .map((l) => ({ scenarioId: l.scenarioId, label: `${l.scenarioTitle} · ${ILLUSTRATION_TRIGGERS.find((t) => t.value === l.trigger)?.label ?? l.trigger}` }));
+          .map((l) => `${l.scenarioTitle} · ${ILLUSTRATION_TRIGGERS.find((t) => t.value === l.trigger)?.label ?? l.trigger}`);
 
   return (
     <div className="space-y-6" data-testid={`${kind}-library`}>
@@ -155,7 +154,6 @@ export function LibraryManager({
             kind={kind}
             asset={open}
             usedIn={usedIn(open.id)}
-            locations={usage.locations}
             characters={characters}
             onGone={() => setOpenId(null)}
           />
@@ -169,14 +167,12 @@ function AssetDetails({
   kind,
   asset,
   usedIn,
-  locations,
   characters,
   onGone,
 }: {
   kind: LibraryKind;
   asset: Asset;
-  usedIn: { scenarioId: string; label: string }[];
-  locations: AssetUsage["locations"];
+  usedIn: string[];
   characters: { id: string; name: string }[];
   onGone: () => void;
 }) {
@@ -192,7 +188,6 @@ function AssetDetails({
   const [note, setNote] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [replacing, setReplacing] = useState(false);
-  const [assignTo, setAssignTo] = useState("");
 
   const save = () =>
     start(async () => {
@@ -215,22 +210,16 @@ function AssetDetails({
           {asset.width && asset.height ? `${asset.width}×${asset.height}` : ""}
           {asset.byteSize ? ` · ${formatBytes(asset.byteSize)}` : ""}
         </p>
-        <div className="mt-4">
-          <p className="mb-1 text-xs font-medium uppercase tracking-[0.14em] text-ink-muted">{kind === "background" ? "Used at" : "Linked in"}</p>
-          {usedIn.length === 0 ? (
-            <p className="text-sm text-ink-faint">Not used in any scenario yet.</p>
-          ) : (
-            <ul className="space-y-1 text-sm">
-              {usedIn.map((u, i) => (
-                <li key={i}>
-                  <Link href={`/scenarios/${u.scenarioId}/edit?step=visuals`} className="text-accent hover:underline">
-                    {u.label}
-                  </Link>
-                </li>
+        {usedIn.length > 0 && (
+          <div className="mt-4">
+            <p className="mb-1 text-xs font-medium uppercase tracking-[0.14em] text-ink-muted">Used in earlier stories</p>
+            <ul className="space-y-1 text-sm text-ink-muted">
+              {usedIn.map((label, i) => (
+                <li key={i}>{label}</li>
               ))}
             </ul>
-          )}
-        </div>
+          </div>
+        )}
       </div>
       <div className="space-y-4">
         <Field label="Name" htmlFor="asset-name">
@@ -291,38 +280,6 @@ function AssetDetails({
           {pending ? "Saving…" : "Save details"}
         </Button>
 
-        {kind === "background" && locations.length > 0 && (
-          <div className="flex items-end gap-2 border-t border-line pt-4">
-            <Field label="Use at a scenario location" htmlFor="asset-assign" className="flex-1">
-              <Select id="asset-assign" value={assignTo} onChange={(e) => setAssignTo(e.target.value)}>
-                <option value="">Choose a location…</option>
-                {locations.map((l) => (
-                  <option key={l.locationId} value={`${l.scenarioId}:${l.locationId}`}>
-                    {l.scenarioTitle} · {l.locationName}
-                    {l.backgroundId === asset.id ? " (current)" : ""}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={!assignTo || pending}
-              icon={<MapPin className="h-3.5 w-3.5" />}
-              onClick={() =>
-                start(async () => {
-                  const [scenarioId, locationId] = assignTo.split(":");
-                  const res = await setLocationBackgroundAction(scenarioId, locationId, asset.id);
-                  setNote(res.ok ? "Assigned" : res.error);
-                  if (res.ok) router.refresh();
-                })
-              }
-            >
-              Assign
-            </Button>
-          </div>
-        )}
-
         <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-4">
           <Button
             size="sm"
@@ -348,7 +305,7 @@ function AssetDetails({
             title={`Delete this ${COPY[kind].noun}?`}
             body={
               usedIn.length
-                ? `It is used in ${usedIn.length} place${usedIn.length === 1 ? "" : "s"}. ${kind === "background" ? "Those locations fall back to another background." : "Those story triggers are removed."} The file is deleted permanently.`
+                ? `It is used in ${usedIn.length} place${usedIn.length === 1 ? "" : "s"}. ${kind === "background" ? "Those places fall back to another background." : "It disappears from them."} The file is deleted permanently.`
                 : "The file is deleted permanently. This can't be undone."
             }
             onConfirm={async () => {

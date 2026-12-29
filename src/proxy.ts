@@ -7,16 +7,13 @@ import { demoSessionSecret, env, isDemoMode } from "@/lib/config/env";
 const PROTECTED_PREFIXES = [
   "/home",
   "/characters",
-  "/scenarios",
   "/stories",
-  "/explore",
   "/settings",
   "/play",
   "/api/files",
   "/api/me",
   "/api/assets",
   "/assets",
-  "/api/scenarios",
 ];
 
 /** Pages a signed-in user doesn't need (bounced to /home). */

@@ -68,7 +68,7 @@ export type ResolvedStage = {
 };
 
 /** A foreground illustration: centre and height in % of the stage. `ratio` is set only if it was stretched on purpose. */
-export type StagePicture = { id: string; illustrationId: string; name: string; src: string; x: number; y: number; height: number; ratio: number | null; behind: boolean; layer?: number };
+export type StagePicture = { id: string; illustrationId: string; name: string; src: string; x: number; y: number; height: number; ratio: number | null; /** Degrees, clockwise. */ rotation?: number; behind: boolean; layer?: number };
 
 export const MAX_ON_STAGE = 4;
 

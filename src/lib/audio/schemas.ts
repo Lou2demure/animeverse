@@ -148,6 +148,8 @@ export const locationAudioSchema = z
   .catch({ music: { mode: "keep", assetId: null, loop: true, volume: 1 }, ambience: [] })
   .default({ music: { mode: "keep", assetId: null, loop: true, volume: 1 }, ambience: [] });
 export type LocationAudio = z.infer<typeof locationAudioSchema>;
+/** The same settings on a scene of a script, where "not set" has to stay "not set". */
+export const scriptSceneAudioSchema = z.object({ music: sceneMusicSchema, ambience: z.array(sceneAmbienceSchema).max(MAX_AMBIENCE_PER_SCENE) });
 export type SceneMusic = LocationAudio["music"];
 export type SceneAmbience = LocationAudio["ambience"][number];
 export const EMPTY_LOCATION_AUDIO: LocationAudio = locationAudioSchema.parse({});
@@ -193,9 +195,12 @@ export const EMPTY_SCENE_AUDIO_CATALOG: SceneAudioCatalog = { locations: {}, ass
  * unexpectedly).
  */
 export function resolveSceneAudio(cat: SceneAudioCatalog | null | undefined, locationId: string | null | undefined): ResolvedSceneAudio {
-  if (!cat || !locationId) return NO_SCENE_AUDIO;
-  const loc = cat.locations[locationId];
-  if (!loc) return NO_SCENE_AUDIO;
+  const loc = cat && locationId ? cat.locations[locationId] : undefined;
+  return loc ? resolveAudio(cat!, loc) : NO_SCENE_AUDIO;
+}
+
+/** The same for settings that aren't a location's (a scene of a script has its own). */
+export function resolveAudio(cat: Pick<SceneAudioCatalog, "assets">, loc: LocationAudio): ResolvedSceneAudio {
   const play = (assetId: string, loop: boolean, vol: number): PlayableSound | null => {
     const a = cat.assets[assetId];
     return a ? { id: a.id, name: a.name, src: audioUrl(a.storagePath), loop, volume: vol } : null;

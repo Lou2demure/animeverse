@@ -17,10 +17,9 @@ const orNull = <T,>(what: string, p: Promise<T>): Promise<T | null> =>
 
 export default async function StoriesPage() {
   const { repo } = await requireSession();
-  const [scripts, sessions, scenarios] = await Promise.all([
+  const [scripts, sessions] = await Promise.all([
     orNull("scripts", repo.listScripts({ limit: 500 })),
     orNull("stories", repo.listSessions({ limit: 500 })),
-    repo.listScenarios({ limit: 500 }),
   ]);
   return (
     <>
@@ -28,7 +27,7 @@ export default async function StoriesPage() {
         kicker="Your visual novels"
         title="Stories"
         description="Write your scenes, dialogue and narration, then play them as a visual novel."
-        actions={<NewStoryButton scenarios={scenarios} />}
+        actions={<NewStoryButton />}
       />
       <section data-testid="scripts">
         {scripts === null ? (
@@ -52,8 +51,8 @@ export default async function StoriesPage() {
           <EmptyState
             icon={<ScrollText className="h-8 w-8" />}
             title="Write your first story"
-            body={scenarios.length ? "Pick a scenario and start writing. Every line you add becomes part of a playable visual novel." : "Stories are set in a scenario, with its characters and places. Create one to begin."}
-            action={<NewStoryButton scenarios={scenarios} />}
+            body="Give it a title, choose its characters and start writing. Every line you add becomes part of a playable visual novel."
+            action={<NewStoryButton />}
           />
         )}
       </section>

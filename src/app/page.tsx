@@ -53,7 +53,7 @@ export default async function Landing() {
             Write your own anime series.
           </h1>
           <p className="mt-5 max-w-xl text-base leading-relaxed text-white/85 sm:text-lg">
-            Create your own characters, write your own scenarios and dialogue, and turn your scripts into playable
+            Create your own characters, write your own scenes and dialogue, and turn your scripts into playable
             anime-style visual novels.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">

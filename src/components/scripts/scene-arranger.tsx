@@ -2,15 +2,19 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDownToLine, ArrowUpToLine, Check, ChevronLeft, ChevronRight, ClipboardPaste, CopyPlus, Eye, EyeOff, ImagePlus, Lock, LockOpen, Maximize2, Minus, Move, Play, Plus, RefreshCw, RotateCcw, Trash2, Users, X } from "lucide-react";
+import { AlertTriangle, ArrowDownToLine, ArrowUpToLine, BookmarkCheck, BookmarkPlus, Check, ChevronLeft, ChevronRight, ClipboardPaste, CopyPlus, Eye, EyeOff, Images, Loader2, Lock, LockOpen, Maximize2, Minus, Move, Play, Plus, RefreshCw, RotateCcw, RotateCw, Trash2, Upload, Users, X } from "lucide-react";
 import { StageFrame } from "@/components/scene/stage-frame";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { pickFiles } from "@/lib/assets/client-upload";
+import { filesFromTransfer, hasOnlyLinkOrHtml, hasPlainText, isEditableTarget } from "@/lib/assets/image-import";
 import {
   addPicture,
+  angleTo,
   boxOfPlacement,
   bringBack,
   copyArrangement,
+  covers,
   duplicatePicture,
   finalLayout,
   findPicture,
@@ -24,6 +28,7 @@ import {
   placeForWholeScene,
   placementOfBox,
   placementSource,
+  pointOn,
   removePicture,
   resetCharacter,
   resizeBox,
@@ -32,7 +37,9 @@ import {
   setCharacterImage,
   setPictureSpan,
   SPRITE_HEIGHT,
+  startFor,
   takeOffScreen,
+  turnBox,
   updatePicture,
   widthOf,
   withOnScreen,
@@ -41,32 +48,39 @@ import {
   type PictureSpan,
 } from "@/lib/scripts/arrange";
 import { defaultImage, type CompiledBlock } from "@/lib/scripts/compile";
-import { MAX_PICTURES, newPicture, PICTURE_START, type ScriptScene } from "@/lib/scripts/format";
+import { MAX_PICTURES, newPicture, type ScriptScene } from "@/lib/scripts/format";
 import { cn } from "@/lib/utils/cn";
 import type { VisualCatalog } from "@/lib/visuals/catalog";
 import { placeExactly } from "@/lib/visuals/display";
 import { IllustrationPicker, ImageStrip, OnScreenPicker } from "./pickers";
+import type { AddFiles, SceneUpload } from "./use-scene-uploads";
 
-const CORNERS: (Corner & { name: string; cursor: string })[] = [
-  { x: -1, y: -1, name: "top-left", cursor: "cursor-nwse-resize" },
-  { x: 1, y: -1, name: "top-right", cursor: "cursor-nesw-resize" },
-  { x: -1, y: 1, name: "bottom-left", cursor: "cursor-nesw-resize" },
-  { x: 1, y: 1, name: "bottom-right", cursor: "cursor-nwse-resize" },
+const CORNERS: (Corner & { name: string; /** Direction it is pulled in, in degrees. */ angle: number })[] = [
+  { x: -1, y: -1, name: "top-left", angle: 45 },
+  { x: 1, y: -1, name: "top-right", angle: 135 },
+  { x: -1, y: 1, name: "bottom-left", angle: 135 },
+  { x: 1, y: 1, name: "bottom-right", angle: 45 },
 ];
+const CURSORS = ["cursor-ew-resize", "cursor-nwse-resize", "cursor-ns-resize", "cursor-nesw-resize"];
+const cursorAt = (angle: number) => CURSORS[((Math.round(angle / 45) % 4) + 4) % 4];
 /** Pixels the pointer has to travel before a press becomes a drag. */
 const DRAG_FROM = 3;
 const SIZE_STEP = 1.08;
+const TURN_STEP = 15;
+/** The canvases on the page, last opened last: a pasted image goes to the last one that can be seen. */
+const canvases: { visible: () => boolean }[] = [];
 /** Shape of the name card shown for a character without artwork. */
 const NO_ART_ASPECT = 0.33;
 
 type Item = { key: string; id: string; kind: "character" | "picture"; name: string; box: Box; stretched: boolean; layer: number };
 /** What is being dragged, or was just dropped and isn't in the compiled scene yet (`until`: the scene it was dropped on). */
 type Draft = { key: string; box: Box; until: CompiledBlock | null };
-type Gesture = { item: Item; corner: Corner | null; x: number; y: number; width: number; height: number; box: Box; moved: boolean; wasSelected: boolean; tapOnly: boolean };
+type Gesture = { item: Item; corner: Corner | null; /** Turning: the angle between the pointer and the object when it was grabbed. */ turn: number | null; x: number; y: number; width: number; height: number; box: Box; moved: boolean; wasSelected: boolean; tapOnly: boolean };
 
 type Props = {
-  /** The block on screen, as the player would draw it. */
+  /** The block on screen, as the player would draw it. In a scene without blocks, the empty scene. */
   block: CompiledBlock;
+  /** 0 in a scene without blocks. */
   blockNumber: number;
   scene: ScriptScene;
   /** The scene before this one, to copy its arrangement from. */
@@ -74,6 +88,14 @@ type Props = {
   catalog: VisualCatalog;
   /** Changes the scene. With a message, the change can be undone from a notice. */
   onEdit: (change: (s: ScriptScene) => ScriptScene, undoLabel?: string) => void;
+  /** Images on their way to this scene. */
+  uploads: SceneUpload[];
+  onAddFiles: AddFiles;
+  onRetry: (u: SceneUpload) => void;
+  onDismiss: (id: string) => void;
+  onSaveToLibrary: (illustrationId: string) => Promise<string | null>;
+  /** Something else is open on top, so pasting isn't meant for the scene. */
+  busy: boolean;
   /** The reader's text size setting, so the dialogue box is as big as in the player. */
   fontScale: number;
 };
@@ -88,11 +110,8 @@ export function SceneEditorView({
   onStep,
   onPlay,
   onClose,
-  covered,
   ...props
 }: Props & {
-  /** The live preview is open on top; Escape belongs to it. */
-  covered: boolean;
   sceneName: string;
   /** Shows another block of the scene. */
   onStep: (blockId: string) => void;
@@ -111,14 +130,15 @@ export function SceneEditorView({
     };
   }, []);
   // On the window, because focus can be anywhere (a button that was just used may be gone).
-  const latest = useRef({ onClose, covered });
+  const { busy } = props;
+  const latest = useRef({ onClose, busy });
   useEffect(() => {
-    latest.current = { onClose, covered };
+    latest.current = { onClose, busy };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Escape inside a picker closes only the picker; with something selected it only deselects.
-      if (e.key === "Escape" && !e.defaultPrevented && !latest.current.covered && !(e.target as HTMLElement).closest?.("dialog")) latest.current.onClose();
+      if (e.key === "Escape" && !e.defaultPrevented && !latest.current.busy && !(e.target as HTMLElement).closest?.("dialog")) latest.current.onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -147,14 +167,20 @@ export function SceneEditorView({
               <ChevronLeft className="h-4 w-4" />
             </Tool>
             <span data-testid="scene-editor-block">
-              <span className="max-sm:sr-only">Block </span>
-              {blockNumber} of {scene.blocks.length}
+              {blockNumber ? (
+                <>
+                  <span className="max-sm:sr-only">Block </span>
+                  {blockNumber} of {scene.blocks.length}
+                </>
+              ) : (
+                "No blocks yet"
+              )}
             </span>
             <Tool label="Next block" disabled={blockNumber >= scene.blocks.length} onClick={() => step(1)}>
               <ChevronRight className="h-4 w-4" />
             </Tool>
           </div>
-          <Tool label="Play from here" onClick={onPlay}>
+          <Tool label="Play from here" disabled={!blockNumber} onClick={onPlay}>
             <Play className="h-4 w-4" />
           </Tool>
           <Button size="sm" icon={<Check className="h-4 w-4" />} onClick={onClose}>
@@ -173,14 +199,21 @@ export function SceneEditorView({
  * anywhere, pull a corner to resize it. Drawn from the same compiled scene
  * and with the same pieces as the player, so it shows what readers will see.
  */
-export function SceneArranger({ block, blockNumber, scene, previous, catalog, onEdit, fontScale, onEnlarge }: Props & { onEnlarge?: () => void }) {
+export function SceneArranger({ block, blockNumber, scene, previous, catalog, onEdit, uploads, onAddFiles, onRetry, onDismiss, onSaveToLibrary, busy, fontScale, onEnlarge }: Props & { onEnlarge?: () => void }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [picking, setPicking] = useState<"add" | "replace" | "who" | null>(null);
   const roomy = !onEnlarge;
+  /** A scene without blocks: only things that show for the whole scene can be on it. */
+  const empty = !blockNumber;
   const [showBox, setShowBox] = useState(true);
   const gesture = useRef<Gesture | null>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLDivElement>(null);
+  const [dropping, setDropping] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const { characters, pictures = [], illustration } = block.stage;
   const speakerId = block.line.kind === "dialogue" ? block.line.speakerId : null;
@@ -196,7 +229,7 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
     }),
     ...pictures.map((p): Item => {
       const key = `picture:${p.id}`;
-      const box = { cx: p.x, cy: p.y, h: p.height, aspect: p.ratio ?? aspects[p.src] ?? 1 };
+      const box = { cx: p.x, cy: p.y, h: p.height, aspect: p.ratio ?? aspects[p.src] ?? 1, ...(p.rotation ? { rotation: p.rotation } : {}) };
       return { key, id: p.id, kind: "picture", name: p.name, box: boxFor(key, box), stretched: p.ratio !== null, layer: p.layer ?? 0 };
     }),
   ];
@@ -214,6 +247,7 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
     else onEdit((s) => updatePicture(s, item.id, pictureGeometry(box, item.stretched)));
   };
   const resizeBy = (item: Item, factor: number) => commit(item, scaleBox(item.box, factor, limitsOf(item), item.kind === "character" ? "feet" : "centre"));
+  const turnBy = (item: Item, degrees: number) => commit(item, turnBox(item.box, (item.box.rotation ?? 0) + degrees, 0));
   const isSpeaker = (item: Item) => item.kind === "character" && item.id === speakerId;
   const remove = (item: Item) => {
     if (item.kind === "picture") onEdit((s) => removePicture(s, item.id), `${item.name} removed from the scene.`);
@@ -243,14 +277,21 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
   // ---- pointer: mouse, pen and touch -----------------------------------------
   const focusItem = (key: string) => stage.current?.querySelector<HTMLElement>(`[data-item="${key}"]`)?.focus({ preventScroll: true });
 
-  const press = (e: React.PointerEvent, item: Item, corner: Corner | null) => {
+  const pointAt = (e: { clientX: number; clientY: number }) => {
+    const r = canvas.current!.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / ((r.width * 9) / 16)) * 100 };
+  };
+
+  const press = (e: React.PointerEvent, item: Item, corner: Corner | "turn" | null) => {
     if (e.button !== 0 || !e.isPrimary || !stage.current) return;
     e.stopPropagation();
     const wasSelected = selected?.key === item.key;
     // On a touch screen the first tap selects, so swiping over the preview still scrolls the page.
     const tapOnly = e.pointerType === "touch" && !wasSelected;
     const { width, height } = stage.current.getBoundingClientRect();
-    gesture.current = { item, corner, x: e.clientX, y: e.clientY, width, height, box: item.box, moved: false, wasSelected, tapOnly };
+    const at = pointAt(e);
+    const turn = corner === "turn" ? angleTo(item.box, at.x, at.y) - (item.box.rotation ?? 0) : null;
+    gesture.current = { item, corner: corner === "turn" ? null : corner, turn, x: e.clientX, y: e.clientY, width, height, box: item.box, moved: false, wasSelected, tapOnly };
     if (tapOnly) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     setSelectedKey(item.key);
@@ -264,7 +305,12 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
     g.moved = true;
     if (g.tapOnly) return;
     const [dx, dy] = [(px / g.width) * 100, (py / g.height) * 100];
-    g.box = g.corner ? resizeBox(g.item.box, g.corner, dx, dy, limitsOf(g.item), g.item.stretched) : moveBox(g.item.box, dx, dy);
+    if (g.turn !== null) {
+      const at = pointAt(e);
+      const angle = angleTo(g.item.box, at.x, at.y) - g.turn;
+      // With Shift, in steps
+      g.box = e.shiftKey ? turnBox(g.item.box, Math.round(angle / TURN_STEP) * TURN_STEP, 0) : turnBox(g.item.box, angle);
+    } else g.box = g.corner ? resizeBox(g.item.box, g.corner, dx, dy, limitsOf(g.item), g.item.stretched) : moveBox(g.item.box, dx, dy);
     setDraft({ key: g.item.key, box: g.box, until: null });
   };
 
@@ -276,12 +322,11 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
       if (!g.tapOnly) commit(g.item, g.box);
       return;
     }
-    if (g.corner) return;
+    if (g.corner || g.turn !== null) return;
     if (!g.wasSelected) return focusItem(g.item.key);
     // Clicking what is already selected picks what lies underneath it.
-    const rect = stage.current!.getBoundingClientRect();
-    const [x, y] = [((e.clientX - rect.left) / rect.width) * 100, ((e.clientY - rect.top) / rect.height) * 100];
-    const here = items.filter(({ box }) => Math.abs(x - box.cx) <= widthOf(box) / 2 && Math.abs(y - box.cy) <= box.h / 2).sort((a, b) => b.layer - a.layer);
+    const { x, y } = pointAt(e);
+    const here = items.filter(({ box }) => covers(box, x, y)).sort((a, b) => b.layer - a.layer);
     const next = here[(here.findIndex((i) => i.key === g.item.key) + 1) % here.length];
     if (next) focusItem(next.key);
   };
@@ -299,6 +344,7 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
     else if (e.key === "+" || e.key === "=") resizeBy(item, SIZE_STEP);
     else if (e.key === "-" || e.key === "_") resizeBy(item, 1 / SIZE_STEP);
     else if (e.key === "Delete" || e.key === "Backspace") remove(item);
+    else if (item.kind === "picture" && (e.key === "," || e.key === ".")) turnBy(item, e.key === "," ? -5 : 5);
     else if (e.key === "]") layer(item, 1);
     else if (e.key === "[") layer(item, -1);
     else if (e.key === "Escape") {
@@ -311,10 +357,10 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
   // ---- illustrations -------------------------------------------------------
   const place = (illustrationId: string) => {
     if (picking === "replace" && selected?.kind === "picture") {
-      onEdit((s) => updatePicture(s, selected.id, { illustrationId, characterId: undefined, ratio: undefined }));
+      onEdit((s) => updatePicture(s, selected.id, { illustrationId, characterId: undefined, ratio: undefined }), `${selected.name} was replaced.`);
       return;
     }
-    const p = newPicture(illustrationId);
+    const p = { ...newPicture(illustrationId), ...startFor(catalog.illustrations.find((i) => i.id === illustrationId)?.aspect ?? 1) };
     onEdit((s) => addPicture(s, p, "scene", block.blockId));
     setSelectedKey(`picture:${p.id}`);
   };
@@ -342,6 +388,80 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
     );
     setSelectedKey(`picture:${p.id}`);
   };
+  // ---- images from outside: paste, drop, upload ------------------------------
+  const room = MAX_PICTURES - (scene.pictures?.length ?? 0) - uploads.filter((u) => !u.replaces).length;
+  const addFiles = async (files: File[], opts?: Parameters<AddFiles>[1]) => {
+    setNotice(null);
+    if (illustration) return setNotice("This block shows a full-screen illustration. Choose “Make it movable” first, or go to another block.");
+    if (opts?.replaces) return void onAddFiles(files, opts);
+    if (room <= 0) return setNotice(`A scene can hold ${MAX_PICTURES} objects. Delete one to add another.`);
+    if (files.length > room) setNotice(`Only the first ${room} fit. A scene can hold ${MAX_PICTURES} objects.`);
+    const ids = await onAddFiles(files.slice(0, room), opts);
+    // Selected as soon as it is there
+    if (ids.length) setSelectedKey(`picture:${ids.at(-1)}`);
+  };
+  const chooseFiles = async (replaces?: string) => {
+    const files = await pickFiles(!replaces);
+    if (files.length) await addFiles(files, replaces ? { replaces } : undefined);
+  };
+
+  const paste = useRef<(e: ClipboardEvent) => void>(() => undefined);
+  const deselect = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  useEffect(() => {
+    deselect.current = (e) => {
+      if (e.defaultPrevented || busy || !selected || document.querySelector("dialog[open]")) return;
+      setSelectedKey(null);
+      e.preventDefault();
+    };
+    paste.current = (e) => {
+      if (e.defaultPrevented || busy || document.querySelector("dialog[open]")) return;
+      const files = filesFromTransfer(e.clipboardData);
+      const typing = isEditableTarget(e.target) || isEditableTarget(document.activeElement);
+      if (typing && (!files.length || hasPlainText(e.clipboardData))) return; // text for a text field
+      if (files.length) {
+        e.preventDefault();
+        return void addFiles(files, { pasted: true });
+      }
+      // Anywhere but on the canvas this may have nothing to do with the scene.
+      if (!roomy && !root.current?.contains(document.activeElement)) return;
+      setNotice(
+        hasOnlyLinkOrHtml(e.clipboardData)
+          ? "That was a link or part of a web page, not the image itself. Right-click the image, choose “Copy image” and paste again, or upload it."
+          : "There is no image to paste. Copy an image first, or upload it.",
+      );
+    };
+  });
+  useEffect(() => {
+    const me = { visible: () => !!root.current?.getClientRects().length };
+    canvases.push(me);
+    const onPaste = (e: ClipboardEvent) => {
+      if (canvases.findLast((c) => c.visible()) === me) paste.current(e);
+    };
+    // Also when the focus was on a button that is gone by now, such as the toolbar of what was just deleted
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && document.activeElement === document.body && canvases.findLast((c) => c.visible()) === me) deselect.current(e);
+    };
+    document.addEventListener("paste", onPaste);
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("keydown", onEscape);
+      document.removeEventListener("paste", onPaste);
+      canvases.splice(canvases.indexOf(me), 1);
+    };
+  }, []);
+  // A file let go next to the canvas must not replace the page.
+  useEffect(() => {
+    if (!roomy) return;
+    const keep = (e: DragEvent) => e.dataTransfer?.types.includes("Files") && e.preventDefault();
+    window.addEventListener("dragover", keep);
+    window.addEventListener("drop", keep);
+    return () => {
+      window.removeEventListener("dragover", keep);
+      window.removeEventListener("drop", keep);
+    };
+  }, [roomy]);
+  const carriesImage = (e: React.DragEvent) => e.dataTransfer.types.includes("Files") || e.dataTransfer.types.includes("text/uri-list");
+
   const home = selected?.kind === "picture" ? findPicture(scene, selected.id) : null;
   const characterOf = (id: string) => catalog.characters.find((c) => c.id === id);
   /** Characters, and copies of them, are replaced with another image of the same character. */
@@ -362,10 +482,18 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
       onPick: (id: string | undefined) => onEdit((s) => setCharacterImage(s, block.blockId, selected.id, id, now)),
     };
   })();
+  const art = home && !home.picture.characterId ? catalog.illustrations.find((i) => i.id === home.picture.illustrationId) : undefined;
+  const saveToLibrary = async () => {
+    if (!art) return;
+    setSaving(true);
+    setNotice(await onSaveToLibrary(art.id));
+    setSaving(false);
+  };
   const canCopy = !!previous && Object.keys(finalLayout(previous.scene)).length > 0;
 
   return (
     <div
+      ref={root}
       className="grid min-w-0 gap-3"
       data-testid="arranger"
       onKeyDown={(e) => {
@@ -374,7 +502,25 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
         e.preventDefault();
       }}
     >
-      <div className="relative">
+      <div
+        ref={canvas}
+        className="relative"
+        onDragOver={(e) => {
+          if (!carriesImage(e)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+          setDropping(true);
+        }}
+        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDropping(false)}
+        onDrop={(e) => {
+          setDropping(false);
+          if (!carriesImage(e)) return;
+          e.preventDefault();
+          const files = filesFromTransfer(e.dataTransfer);
+          if (files.length) void addFiles(files, { at: pointAt(e) });
+          else setNotice("That was a link, not an image file. Save the image first, then drop the file here or upload it.");
+        }}
+      >
         <StageFrame
           background={block.stage.background.src}
           sprites={characters.map((c) => {
@@ -391,7 +537,7 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
           })}
           pictures={pictures.map((p) => {
             const box = boxOf.get(`picture:${p.id}`)!;
-            return { ...p, x: box.cx, y: box.cy, height: box.h, ratio: p.ratio === null ? null : box.aspect };
+            return { ...p, x: box.cx, y: box.cy, height: box.h, ratio: p.ratio === null ? null : box.aspect, rotation: box.rotation };
           })}
           still={!!active}
           illustration={illustration?.src}
@@ -400,7 +546,7 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
           nameColor={block.look.nameColor}
           theme={block.look.theme}
           line={block.line.content || "…"}
-          showDialogue={showBox}
+          showDialogue={showBox && !empty}
           fadeDialogue={!!draft && !draft.until}
           fontScale={fontScale}
         />
@@ -409,8 +555,13 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
         {!illustration && (
           <div
             ref={stage}
-            className="absolute inset-x-0 top-0 z-20 aspect-video"
-            onPointerDown={() => setSelectedKey(null)}
+            className="absolute inset-x-0 top-0 z-20 aspect-video focus:outline-none"
+            tabIndex={-1}
+            onPointerDown={() => {
+              setSelectedKey(null);
+              // So that pasting is meant for the scene from here on
+              stage.current?.focus({ preventScroll: true });
+            }}
             onPointerMove={drag}
             onPointerUp={drop}
             onPointerCancel={cancel}
@@ -426,7 +577,7 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
                     role="button"
                     tabIndex={0}
                     aria-pressed={on}
-                    aria-label={`${item.name}. Drag to move. Arrow keys move, plus and minus resize.`}
+                    aria-label={`${item.name}. Drag to move. Arrow keys move, plus and minus resize${item.kind === "picture" ? ", comma and full stop turn" : ""}.`}
                     data-item={item.key}
                     data-testid="arrange-item"
                     data-name={item.name}
@@ -437,13 +588,30 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
                       "absolute -translate-x-1/2 -translate-y-1/2 rounded-md outline-none transition-shadow",
                       on ? "cursor-move touch-none shadow-[inset_0_0_0_2px_var(--accent),inset_0_0_0_3px_rgb(255_255_255/0.75)]" : "cursor-grab touch-pan-y hover:shadow-[inset_0_0_0_2px_rgb(255_255_255/0.7)]",
                     )}
-                    style={{ left: `${item.box.cx}%`, top: `${item.box.cy}%`, width: `${widthOf(item.box)}%`, height: `${item.box.h}%`, zIndex: on ? 999 : item.layer }}
+                    style={{ left: `${item.box.cx}%`, top: `${item.box.cy}%`, width: `${widthOf(item.box)}%`, height: `${item.box.h}%`, zIndex: on ? 999 : item.layer, ...(item.box.rotation ? { rotate: `${item.box.rotation}deg` } : {}) }}
                   />
                 );
               })}
+              {uploads
+                .filter((u) => !u.error && !u.replaces && !items.some((i) => i.id === u.id))
+                .map((u) => (
+                  <div
+                    key={u.id}
+                    className="pointer-events-none absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center"
+                    style={{ left: `${u.x}%`, top: `${u.y}%`, height: `${u.height}%`, aspectRatio: u.aspect, zIndex: 998 }}
+                    data-testid="scene-upload"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element -- the file on this computer, until it is stored */}
+                    <img src={u.url} alt="" className="absolute inset-0 h-full w-full opacity-60" />
+                    <span className="relative grid h-9 w-9 place-items-center rounded-full bg-black/60 text-white">
+                      <Loader2 className="h-5 w-5 animate-spin" aria-label={`Adding ${u.name}`} />
+                    </span>
+                  </div>
+                ))}
             </div>
+            {selected?.kind === "picture" && <TurnHandle box={selected.box} onPress={(e) => press(e, selected, "turn")} />}
             {selected &&
-              CORNERS.map((c) => (
+              CORNERS.map((c) => ({ ...c, at: pointOn(selected.box, c.x, c.y), cursor: cursorAt(c.angle + (selected.box.rotation ?? 0)) })).map((c) => (
                 <span
                   key={c.name}
                   data-testid={`resize-${c.name}`}
@@ -452,14 +620,19 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
                   className={cn("absolute z-10 grid h-9 w-9 touch-none place-items-center sm:h-7 sm:w-7", c.cursor)}
                   // Corners outside the scene keep their handle at its edge, so big artwork can always be made smaller.
                   style={{
-                    left: `${edge(selected.box.cx + (c.x * widthOf(selected.box)) / 2)}%`,
-                    top: `${edge(selected.box.cy + (c.y * selected.box.h) / 2)}%`,
-                    transform: `translate(calc(-50% + ${c.x * 3}px), calc(-50% + ${c.y * 3}px))`,
+                    left: `${edge(c.at.x)}%`,
+                    top: `${edge(c.at.y)}%`,
+                    transform: `translate(calc(-50% + ${Math.sign(c.at.x - selected.box.cx) * 3}px), calc(-50% + ${Math.sign(c.at.y - selected.box.cy) * 3}px))`,
                   }}
                 >
                   <span className="h-3.5 w-3.5 rounded-full border-2 border-accent bg-white shadow-md" />
                 </span>
               ))}
+          </div>
+        )}
+        {dropping && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-30 grid aspect-video place-items-center rounded-2xl border-2 border-dashed border-accent bg-bg/50" data-testid="drop-hint">
+            <span className="rounded-full bg-surface-strong px-4 py-2 text-sm text-ink">Drop the image to add it to the scene</span>
           </div>
         )}
         {illustration && (
@@ -470,6 +643,34 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
           </div>
         )}
       </div>
+
+      {notice && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-gold/40 bg-gold/10 px-3 py-2 text-xs text-ink" data-testid="canvas-notice">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-gold" aria-hidden />
+          <span className="min-w-0 flex-1">{notice}</span>
+          <Button size="sm" variant="secondary" onClick={() => void chooseFiles()}>
+            Upload image
+          </Button>
+          <Tool label="Close this message" onClick={() => setNotice(null)}>
+            <X className="h-4 w-4" />
+          </Tool>
+        </div>
+      )}
+      {uploads
+        .filter((u) => u.error)
+        .map((u) => (
+          <div key={u.id} role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-ink" data-testid="upload-error">
+            <span className="min-w-0 flex-1">
+              {u.name} wasn&rsquo;t added. {u.error}
+            </span>
+            <Button size="sm" variant="secondary" onClick={() => onRetry(u)}>
+              Try again
+            </Button>
+            <Tool label={`Dismiss ${u.name}`} onClick={() => onDismiss(u.id)}>
+              <X className="h-4 w-4" />
+            </Tool>
+          </div>
+        ))}
 
       {selected ? (
         <div className="grid gap-1.5 rounded-2xl border border-accent/40 bg-accent-soft/40 p-2" data-testid="arrange-toolbar" role="toolbar" aria-label={`${selected.name}`}>
@@ -490,7 +691,7 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
               label="Reset position and size" text={roomy && "Reset"}
               disabled={selected.kind === "character" && !isArranged(scene, selected.id)}
               onClick={() =>
-                onEdit((s) => (selected.kind === "character" ? resetCharacter(s, selected.id) : updatePicture(s, selected.id, { ...PICTURE_START, ratio: undefined })), `${selected.name} is back at the default position and size.`)
+                onEdit((s) => (selected.kind === "character" ? resetCharacter(s, selected.id) : updatePicture(s, selected.id, { ...startFor(aspects[pictures.find((p) => p.id === selected.id)?.src ?? ""] ?? 1), ratio: undefined, rotation: undefined })), `${selected.name} is back at the default position and size.`)
               }
             >
               <RotateCcw className="h-4 w-4" />
@@ -519,6 +720,9 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
             ) : (
               home && (
                 <>
+                  {empty ? (
+                    <span className="min-w-0 flex-1 truncate text-xs text-ink-muted">Shows for the whole scene</span>
+                  ) : (
                   <Span
                     label={`How long ${selected.name} shows`}
                     value={home.span}
@@ -529,12 +733,27 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
                     ]}
                     onChange={(v) => onEdit((s) => setPictureSpan(s, selected.id, v as PictureSpan, home.blockId ?? block.blockId))}
                   />
+                  )}
+                  <Tool label="Turn by 15 degrees" onClick={() => turnBy(selected, TURN_STEP)}>
+                    <RotateCw className="h-4 w-4" />
+                    {!!selected.box.rotation && <span className="pr-1 tabular-nums">{Math.round(selected.box.rotation)}°</span>}
+                  </Tool>
                   <Tool
                     label={selected.stretched ? "Restore the original proportions" : "Unlock proportions (allows stretching)"}
                     onClick={() => onEdit((s) => updatePicture(s, selected.id, { ratio: selected.stretched ? undefined : pictureGeometry(selected.box, true).ratio }))}
                   >
                     {selected.stretched ? <LockOpen className="h-4 w-4 text-gold" /> : <Lock className="h-4 w-4" />}
                   </Tool>
+                  {art && (
+                    <Tool
+                      label={art.inLibrary === false ? "Save to library, to use it in other scenes and stories" : "In your library"}
+                      text={art.inLibrary === false ? "Save to library" : "In library"}
+                      disabled={saving || art.inLibrary !== false}
+                      onClick={() => void saveToLibrary()}
+                    >
+                      {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : art.inLibrary === false ? <BookmarkPlus className="h-4 w-4" /> : <BookmarkCheck className="h-4 w-4 text-success" />}
+                    </Tool>
+                  )}
                 </>
               )
             )}
@@ -542,9 +761,12 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
         </div>
       ) : (
         !illustration && (
-          <p className="flex items-center gap-1.5 text-xs text-ink-muted">
-            <Move className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
-            {items.length ? "Click a character or illustration to select it. Drag it to move it, pull a corner to resize it." : "Characters show up here once they speak, ready to be moved."}
+          <p className="flex items-start gap-1.5 text-xs text-ink-muted">
+            <Move className="mt-px h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
+            <span>
+              {items.length ? "Click a character or object to select it. Drag it to move it, pull a corner to resize it." : empty ? "Characters show up here once they speak." : "Characters show up here once they speak, ready to be moved."}{" "}
+              <span className="[@media(hover:none)]:hidden">Paste an image with Ctrl + V (⌘ + V), or drop one on the scene.</span>
+            </span>
           </p>
         )
       )}
@@ -580,17 +802,20 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
               <ClipboardPaste className="h-4 w-4" />
             </Tool>
           )}
-          <Tool label="Who is on screen" text={roomy && "Characters"} onClick={() => setPicking("who")}>
+          {!empty && <Tool label="Who is on screen" text={roomy && "Characters"} onClick={() => setPicking("who")}>
             <Users className="h-4 w-4" />
+          </Tool>}
+          <Tool label={room > 0 ? "Add from your library" : `A scene can hold ${MAX_PICTURES} objects`} text={roomy && "Library"} disabled={room <= 0 || !!illustration} onClick={() => setPicking("add")}>
+            <Images className="h-4 w-4" />
           </Tool>
-          <Tool
-            label={roomForPicture(scene, "scene", block.blockId) ? "Add illustration" : `A scene can hold ${MAX_PICTURES} illustrations`}
-            text={roomy && "Add illustration"}
-            disabled={!roomForPicture(scene, "scene", block.blockId)}
-            onClick={() => setPicking("add")}
+          <button
+            type="button"
+            disabled={room <= 0 || !!illustration}
+            onClick={() => void chooseFiles()}
+            className="mx-1 inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs text-ink transition hover:border-accent hover:bg-accent-soft disabled:opacity-30 sm:h-8"
           >
-            <ImagePlus className="h-4 w-4" />
-          </Tool>
+            <Upload className="h-3.5 w-3.5 text-accent" aria-hidden /> Upload image
+          </button>
           <Tool label={showBox ? "Hide the dialogue box while arranging" : "Show the dialogue box"} onClick={() => setShowBox((v) => !v)}>
             {showBox ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4 text-gold" />}
           </Tool>
@@ -603,7 +828,7 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
         </Button>
       )}
 
-      <IllustrationPicker open={picking === "add" || (picking === "replace" && !replaceable)} onClose={() => setPicking(null)} catalog={catalog} onPlace={place} />
+      <IllustrationPicker open={picking === "add" || (picking === "replace" && !replaceable)} onClose={() => setPicking(null)} catalog={catalog} onPlace={place} onUpload={() => void chooseFiles(picking === "replace" && selected?.kind === "picture" ? selected.id : undefined)} title={picking === "replace" ? "Replace image" : "Add to the scene"} />
       <Modal open={picking === "replace" && !!replaceable} onClose={() => setPicking(null)} title="Replace image" className="!w-[min(94vw,560px)]">
         {replaceable && (
           <div className="p-5">
@@ -627,6 +852,29 @@ export function SceneArranger({ block, blockNumber, scene, previous, catalog, on
         onPick={(onScreen) => onEdit((s) => ({ ...s, blocks: s.blocks.map((b) => (b.id === block.blockId ? withOnScreen(b, onScreen) : b)) }))}
       />
     </div>
+  );
+}
+
+/** The knob above an object that turns it. */
+function TurnHandle({ box, onPress }: { box: Box; onPress: (e: React.PointerEvent) => void }) {
+  // Below the object when there is no scene left above it
+  const top = pointOn(box, 0, -1);
+  const side = top.y < 6 || top.x < 0 || top.x > 100 ? 1 : -1;
+  const at = side === -1 ? top : pointOn(box, 0, 1);
+  const angle = ((box.rotation ?? 0) * Math.PI) / 180;
+  const [ox, oy] = [-Math.sin(angle) * side * 26, Math.cos(angle) * side * 26];
+  return (
+    <span
+      data-testid="rotate-handle"
+      title="Drag to turn. Hold Shift for steps of 15°."
+      onPointerDown={onPress}
+      className="absolute z-10 grid h-9 w-9 cursor-grab touch-none place-items-center active:cursor-grabbing sm:h-7 sm:w-7"
+      style={{ left: `${edge(at.x)}%`, top: `${edge(at.y)}%`, transform: `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))` }}
+    >
+      <span className="grid h-5 w-5 place-items-center rounded-full border-2 border-accent bg-white text-black shadow-md">
+        <RotateCw className="h-2.5 w-2.5" strokeWidth={3} aria-hidden />
+      </span>
+    </span>
   );
 }
 

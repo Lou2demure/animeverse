@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addBlock, chooseFile, clickOn, createCharacter, createScenario, enterDemo, readStory, shownLine, waitSaved, writeStory } from "./helpers";
+import { addBlock, chooseFile, clickOn, createCharacter, createOlderStory, createStory, enterDemo, readStory, shownLine, waitSaved } from "./helpers";
 
 test.describe("Writing and playing a story", () => {
   test.skip(({ isMobile }) => isMobile, "Desktop flow; phones are covered in responsive.spec.ts");
@@ -22,10 +22,9 @@ test.describe("Writing and playing a story", () => {
       await page.getByRole("button", { name: "Import image" }).click();
       await expect(page.getByTestId("background-card")).toHaveCount(i + 1);
     }
-    await createScenario(page, "Seiran Mornings", ["Hikari", "Ren"], [{ name: "Rooftop", background: "rooftop" }]);
 
     // ---- Create a story and its settings ----
-    const id = await writeStory(page);
+    const id = await createOlderStory(page, "Seiran Mornings", ["Hikari", "Ren"], [{ name: "Rooftop", background: "rooftop" }]);
     await page.getByLabel("Story title").fill("The first morning");
     await page.getByLabel("Description").fill("Two rivals share an umbrella.");
     await page.getByLabel("Player's name").fill("Aoi");
@@ -192,8 +191,7 @@ test.describe("Writing and playing a story", () => {
     test.setTimeout(90_000);
     await enterDemo(page, "Mio");
     await createCharacter(page, "Hikari");
-    await createScenario(page, "Two Tabs", ["Hikari"]);
-    const id = await writeStory(page);
+    const id = await createStory(page, "Two Tabs", ["Hikari"]);
     await addBlock(page, "Scene narration", "Version one.");
     await waitSaved(page);
     const other = await context.newPage();
@@ -218,8 +216,7 @@ test.describe("Writing and playing a story", () => {
     test.setTimeout(90_000);
     await enterDemo(page, "Kai");
     const hikari = await createCharacter(page, "Hikari", true);
-    await createScenario(page, "Gone", ["Hikari"]);
-    const id = await writeStory(page);
+    const id = await createStory(page, "Gone", ["Hikari"]);
     await addBlock(page, "Character dialogue", "Remember me.", "Hikari");
     await waitSaved(page);
     await page.goto(`/characters/${hikari}`);
@@ -235,8 +232,7 @@ test.describe("Writing and playing a story", () => {
   test("other people can't open, edit or play a story, and an empty one explains itself", async ({ page, browser }) => {
     await enterDemo(page, "Owner");
     await createCharacter(page, "Hikari");
-    await createScenario(page, "Private", ["Hikari"]);
-    const id = await writeStory(page);
+    const id = await createStory(page, "Private", ["Hikari"]);
     await page.goto(`/play/${id}`);
     await expect(page.getByTestId("story-empty")).toContainText("Nothing to play yet");
     const ctx = await browser.newContext();

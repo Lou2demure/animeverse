@@ -11,7 +11,7 @@ async function chooseFile(page: Page, trigger: Locator, file: string) {
 test.describe("Asset packs (demo mode)", () => {
   test.skip(({ isMobile }) => isMobile, "Desktop flow");
 
-  test("build a pack, add it to a scenario, edit and delete it", async ({ page }) => {
+  test("build a pack, start a story with it, edit and delete it", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto("/login");
@@ -35,11 +35,6 @@ test.describe("Asset packs (demo mode)", () => {
     await page.getByRole("button", { name: "Import image" }).click();
     await expect(page.getByTestId("illustration-card")).toHaveCount(1);
 
-    await page.goto("/scenarios/new");
-    await page.getByLabel("Title").fill("Seiran");
-    await page.getByLabel("Story premise").fill("A school story.");
-    await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
-
     // ---- Build the pack ----
     await page.goto("/assets?tab=packs");
     await expect(page.getByText("No packs yet")).toBeVisible();
@@ -58,25 +53,14 @@ test.describe("Asset packs (demo mode)", () => {
     await expect(card).toContainText("1 background");
     await expect(card).toContainText("1 illustration");
 
-    // ---- Add it to the scenario ----
-    await card.getByLabel("Scenario for School set").selectOption({ label: "Seiran" });
-    await card.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(card.getByRole("status")).toContainText("Added 1 character, 1 location, 1 illustration to Seiran.");
-    await card.getByRole("link", { name: "Review the scenario visuals" }).click();
-    await expect(page.getByTestId("location-row")).toHaveCount(1);
-    await expect(page.getByLabel("Location name")).toHaveValue(/rooftop/i);
-
-    // Stage preview: moving to another location shows a title card
-    await page.getByRole("button", { name: "Add location" }).click();
-    await page.getByLabel("Location name").nth(1).fill("Library");
-    await page.getByLabel("Location", { exact: true }).selectOption({ label: "Library" });
-    await expect(page.getByTestId("location-title")).toHaveText("Library");
-
-    // Adding again changes nothing
+    // ---- Start a story with it: its characters are chosen already ----
+    await card.getByRole("link", { name: "Start a story with it" }).click();
+    await page.getByLabel("Title").fill("Seiran");
+    await page.getByRole("button", { name: "Choose characters" }).click();
+    await expect(page.getByTestId("pick-character").filter({ hasText: "Hikari" })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "Create story" }).click();
+    await expect(page.getByTestId("story-cast")).toContainText("Hikari");
     await page.goto("/assets?tab=packs");
-    await card.getByLabel("Scenario for School set").selectOption({ label: "Seiran" });
-    await card.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(card.getByRole("status")).toContainText("already in Seiran");
 
     // ---- Edit: remove the illustration ----
     await card.getByRole("button", { name: "Edit School set" }).click();
@@ -84,13 +68,12 @@ test.describe("Asset packs (demo mode)", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Save pack" }).click();
     await expect(card).toContainText("0 illustrations");
 
-    // ---- Delete the pack: the scenario keeps what was added ----
+    // ---- Delete the pack: the story stays ----
     await card.getByRole("button", { name: "Delete" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
     await expect(page.getByTestId("pack-card")).toHaveCount(0);
-    await page.goto("/scenarios");
-    await page.getByTestId("scenario-card").click();
-    await expect(page.getByLabel("Title")).toHaveValue("Seiran");
+    await page.goto("/stories");
+    await expect(page.getByTestId("script-card")).toContainText("Seiran");
 
     expect(errors, errors.join("\n")).toEqual([]);
   });

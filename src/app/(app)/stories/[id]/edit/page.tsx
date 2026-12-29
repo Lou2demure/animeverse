@@ -30,5 +30,5 @@ export default async function EditStoryPage({ params }: PageProps<"/stories/[id]
   }
   // Recordings no story uses any more (removed or replaced over a day ago) are cleared quietly.
   after(() => pruneDialogueAudio(session));
-  return <ScriptEditor key={id} script={script} assets={await loadScriptAssets(repo, script)} settings={profile.settings} />;
+  return <ScriptEditor key={id} script={script} assets={await loadScriptAssets(repo, script, { editing: true })} settings={profile.settings} />;
 }

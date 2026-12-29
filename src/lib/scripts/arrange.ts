@@ -1,5 +1,5 @@
 import { SPRITE_BASE_HEIGHT } from "@/lib/visuals/display";
-import { MAX_LAYERS, MAX_PICTURES, newPicture, PICTURE_LIMITS, PLACEMENT_LIMITS, type Picture, type Placement, type ScriptBlock, type ScriptScene } from "./format";
+import { MAX_LAYERS, MAX_PICTURES, newPicture, PICTURE_LIMITS, PICTURE_START, PLACEMENT_LIMITS, type Picture, type Placement, type ScriptBlock, type ScriptScene } from "./format";
 
 /**
  * Arranging a scene: the arithmetic of dragging and resizing on the preview,
@@ -8,8 +8,9 @@ import { MAX_LAYERS, MAX_PICTURES, newPicture, PICTURE_LIMITS, PLACEMENT_LIMITS,
  * On the preview everything is a box. `cx`, `cy` (its centre) and `h` are in %
  * of the stage's width, height and height; `aspect` is width ÷ height of the
  * artwork, so a box always has the artwork's own shape.
+ * `rotation` turns it clockwise around its centre, in degrees.
  */
-export type Box = { cx: number; cy: number; h: number; aspect: number };
+export type Box = { cx: number; cy: number; h: number; aspect: number; rotation?: number };
 export type Corner = { x: -1 | 1; y: -1 | 1 };
 type HeightLimits = { min: number; max: number };
 
@@ -40,24 +41,61 @@ export function placementOfBox(b: Box): Placement {
   };
 }
 
-export function pictureGeometry(b: Box, stretched: boolean): Pick<Picture, "x" | "y" | "height" | "ratio"> {
+export function pictureGeometry(b: Box, stretched: boolean): Pick<Picture, "x" | "y" | "height" | "ratio" | "rotation"> {
   const { x, y, height, ratio } = PICTURE_LIMITS;
   return {
     x: round(clamp(b.cx, x.min, x.max)),
     y: round(clamp(b.cy, y.min, y.max)),
     height: round(clamp(b.h, height.min, height.max)),
+    rotation: b.rotation ? round(b.rotation, 10) : undefined,
     ratio: stretched ? round(clamp(b.aspect, ratio.min, ratio.max), 10_000) : undefined,
   };
 }
 
+const turnOf = (b: Box) => {
+  const a = ((b.rotation ?? 0) * Math.PI) / 180;
+  return { sin: Math.sin(a), cos: Math.cos(a) };
+};
+
+/** A point of a box on the stage: (-1, -1) is its top left corner, (1, 1) its bottom right one, wherever turning took them. */
+export function pointOn(b: Box, x: number, y: number): { x: number; y: number } {
+  const { sin, cos } = turnOf(b);
+  // In units of the stage's height, so that turning doesn't distort.
+  const [px, py] = [(x * b.h * b.aspect) / 2, (y * b.h) / 2];
+  return { x: b.cx + (px * cos - py * sin) * STAGE, y: b.cy + px * sin + py * cos };
+}
+
+/** Whether a point of the stage lies on a box. */
+export function covers(b: Box, x: number, y: number): boolean {
+  const { sin, cos } = turnOf(b);
+  const [px, py] = [(x - b.cx) / STAGE, y - b.cy];
+  return Math.abs(px * cos + py * sin) <= (b.h * b.aspect) / 2 && Math.abs(py * cos - px * sin) <= b.h / 2;
+}
+
 /** Keeps part of a box on the stage. */
 export function keepInReach(b: Box): Box {
-  const w = widthOf(b);
+  const { sin, cos } = turnOf(b);
+  // The upright rectangle around it
+  const w = (b.h * b.aspect * Math.abs(cos) + b.h * Math.abs(sin)) * STAGE;
+  const h = b.h * b.aspect * Math.abs(sin) + b.h * Math.abs(cos);
   return {
     ...b,
     cx: clamp(clamp(b.cx, VISIBLE - w / 2, 100 - VISIBLE + w / 2), PLACEMENT_LIMITS.x.min, PLACEMENT_LIMITS.x.max),
-    cy: clamp(b.cy, VISIBLE - b.h / 2, 100 - VISIBLE + b.h / 2),
+    cy: clamp(b.cy, VISIBLE - h / 2, 100 - VISIBLE + h / 2),
   };
+}
+
+/** Turns a box to an angle, kept between -180 and 180. Close to upright, level or upside down it snaps, so straight is easy to hit. */
+export function turnBox(b: Box, degrees: number, snap = 3): Box {
+  let r = ((((degrees + 180) % 360) + 360) % 360) - 180;
+  const straight = Math.round(r / 90) * 90;
+  if (Math.abs(r - straight) <= snap) r = straight === -180 ? 180 : straight;
+  return keepInReach({ ...b, rotation: r });
+}
+
+/** The angle of the pointer seen from the centre of a box, clockwise from straight up. `x` and `y` in % of the stage. */
+export function angleTo(b: Box, x: number, y: number): number {
+  return (Math.atan2((x - b.cx) / STAGE, b.cy - y) * 180) / Math.PI;
 }
 
 export function moveBox(b: Box, dx: number, dy: number): Box {
@@ -71,8 +109,10 @@ export function moveBox(b: Box, dx: number, dy: number): Box {
 export function resizeBox(b: Box, corner: Corner, dx: number, dy: number, limits: HeightLimits, stretch = false): Box {
   // In units of the stage's height, so both directions are comparable.
   const w = b.h * b.aspect;
-  const right = (corner.x * dx) / STAGE;
-  const down = corner.y * dy;
+  const { sin, cos } = turnOf(b);
+  // The movement as the box sees it, along its own sides
+  const right = corner.x * ((dx / STAGE) * cos + dy * sin);
+  const down = corner.y * (dy * cos - (dx / STAGE) * sin);
   let h: number;
   let aspect = b.aspect;
   if (stretch) {
@@ -81,7 +121,8 @@ export function resizeBox(b: Box, corner: Corner, dx: number, dy: number, limits
   } else {
     h = clamp(b.h * (1 + (right * w + down * b.h) / (w * w + b.h * b.h)), limits.min, limits.max);
   }
-  return keepInReach({ cx: b.cx + (corner.x * (h * aspect - w) * STAGE) / 2, cy: b.cy + (corner.y * (h - b.h)) / 2, h, aspect });
+  const [px, py] = [(corner.x * (h * aspect - w)) / 2, (corner.y * (h - b.h)) / 2];
+  return keepInReach({ ...b, cx: b.cx + (px * cos - py * sin) * STAGE, cy: b.cy + px * sin + py * cos, h, aspect });
 }
 
 /** Bigger or smaller by a factor. Characters keep their feet where they are, illustrations their centre. */
@@ -185,6 +226,12 @@ function withPictures<T extends HasPictures>(x: T, change: (list: Picture[]) => 
   const { pictures, ...rest } = x;
   const next = change(pictures ?? []);
   return { ...(rest as T), ...(next.length ? { pictures: next } : {}) };
+}
+
+/** Where new art goes: the middle of the scene, as big as it can be without filling it. */
+export function startFor(aspect: number): Pick<Picture, "x" | "y" | "height"> {
+  const { height } = PICTURE_LIMITS;
+  return { ...PICTURE_START, height: round(clamp(Math.min(PICTURE_START.height, 60 / (aspect * STAGE)), height.min, height.max)) };
 }
 
 /** Drops keys that were cleared, so what is saved compares equal to what is read back. */

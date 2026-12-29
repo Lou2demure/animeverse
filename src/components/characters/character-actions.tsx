@@ -32,7 +32,7 @@ export function CharacterActions({ characterId, name }: { characterId: string; n
         <ConfirmButton
           icon={<Trash2 className="h-4 w-4" />}
           title={`Delete ${name}?`}
-          body="This removes the character, their reference images, and their place in any scenario casts. This can't be undone."
+          body="This removes the character and their artwork, and takes them out of your stories. This can't be undone."
           onConfirm={async () => {
             const res = await deleteCharacterAction(characterId);
             if (res && !res.ok) setError(res.error);

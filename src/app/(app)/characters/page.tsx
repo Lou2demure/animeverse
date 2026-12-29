@@ -16,7 +16,7 @@ export default async function CharactersPage() {
       <PageHeader
         kicker="Character library"
         title="Characters"
-        description="Your cast, reusable across every scenario. Each one keeps their own artwork and expressions."
+        description="Your cast, reusable across every story. Each one keeps their own artwork and expressions."
         actions={
           <ButtonLink href="/characters/new" icon={<Plus className="h-4 w-4" />}>
             New character

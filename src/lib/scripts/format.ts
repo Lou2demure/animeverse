@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { scriptSceneAudioSchema } from "@/lib/audio/schemas";
+import { dialogueThemeSchema } from "@/lib/visuals/display";
 import { STAGE_POSITIONS } from "@/lib/visuals/resolve";
 
 /**
@@ -19,6 +21,7 @@ export const SCRIPT_FORMAT_VERSION = 1;
 export const DEFAULT_PLAYER_NAME = "You";
 export const MAX_BLOCK_TEXT = 1000;
 export const MAX_SCENES = 100;
+export const MAX_CAST = 200;
 export const MAX_BLOCKS = 3000;
 export const MAX_SCRIPTS = 300;
 /** Upper limit for one saved script (the largest allowed script of plain text is about this size). */
@@ -55,8 +58,8 @@ export type Placement = z.infer<typeof placementSchema>;
 /** Placements by character id. Characters not listed stand where they always did. */
 export const layoutSchema = z.record(z.uuid(), placementSchema);
 
-/** A foreground illustration placed on the scene, next to the characters. */
-export const MAX_PICTURES = 8;
+/** Objects and illustrations placed on the scene, next to the characters (per scene, and per block). */
+export const MAX_PICTURES = 40;
 export const MAX_LAYERS = 1000;
 export const PICTURE_LIMITS = { x: { min: -50, max: 150 }, y: { min: -50, max: 150 }, height: { min: 3, max: 400 }, ratio: { min: 0.05, max: 20 } } as const;
 export const pictureSchema = z.object({
@@ -72,6 +75,8 @@ export const pictureSchema = z.object({
   height: pct(PICTURE_LIMITS.height.min, PICTURE_LIMITS.height.max),
   /** Width ÷ height, only when the creator chose to stretch it. */
   ratio: pct(PICTURE_LIMITS.ratio.min, PICTURE_LIMITS.ratio.max).optional(),
+  /** Turned clockwise around its centre, in degrees. Left out: upright. */
+  rotation: pct(-180, 180).optional(),
   /** Starts out behind the characters instead of in front of them (until the scene has its own `layers`). */
   behind: z.boolean().optional(),
   /** On a block: stays until the scene ends. Left out: shown with that block only. */
@@ -107,6 +112,8 @@ export const scriptBlockSchema = z.object({
   text: z.string().max(MAX_BLOCK_TEXT, `A block can hold up to ${MAX_BLOCK_TEXT} characters`),
   /** Dialogue only: who is speaking. Left out while the creator hasn't chosen yet. */
   characterId: z.uuid().optional(),
+  /** Dialogue only: the name an imported script gave, while no character was chosen for it. */
+  speakerHint: z.string().trim().max(80).optional(),
   /** Dialogue only: the speaker's expression or pose. Left out: their default image. */
   imageId: z.uuid().optional(),
   /** Changes the background from this block on. */
@@ -133,6 +140,11 @@ export const scriptSceneSchema = z.object({
   name: z.string().trim().max(80),
   /** Where the scene starts. Left out: carries on from the previous scene. */
   background: backgroundRefSchema.optional(),
+  /**
+   * Music and environmental sounds from this scene on. Left out: the place the
+   * scene is set in decides (older stories), or whatever plays carries on.
+   */
+  audio: scriptSceneAudioSchema.optional(),
   /** Where characters stand in this scene and how big they are. Every scene has its own. */
   layout: layoutSchema.optional(),
   /**
@@ -152,6 +164,10 @@ export const scriptContentSchema = z
     scenes: z.array(scriptSceneSchema).min(1, "A story needs at least one scene").max(MAX_SCENES, `A story can have up to ${MAX_SCENES} scenes`),
     /** Names of the characters used, so a line keeps its name if the character is deleted later. */
     names: z.record(z.uuid(), z.string().max(80)).default({}),
+    /** The characters chosen for this story, offered as speakers. Left out: the cast of the scenario an older story was written in. */
+    cast: z.array(z.uuid()).max(MAX_CAST).optional(),
+    /** The look of the story's dialogue box. Left out: the app's own look (or that of an older story's scenario). */
+    theme: dialogueThemeSchema.optional(),
   })
   .superRefine((c, ctx) => {
     const seen = new Set<string>();
@@ -263,8 +279,8 @@ export function newScene(name: string, blocks: ScriptBlock[] = []): ScriptScene 
   return { id: newId(), name, blocks };
 }
 
-export function emptyScript(): ScriptContent {
-  return { scenes: [newScene("Scene 1")], names: {} };
+export function emptyScript(cast?: string[]): ScriptContent {
+  return { scenes: [newScene("Scene 1")], names: {}, ...(cast ? { cast } : {}) };
 }
 
 const copyPictures = (list: Picture[], ids = new Map<string, string>()) =>
@@ -299,16 +315,16 @@ export function copyScene(s: ScriptScene): ScriptScene {
 /** Changes a block's type, dropping what the new type doesn't use. */
 export function withType(b: ScriptBlock, type: BlockType, characterId?: string): ScriptBlock {
   if (b.type === type) return b;
-  const { characterId: _c, imageId: _i, voiceClipId: _v, ...rest } = b;
-  void [_c, _i, _v];
+  const { characterId: _c, speakerHint: _h, imageId: _i, voiceClipId: _v, ...rest } = b;
+  void [_c, _h, _i, _v];
   return { ...rest, type, ...(type === "dialogue" && characterId ? { characterId } : {}) };
 }
 
 /** Changes the speaker. The old speaker's image and voice clip never carry over to another character. */
 export function withSpeaker(b: ScriptBlock, characterId: string): ScriptBlock {
   if (b.characterId === characterId) return b;
-  const { imageId: _i, voiceClipId: _v, ...rest } = b;
-  void [_i, _v];
+  const { imageId: _i, voiceClipId: _v, speakerHint: _h, ...rest } = b;
+  void [_i, _v, _h];
   return { ...rest, type: "dialogue", characterId };
 }
 
@@ -325,6 +341,20 @@ export function charactersInScript(content: ScriptContent): string[] {
     }
   }
   return [...ids];
+}
+
+/** Every illustration and scene object a script shows (not the still copies of characters). */
+export function illustrationsInScript(content: Pick<ScriptContent, "scenes">): Set<string> {
+  const ids = new Set<string>();
+  const add = (list: Picture[] | undefined) => list?.forEach((p) => !p.characterId && ids.add(p.illustrationId));
+  for (const s of content.scenes) {
+    add(s.pictures);
+    for (const b of s.blocks) {
+      add(b.pictures);
+      if (b.illustrationId) ids.add(b.illustrationId);
+    }
+  }
+  return ids;
 }
 
 /** Refreshes the saved names: current names for characters that exist, the last known name for deleted ones. */

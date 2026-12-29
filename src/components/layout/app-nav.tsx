@@ -49,7 +49,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Main"
-      className="vn-panel fixed inset-x-3 bottom-3 z-40 grid grid-cols-6 rounded-2xl px-0.5 py-1.5 lg:hidden"
+      className="vn-panel fixed inset-x-3 bottom-3 z-40 grid grid-cols-4 rounded-2xl px-0.5 py-1.5 lg:hidden"
     >
       {NAV_ITEMS.filter((i) => !MOBILE_HIDDEN.has(i.href)).map(({ href, label, icon: Icon }) => {
         const active = isActive(href);

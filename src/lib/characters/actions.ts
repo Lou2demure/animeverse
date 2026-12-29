@@ -43,7 +43,6 @@ export async function deleteCharacterAction(characterId: string): Promise<Action
     return toActionError(err, "deleteCharacter");
   }
   revalidateCharacter();
-  revalidatePath("/scenarios");
   redirect("/characters");
 }
 

@@ -45,7 +45,7 @@ describe("stories have no path to the AI", () => {
     "src/app/(app)/stories/page.tsx",
     "src/app/(app)/stories/[id]/edit/page.tsx",
     "src/app/(app)/home/page.tsx",
-    "src/app/(app)/scenarios/[id]/page.tsx",
+    "src/app/(app)/stories/new/page.tsx",
     "src/app/play/[id]/page.tsx",
     "src/lib/scripts/actions.ts",
     "src/lib/story/actions.ts",

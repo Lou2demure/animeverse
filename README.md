@@ -1,6 +1,6 @@
 # Animeverse
 
-Animeverse is a platform where people create their own characters, write their own scenarios and dialogue, and turn their scripts into playable anime-style visual novels. Every image is uploaded and every line is written by the creator; stories never use AI.
+Animeverse is a platform where people create their own characters, write their own scenes and dialogue, and turn their scripts into playable anime-style visual novels. Every image is uploaded and every line is written by the creator; stories never use AI.
 
 How stories work: [docs/STORY_EDITOR.md](docs/STORY_EDITOR.md). Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History and decisions: [docs/HANDOFF.md](docs/HANDOFF.md).
 

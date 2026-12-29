@@ -1,13 +1,18 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import sharp, { type Metadata } from "sharp";
 import { NotFoundError, type DataRepository } from "@/lib/data/repository";
 import {
   MAX_IMAGE_BYTES,
   MAX_IMAGES_PER_CHARACTER,
   MAX_LIBRARY_ASSETS,
+  MAX_SCENE_OBJECTS,
+  SCENE_ONLY_TAG,
   imageMetaSchema,
+  isInLibrary,
   libraryMetaSchema,
   type CharacterImage,
+  type Illustration,
   type ImageMeta,
   type LibraryAsset,
   type LibraryKind,
@@ -66,10 +71,9 @@ export async function readUploadedImage(file: File, edge: number) {
   return { bytes, kind, meta, preview };
 }
 
-async function storeImage(user: AppUser, bucket: Bucket, folder: string, file: File): Promise<StoredImageFile> {
+async function storeImage(user: AppUser, bucket: Bucket, folder: string, file: File, id: string = crypto.randomUUID()): Promise<StoredImageFile> {
   const { bytes, kind, meta, preview: thumb } = await readUploadedImage(file, THUMB_EDGE);
 
-  const id = crypto.randomUUID();
   const key = `${user.id}/${folder}/${id}.${kind.ext}`;
   const thumbKey = `${user.id}/${folder}/${id}.thumb.webp`;
   const storage = getFileStorage();
@@ -160,7 +164,7 @@ export async function uploadLibraryAsset<K extends LibraryKind>(
   file: File,
   meta: Partial<LibraryMeta<K>>,
 ): Promise<LibraryAsset<K>> {
-  const existing = await ctx.repo.listLibraryAssets(kind);
+  const existing = (await ctx.repo.listLibraryAssets(kind)).filter(isInLibrary);
   if (existing.length >= MAX_LIBRARY_ASSETS) {
     throw new UserFacingError(`You can keep up to ${MAX_LIBRARY_ASSETS} ${LIBRARY_FOLDER[kind]}. Delete some to make room.`);
   }
@@ -171,6 +175,34 @@ export async function uploadLibraryAsset<K extends LibraryKind>(
   if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the details and try again.");
   const stored = await storeImage(ctx.user, LIBRARY_BUCKET, LIBRARY_FOLDER[kind], file);
   return withRollback(LIBRARY_BUCKET, stored, () => ctx.repo.addLibraryAsset(kind, stored, parsed.data as LibraryMeta<K>));
+}
+
+/**
+ * An image put straight onto a scene (pasted, dropped or uploaded there). It
+ * is kept as an illustration outside the library. The file is named after its
+ * contents, so the same image used again is stored once.
+ */
+export async function uploadSceneObject(ctx: Ctx, file: File, name: string | undefined): Promise<Illustration> {
+  const hash = createHash("sha256").update(new Uint8Array(await file.arrayBuffer())).digest("hex");
+  const mine = await ctx.repo.listLibraryAssets("illustration");
+  const same = mine.find((i) => i.storagePath.includes(`/${hash}.`));
+  if (same) return same;
+  if (mine.filter((i) => !isInLibrary(i)).length >= MAX_SCENE_OBJECTS) {
+    throw new UserFacingError("You have reached the limit for images placed on scenes. Delete some you no longer use under Assets, Illustrations.");
+  }
+  const meta = libraryMetaSchema.illustration.parse({ name: (name ?? file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ")).trim().slice(0, 80) || "Object", tags: [SCENE_ONLY_TAG] });
+  const stored = await storeImage(ctx.user, LIBRARY_BUCKET, LIBRARY_FOLDER.illustration, file, hash);
+  return withRollback(LIBRARY_BUCKET, stored, () => ctx.repo.addLibraryAsset("illustration", stored, meta));
+}
+
+/** Adds an image from a scene to the reusable library. It stays on its scenes. */
+export async function saveObjectToLibrary(ctx: Ctx, id: string) {
+  const mine = await ctx.repo.listLibraryAssets("illustration");
+  const object = mine.find((i) => i.id === id);
+  if (!object) throw new NotFoundError("Illustration");
+  if (isInLibrary(object)) return;
+  if (mine.filter(isInLibrary).length >= MAX_LIBRARY_ASSETS) throw new UserFacingError(`You can keep up to ${MAX_LIBRARY_ASSETS} illustrations. Delete some to make room.`);
+  await ctx.repo.updateLibraryAsset("illustration", id, { tags: object.tags.filter((t) => t !== SCENE_ONLY_TAG) });
 }
 
 export async function replaceLibraryAsset(ctx: Ctx, kind: LibraryKind, id: string, file: File) {
