@@ -245,6 +245,10 @@ const SCENARIO_SELECT =
   "scenario_illustrations(illustration_id, trigger, condition, character_ids, chapter, location_id, play_once, sort_order)";
 
 /** All queries run with the user's JWT, so RLS scopes them to that user. */
+/** Ids go into the request's address, which has a limit. With more than this, all of the user's rows are read instead. */
+const MAX_IDS_IN_QUERY = 100;
+const LIBRARY_PAGE = 1000;
+
 export class SupabaseRepository implements DataRepository {
   readonly kind = "supabase" as const;
 
@@ -348,7 +352,8 @@ export class SupabaseRepository implements DataRepository {
   async getStageDisplay(scenarioId: string | null, characterIds: string[]): Promise<StageDisplay> {
     const [chars, scen] = await Promise.all([
       characterIds.length
-        ? this.db.from("characters").select("id, display").in("id", characterIds).eq("owner_id", this.userId)
+        ? // A long list of ids doesn't fit in the request's address; then every character is read.
+          (characterIds.length <= MAX_IDS_IN_QUERY ? this.db.from("characters").select("id, display").in("id", characterIds) : this.db.from("characters").select("id, display")).eq("owner_id", this.userId)
         : Promise.resolve({ data: [], error: null }),
       scenarioId
         ? this.db.from("scenarios").select("dialogue_theme, scenario_locations(id, character_display)").eq("id", scenarioId).maybeSingle()
@@ -382,7 +387,7 @@ export class SupabaseRepository implements DataRepository {
   async listAllCharacterImages(characterIds?: string[]) {
     if (characterIds && !characterIds.length) return {};
     let q = this.db.from("character_images").select(`character_id, ${IMAGE_COLS}`).eq("owner_id", this.userId);
-    if (characterIds) q = q.in("character_id", characterIds);
+    if (characterIds && characterIds.length <= MAX_IDS_IN_QUERY) q = q.in("character_id", characterIds);
     const { data, error } = await q.order("sort_order").limit(5000);
     if (error) fail("List character images", error);
     const out: Record<string, CharacterImage[]> = {};
@@ -500,14 +505,21 @@ export class SupabaseRepository implements DataRepository {
 
   // ---- background & illustration libraries ---------------------------------
   async listLibraryAssets<K extends LibraryKind>(kind: K) {
-    const { data, error } = await this.db
-      .from(LIBRARY_TABLE[kind])
-      .select(LIBRARY_COLS[kind])
-      .eq("owner_id", this.userId)
-      .order("updated_at", { ascending: false })
-      .limit(500);
-    if (error) fail("List assets", error);
-    return (data ?? []).map((r) => toLibraryAsset(kind, r)) as LibraryAsset<K>[];
+    // All of them, because a story can point at any. The API returns at most 1000 rows at a time.
+    const rows: unknown[] = [];
+    for (;;) {
+      const { data, error } = await this.db
+        .from(LIBRARY_TABLE[kind])
+        .select(LIBRARY_COLS[kind])
+        .eq("owner_id", this.userId)
+        .order("updated_at", { ascending: false })
+        .order("id")
+        .range(rows.length, rows.length + LIBRARY_PAGE - 1);
+      if (error) fail("List assets", error);
+      rows.push(...(data ?? []));
+      if ((data?.length ?? 0) < LIBRARY_PAGE) break;
+    }
+    return rows.map((r) => toLibraryAsset(kind, r)) as LibraryAsset<K>[];
   }
 
   async getLibraryAsset<K extends LibraryKind>(kind: K, id: string) {
@@ -826,10 +838,10 @@ export class SupabaseRepository implements DataRepository {
   }
 
   async getSceneAudio(scenarioId: string | null): Promise<SceneAudioCatalog> {
-    if (!scenarioId) return { locations: {}, assets: {} };
     const [locations, assets] = await Promise.all([
-      this.locationAudio(scenarioId),
-      this.db.from("audio_assets").select("id, name, storage_path").eq("owner_id", this.userId).limit(500),
+      scenarioId ? this.locationAudio(scenarioId) : {},
+      // Recordings on text blocks are loaded on their own, and there can be thousands of them.
+      this.db.from("audio_assets").select("id, name, storage_path").eq("owner_id", this.userId).in("category", ["music", "ambience", "ui"]).limit(500),
     ]);
     if (assets.error) {
       console.warn("[audio] audio library unavailable", assets.error.message);

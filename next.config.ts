@@ -21,6 +21,13 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  // Scenarios and Explore were removed; old links and bookmarks lead to the stories.
+  async redirects() {
+    return ["/scenarios", "/explore"].flatMap((source) => [
+      { source, destination: "/stories", permanent: false },
+      { source: `${source}/:path*`, destination: "/stories", permanent: false },
+    ]);
+  },
   async headers() {
     return [
       {

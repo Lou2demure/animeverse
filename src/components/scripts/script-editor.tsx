@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, CloudOff, Copy, Eye, ImageIcon, Loader2, Move, Play, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, CloudOff, Copy, Eye, FileInput, ImageIcon, Loader2, Move, Play, Plus, Trash2 } from "lucide-react";
 import { AssetImage } from "@/components/ui/asset-image";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm-button";
@@ -19,6 +19,7 @@ import { compileScript, lineIndexOf, resolveScenery, type DialogueAudioMap } fro
 import {
   BLOCK_TYPES,
   copyBlock,
+  charactersInScript,
   copyScene,
   DEFAULT_PLAYER_NAME,
   countBlocks,
@@ -33,18 +34,21 @@ import {
   type ScriptInput,
   type ScriptScene,
 } from "@/lib/scripts/format";
+import { undoImport, type ImportResult } from "@/lib/scripts/import";
 import { cn } from "@/lib/utils/cn";
-import type { VisualCatalog } from "@/lib/visuals/catalog";
+import { withCharacters, type VisualCatalog } from "@/lib/visuals/catalog";
 import { BLOCK_ICON, BlockCard, type BlockActions } from "./block-card";
-import { BackgroundPicker, NewTabLink } from "./pickers";
+import { ImportDialog } from "./import-dialog";
+import { BackgroundPicker } from "./pickers";
 import { newerSaved } from "./saved-scripts";
 import { SceneArranger, SceneEditorView } from "./scene-arranger";
 import { ScriptPlayer } from "./script-player";
+import { StoryCast } from "./story-cast";
 import { ThumbnailEditor } from "./thumbnail-editor";
 import { clearBackup, readBackup, useAutosave, type SaveStatus } from "./use-autosave";
 
 type Doc = ScriptInput;
-type Undo = { label: string; apply: (d: Doc) => Doc };
+type Undo = { label: string; apply: (d: Doc) => Doc; /** How long the notice stays. */ ms?: number };
 
 const NOTICE_MS = 9_000;
 
@@ -58,7 +62,7 @@ const nameOfScene = (scenes: ScriptScene[], i: number) => scenes[i]?.name.trim()
  */
 export function ScriptEditor({ script, assets, settings }: { script: Script; assets: ScriptAssets; settings: UserSettings }) {
   const router = useRouter();
-  const { catalog, castIds, scenario } = assets;
+  const { catalog: everything, scenario } = assets;
   // Recordings uploaded in this visit join the ones the script already used.
   const [uploadedAudio, setUploadedAudio] = useState<DialogueAudioMap>({});
   const dialogueAudio = useMemo(() => ({ ...assets.dialogueAudio, ...uploadedAudio }), [assets.dialogueAudio, uploadedAudio]);
@@ -79,12 +83,22 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
   const [arranging, setArranging] = useState(false);
   const [previewAt, setPreviewAt] = useState<number | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [importing, setImporting] = useState(false);
   const focusNext = useRef<string | null>(null);
 
   const scenes = doc.content.scenes;
   const sceneIndex = Math.max(0, scenes.findIndex((s) => s.id === sceneId));
   const scene = scenes[sceneIndex];
   const playerName = doc.playerName.trim() || DEFAULT_PLAYER_NAME;
+
+  // The characters chosen for the story, then anyone else its script already uses. Others only show up when they are added.
+  const { cast } = doc.content;
+  const castIds = useMemo(() => {
+    const known = new Set(everything.characters.map((c) => c.id));
+    return (cast ?? assets.castIds).filter((id) => known.has(id));
+  }, [cast, assets.castIds, everything]);
+  const usedIds = useMemo(() => charactersInScript(doc.content).join(), [doc.content]);
+  const catalog = useMemo(() => withCharacters(everything, [...castIds, ...usedIds.split(",")]), [everything, castIds, usedIds]);
 
   const docRef = useRef(doc);
   const catalogRef = useRef(catalog);
@@ -127,7 +141,7 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
 
   useEffect(() => {
     if (!undo) return;
-    const t = setTimeout(() => setUndo(null), NOTICE_MS);
+    const t = setTimeout(() => setUndo(null), undo.ms ?? NOTICE_MS);
     return () => clearTimeout(t);
   }, [undo]);
 
@@ -271,6 +285,25 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
     [editScene, scene.id],
   );
 
+  /** Adds an imported script. Characters it brings in join the story's characters. */
+  const addImport = (result: ImportResult, label: string) => {
+    const before = docRef.current.content.cast;
+    const inCast = new Set(castIds);
+    const joined = charactersInScript({ scenes: result.content.scenes.map((s) => ({ ...s, blocks: s.blocks.filter((b) => result.blockIds.has(b.id)) })), names: {} }).filter((id) => !inCast.has(id));
+    setDoc((d) => ({ ...d, content: { ...result.content, ...(joined.length ? { cast: [...castIds, ...joined] } : {}) } }));
+    openScene(result.sceneId);
+    setLimit(null);
+    setUndo({
+      label,
+      ms: 30_000,
+      apply: (d) => {
+        const { cast: now, ...content } = undoImport(d.content, result);
+        const cast = joined.length ? before : now;
+        return { ...d, content: { ...content, ...(cast ? { cast } : {}) } };
+      },
+    });
+  };
+
   const openScene = (id: string) => {
     setSceneId(id);
     setSelectedId(null);
@@ -404,32 +437,23 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
           <Field label="Description" htmlFor="story-description">
             <Textarea id="story-description" value={doc.description} maxLength={1000} rows={2} placeholder="What is this story about? (optional)" onChange={(e) => setDoc((d) => ({ ...d, description: e.target.value }))} className="!min-h-0" />
           </Field>
-          <p className="text-xs text-ink-muted">
-            {scenario ? (
-              <>
-                Set in{" "}
-                <Link href={`/scenarios/${scenario.id}`} className="text-accent hover:underline">
-                  {scenario.title}
-                </Link>
-                , with its characters and places.
-                {scenario.protagonistName && scenario.protagonistName !== playerName && (
-                  <>
-                    {" "}
-                    <button type="button" className="text-accent hover:underline" onClick={() => setDoc((d) => ({ ...d, playerName: scenario.protagonistName!.slice(0, 40) }))}>
-                      Call the player {scenario.protagonistName}
-                    </button>
-                  </>
-                )}
-              </>
-            ) : (
-              "The scenario this story was written in was deleted. You can use any of your characters."
-            )}
-          </p>
+          <StoryCast characters={everything.characters} castIds={castIds} onChange={(ids) => setDoc((d) => ({ ...d, content: { ...d.content, cast: ids } }))} />
+          {scenario?.protagonistName && playerName === DEFAULT_PLAYER_NAME && scenario.protagonistName !== playerName && (
+            <button type="button" className="justify-self-start text-xs text-accent hover:underline" onClick={() => setDoc((d) => ({ ...d, playerName: scenario.protagonistName!.slice(0, 40) }))}>
+              Call the player {scenario.protagonistName}
+            </button>
+          )}
         </div>
       </Panel>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] 2xl:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
         <div className="min-w-0">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <h2 className="font-display text-xl font-semibold text-ink">Script</h2>
+            <Button variant="secondary" size="sm" icon={<FileInput className="h-4 w-4 text-accent" />} onClick={() => setImporting(true)}>
+              Import Script
+            </Button>
+          </div>
           <nav aria-label="Scenes" className="mb-4 flex items-center gap-2 overflow-x-auto pb-1.5" data-testid="scene-tabs">
             {scenes.map((s, i) => (
               <button
@@ -485,17 +509,17 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
             }}
           />
 
-          {!castIds.length && (
-            <Notice>
-              <p>{scenario ? "This scenario has no characters yet. Add some to write dialogue; narration and player lines work right away." : "You have no characters yet. Create one to write dialogue."}</p>
-              <NewTabLink href={scenario ? `/scenarios/${scenario.id}/edit?step=cast` : "/characters/new"}>{scenario ? "Add characters to the scenario" : "Create a character"}</NewTabLink>
-            </Notice>
-          )}
 
           {scene.blocks.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-line-strong px-6 py-8 text-center">
               <p className="font-display text-lg text-ink">Write the first line of {nameOfScene(scenes, sceneIndex)}</p>
               <p className="mx-auto mt-1 max-w-sm text-sm text-ink-muted">Add a block below. The story plays the blocks from top to bottom, one click at a time.</p>
+              <p className="mt-4 text-sm text-ink-muted">
+                Already have a script?{" "}
+                <button type="button" onClick={() => setImporting(true)} className="text-accent hover:underline">
+                  Paste it all at once
+                </button>
+              </p>
             </div>
           ) : (
             <DndContext id={dndId} sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
@@ -585,6 +609,16 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
           </div>
         </aside>
       </div>
+
+      <ImportDialog
+        open={importing}
+        onClose={() => setImporting(false)}
+        content={doc.content}
+        currentSceneId={scene.id}
+        library={everything.characters}
+        playerName={playerName}
+        onImport={addImport}
+      />
 
       {undo && (
         <div role="status" className="vn-panel fixed inset-x-4 bottom-24 z-[60] mx-auto flex w-fit max-w-[calc(100%-2rem)] items-center gap-3 rounded-full bg-surface-strong py-2 pl-5 pr-2 text-sm text-ink lg:bottom-6" data-testid="undo">
@@ -758,7 +792,7 @@ function SceneHeader({
         <AssetImage src={starting.src} alt="" className="h-12 w-20 shrink-0 rounded-lg" fallback={<span className="grid h-12 w-20 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-violet/40 to-accent/30 text-white/80"><ImageIcon className="h-4 w-4" /></span>} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm text-ink">{starting.name}</span>
-          <span className="block text-xs text-ink-muted">{chosen ? "Background of this scene" : index === 0 ? "Where the scenario starts, until you choose" : "Carried on from the scene before"}</span>
+          <span className="block text-xs text-ink-muted">{chosen ? "Background of this scene" : index === 0 ? (catalog.locations.length ? "The story’s first place, until you choose" : "Choose where this scene takes place") : "Carried on from the scene before"}</span>
         </span>
         <span className="pr-2 text-xs text-accent">Change</span>
       </button>
@@ -772,7 +806,7 @@ function SceneHeader({
         onClose={() => setPicking(false)}
         catalog={catalog}
         value={scene.background}
-        clearLabel={index === 0 ? "Start where the scenario starts" : "Carry on from the scene before"}
+        clearLabel={index === 0 ? (catalog.locations.length ? "Start at the story’s first place" : "No background") : "Carry on from the scene before"}
         onPick={(background) =>
           onChange((s) => {
             const { background: _old, ...rest } = s;

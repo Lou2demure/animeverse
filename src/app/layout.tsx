@@ -29,7 +29,7 @@ const script = Dancing_Script({
 export const metadata: Metadata = {
   title: { default: "Animeverse — your own anime story", template: "%s · Animeverse" },
   description:
-    "Create your own characters, write your own scenarios and dialogue, and turn your scripts into playable anime-style visual novels.",
+    "Create your own characters, write your own scenes and dialogue, and turn your scripts into playable anime-style visual novels.",
 };
 
 export const viewport: Viewport = {

@@ -1,4 +1,4 @@
-import { NO_SCENE_AUDIO, resolveSceneAudio, type DialogueAudio, type ResolvedSceneAudio } from "@/lib/audio/schemas";
+import { EMPTY_SCENE_AUDIO_CATALOG, NO_SCENE_AUDIO, resolveAudio, resolveSceneAudio, type DialogueAudio, type ResolvedSceneAudio } from "@/lib/audio/schemas";
 import type { CatalogImage, VisualCatalog } from "@/lib/visuals/catalog";
 import { placeExactly, placeSprite, PLAYER_NAME_COLOR, type DialogueTheme } from "@/lib/visuals/display";
 import { DEFAULT_LAYOUT, MAX_ON_STAGE, pickCharacterImage, POSITION_X, STAGE_POSITIONS, type ResolvedStage, type StagePicture, type StagePosition } from "@/lib/visuals/resolve";
@@ -14,6 +14,8 @@ import type { BackgroundRef, BlockAudioKind, Picture, Placement, ScriptContent, 
  * Rules (the editor explains the same ones in plain words):
  *  - The background stays until a scene or a block changes it, across scenes.
  *    A story with none chosen starts at the scenario's default location.
+ *  - A scene's own music and sounds win over those of the place it is set in,
+ *    and carry on until another scene or place brings its own.
  *  - Characters appear when they first speak and stay until the scene ends. A
  *    block can also set exactly who is on screen.
  *  - A line shows the image chosen for it, or the character's default image.
@@ -121,19 +123,28 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
     key: "none",
   };
   let music: ResolvedSceneAudio["music"] = scenery.audio.music;
+  /** The scene being compiled has its own music and sounds. */
+  let ownAudio = false;
   const moveTo = (ref: BackgroundRef, sceneId: string, blockId: string | null) => {
     const next = resolveScenery(ref, catalog);
     if (!next) {
       problems.push({ sceneId, blockId, message: `The ${ref.kind === "location" ? "location" : "background"} chosen here was deleted. The previous background stays.` });
       return;
     }
-    scenery = next;
+    // A plain background has no sound of its own, so it doesn't end the sound this scene chose.
+    scenery = blockId && ownAudio && ref.kind === "background" ? { ...next, audio: scenery.audio, key: scenery.key } : next;
     // "Keep playing" means whatever played before, so jumping into the middle sounds right too.
     if (next.audio.music.mode !== "keep") music = next.audio.music;
   };
 
   content.scenes.forEach((scene, sceneIndex) => {
+    ownAudio = !!scene.audio;
     if (scene.background) moveTo(scene.background, scene.id, null);
+    if (scene.audio) {
+      const audio = resolveAudio(catalog.audio ?? EMPTY_SCENE_AUDIO_CATALOG, scene.audio);
+      scenery = { ...scenery, audio, key: `scene:${scene.id}` };
+      if (audio.music.mode !== "keep") music = audio.music;
+    }
     let onStage: OnStage[] = [];
     const layout = new Map<string, Placement>(Object.entries(scene.layout ?? {}));
     const placePictures = (list: Picture[] | undefined, blockId: string | null) =>
@@ -180,7 +191,7 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
 
       const speaker = block.type === "dialogue" && block.characterId ? characters.get(block.characterId) : undefined;
       if (block.type === "dialogue") {
-        if (!block.characterId) problem("Choose who says this line.");
+        if (!block.characterId) problem(block.speakerHint ? `Choose who says this line (the imported script says “${block.speakerHint}”).` : "Choose who says this line.");
         else if (!speaker) problem(`${content.names[block.characterId] ?? "The character who says this line"} was deleted. Choose another character, or the line plays without artwork.`);
       }
       if (speaker && !away.has(speaker.id)) {

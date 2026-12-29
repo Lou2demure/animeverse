@@ -4,8 +4,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { DemoRepository } from "@/lib/data/demo-repository";
 import { NotFoundError } from "@/lib/data/repository";
-import { assetPackInputSchema, characterInputSchema, libraryMetaSchema, scenarioInputSchema, type StoredImageFile } from "@/lib/data/schemas";
-import { applyPackToScenario } from "@/lib/services/packs";
+import { assetPackInputSchema, characterInputSchema, libraryMetaSchema, type StoredImageFile } from "@/lib/data/schemas";
 
 const dir = mkdtempSync(path.join(os.tmpdir(), "av-packs-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -20,10 +19,10 @@ describe("asset pack schema", () => {
   });
 });
 
-describe("asset packs (demo store) and applying them", () => {
+describe("asset packs (demo store)", () => {
   const repo = new DemoRepository("eeeeeeee-0000-4000-8000-000000000005", "Aoi", dir);
 
-  it("saves, cascades on asset delete, applies idempotently", async () => {
+  it("saves, cascades on asset delete", async () => {
     const hikari = await repo.saveCharacter(null, characterInputSchema.parse({ name: "Hikari", defaultRelationship: { type: "rivals" } }));
     const ren = await repo.saveCharacter(null, characterInputSchema.parse({ name: "Ren" }));
     const roof = await repo.addLibraryAsset("background", file("u/bg/1.png"), libraryMetaSchema.background.parse({ name: "Rooftop", description: "Windy" }));
@@ -55,23 +54,11 @@ describe("asset packs (demo store) and applying them", () => {
     await repo.deleteLibraryAsset("background", cafe.id);
     expect((await repo.getAssetPack(packId))?.items).toHaveLength(3);
 
-    const scenarioId = await repo.saveScenario(null, scenarioInputSchema.parse({ title: "Seiran", cast: [{ characterId: ren }] }));
-    const r1 = await applyPackToScenario(repo, packId, scenarioId);
-    expect(r1).toMatchObject({ characters: 1, locations: 1, illustrations: 1 });
-    const s = (await repo.getScenario(scenarioId))!;
-    expect(s.cast.map((m) => m.characterId).sort()).toEqual([hikari, ren].sort());
-    expect(s.cast.find((m) => m.characterId === hikari)?.relationshipToProtagonist).toBe("rivals");
-    expect(s.locations[0]).toMatchObject({ name: "Rooftop", backgroundId: roof.id, isDefault: true, description: "Windy" });
-    expect(s.illustrationLinks[0]).toMatchObject({ illustrationId: ill.id, condition: "Hikari confesses at sunset" });
-    expect(s.illustrationLinks[0].characterIds.sort()).toEqual([hikari, ren].sort());
-
-    // applying again adds nothing
-    expect(await applyPackToScenario(repo, packId, scenarioId)).toMatchObject({ characters: 0, locations: 0, illustrations: 0 });
-
-    // deleting the pack leaves the scenario and the assets alone
+    // deleting the pack leaves the assets alone
     await repo.deleteAssetPack(packId);
     expect(await repo.getAssetPack(packId)).toBeNull();
-    expect((await repo.getScenario(scenarioId))!.locations).toHaveLength(1);
+    expect(await repo.getCharacter(hikari)).not.toBeNull();
+    expect((await repo.listLibraryAssets("background")).map((b) => b.id)).toEqual([roof.id]);
     await expect(repo.deleteAssetPack(packId)).rejects.toBeInstanceOf(NotFoundError);
   });
 });

@@ -1,8 +1,8 @@
 import { AssetImage } from "@/components/ui/asset-image";
 import { assetUrl } from "@/lib/visuals/urls";
 import Link from "next/link";
-import { Clock, Images, PencilLine, Play, Users } from "lucide-react";
-import type { CharacterSummary, ScenarioSummary, StorySessionSummary } from "@/lib/data/types";
+import { Images, PencilLine, Play } from "lucide-react";
+import type { CharacterSummary, StorySessionSummary } from "@/lib/data/types";
 import type { ScriptSummary } from "@/lib/scripts/format";
 import { relativeTime } from "@/lib/utils/cn";
 import { ENDING_LABEL, ENDING_TONE } from "@/lib/story/types";
@@ -40,33 +40,6 @@ export function CharacterCard({ character }: { character: CharacterSummary }) {
             </span>
           )}
         </div>
-      </div>
-    </Panel>
-    </Link>
-  );
-}
-
-export function ScenarioCard({ scenario, href }: { scenario: ScenarioSummary; href?: string }) {
-  return (
-    <Link href={href ?? `/scenarios/${scenario.id}`} className="block h-full" data-testid="scenario-card">
-    <Panel className="flex h-full flex-col p-5 transition hover:-translate-y-0.5 hover:shadow-glow">
-      <div className="mb-2 flex flex-wrap gap-1.5">
-        {scenario.status === "draft" && <Badge>Draft</Badge>}
-        {scenario.genres.slice(0, 3).map((g) => (
-          <Badge key={g} tone="violet">
-            {g}
-          </Badge>
-        ))}
-      </div>
-      <p className="font-display text-lg font-semibold text-ink">{scenario.title}</p>
-      <p className="mt-1 line-clamp-3 flex-1 text-sm text-ink-muted">{scenario.description || "No description yet."}</p>
-      <div className="mt-4 flex items-center gap-4 text-xs text-ink-faint">
-        <span className="flex items-center gap-1">
-          <Users className="h-3.5 w-3.5" /> {scenario.characterCount}
-        </span>
-        <span className="flex items-center gap-1">
-          <Clock className="h-3.5 w-3.5" /> {relativeTime(scenario.updatedAt)}
-        </span>
       </div>
     </Panel>
     </Link>

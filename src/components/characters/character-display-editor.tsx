@@ -52,7 +52,7 @@ export function CharacterDisplayEditor({
       <h2 className="font-display text-2xl font-semibold">Character display settings</h2>
       <p className="mt-1 max-w-2xl text-sm text-ink-muted">
         How {name.trim() || "this character"} appears in your stories: size, position, nameplate colour and dialogue box. These are the defaults for every
-        scene; a scenario can override the position for a particular location. Changes are saved with the character.
+        scene; you can still arrange them differently in any scene of a story. Changes are saved with the character.
       </p>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">

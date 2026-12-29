@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BookOpen, Compass, LibraryBig, PencilLine, Play, UserRoundPlus } from "lucide-react";
-import { CharacterCard, ScenarioCard, ScriptCard } from "@/components/library/cards";
+import { BookOpen, Images, PencilLine, Play, UserRoundPlus } from "lucide-react";
+import { CharacterCard, ScriptCard } from "@/components/library/cards";
 import { SceneBackdrop } from "@/components/scene/scene-backdrop";
 import { StoryCover } from "@/components/library/story-cover";
 import { ButtonLink } from "@/components/ui/button";
@@ -13,13 +13,12 @@ export const metadata: Metadata = { title: "Home" };
 
 export default async function HomePage() {
   const { repo } = await requireSession();
-  const [profile, scripts, scenarios, characters, counts] = await Promise.all([
+  const [profile, scripts, characters, counts] = await Promise.all([
     repo.getProfile(),
     repo.listScripts({ limit: 4 }).catch((err) => {
       console.error("[home] listing stories failed", err);
       return [];
     }),
-    repo.listScenarios({ limit: 3 }),
     repo.listCharacters({ limit: 6 }),
     repo.counts(),
   ]);
@@ -63,7 +62,7 @@ export default async function HomePage() {
             <div className="max-w-xl">
               <h1 className="font-display text-3xl font-bold sm:text-4xl">Your first story is waiting.</h1>
               <p className="mt-2 text-sm leading-relaxed text-white/80">
-                Create your characters, set up a scenario, and write the script. Animeverse turns it into a playable visual novel.
+                Create your characters and write the script. Animeverse turns it into a playable visual novel.
               </p>
             </div>
           )}
@@ -74,9 +73,9 @@ export default async function HomePage() {
       <section>
         <SectionHeader kicker="Create" title="Start something new" />
         <div className="grid gap-4 sm:grid-cols-3">
+          <QuickLink href="/stories/new" icon={<BookOpen />} title="New story" body={`${counts.stories} saved`} />
           <QuickLink href="/characters/new" icon={<UserRoundPlus />} title="New character" body={`${counts.characters} in your library`} />
-          <QuickLink href="/scenarios/new" icon={<LibraryBig />} title="New scenario" body={`${counts.scenarios} saved`} />
-          <QuickLink href="/stories" icon={<BookOpen />} title="Stories" body={`${counts.stories} saved`} />
+          <QuickLink href="/assets" icon={<Images />} title="Assets" body="Artwork, music and sounds" />
         </div>
       </section>
 
@@ -93,45 +92,19 @@ export default async function HomePage() {
         )}
       </section>
 
-      <div className="grid gap-12 lg:grid-cols-2">
-        <section>
-          <SectionHeader kicker="Worlds" title="Your scenarios" />
-          {scenarios.length ? (
-            <div className="grid gap-4">
-              {scenarios.map((s) => (
-                <ScenarioCard key={s.id} scenario={s} />
-              ))}
-            </div>
-          ) : (
-            <EmptyState icon={<LibraryBig />} title="No scenarios yet" body="Scenarios hold your premise, setting, genres and cast." />
-          )}
-        </section>
         <section>
           <SectionHeader kicker="Cast" title="Your characters" />
           {characters.length ? (
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
               {characters.map((c) => (
                 <CharacterCard key={c.id} character={c} />
               ))}
             </div>
           ) : (
-            <EmptyState icon={<UserRoundPlus />} title="No characters yet" body="Characters can be reused across any number of scenarios." />
+            <EmptyState icon={<UserRoundPlus />} title="No characters yet" body="Characters can be reused across any number of stories." />
           )}
         </section>
-      </div>
 
-      <section>
-        <SectionHeader kicker="Discover" title="Explore stories" />
-        <Link href="/explore" className="block">
-          <Panel className="flex items-center gap-4 p-5 transition hover:shadow-glow">
-            <Compass className="h-8 w-8 text-accent" />
-            <div>
-              <p className="font-display text-lg text-ink">Community scenarios</p>
-              <p className="text-sm text-ink-muted">Browse scenarios other players have published.</p>
-            </div>
-          </Panel>
-        </Link>
-      </section>
     </div>
   );
 }

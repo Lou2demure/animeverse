@@ -100,7 +100,7 @@ function Tile({ name, note, src, selected, onClick }: { name: string; note?: str
   );
 }
 
-/** Locations of the scenario and every background in the user's library. */
+/** An older story's places, and every background in the user's library. */
 export function BackgroundPicker({
   open,
   onClose,
@@ -131,8 +131,8 @@ export function BackgroundPicker({
         </Button>
         {catalog.locations.length > 0 && (
           <section>
-            <h3 className="mb-1 text-sm font-medium text-ink">Places in this scenario</h3>
-            <p className="mb-3 text-xs text-ink-muted">A place brings its own music and sounds, if you set them up in the scenario.</p>
+            <h3 className="mb-1 text-sm font-medium text-ink">Places in this story</h3>
+            <p className="mb-3 text-xs text-ink-muted">From when this story was started. A place brings its own music and sounds.</p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {catalog.locations.map((l) => (
                 <Tile

@@ -1,4 +1,5 @@
 import type { SceneAudioCatalog } from "@/lib/audio/schemas";
+import { isInLibrary } from "@/lib/data/asset-schemas";
 import type { Background, Character, CharacterImage, Illustration, Scenario } from "@/lib/data/schemas";
 import { assetUrl, thumbUrl } from "./urls";
 import {
@@ -70,6 +71,10 @@ export type VisualCatalog = {
     playOnce: boolean;
     src: string;
     thumb: string;
+    /** Width ÷ height of the artwork, when known. */
+    aspect?: number;
+    /** False for objects that were only put on a scene. */
+    inLibrary?: boolean;
   }[];
   /** Scene audio (music and environmental sounds per location). Only the game screens and the recorder load it. */
   audio?: SceneAudioCatalog;
@@ -147,20 +152,45 @@ export function buildVisualCatalog(input: {
     illustrations: scenario.illustrationLinks
       .map((link) => ({ link, ill: illById.get(link.illustrationId) }))
       .filter((x): x is { link: (typeof scenario.illustrationLinks)[number]; ill: Illustration } => !!x.ill)
-      .map(({ link, ill }, i) => ({
-        ref: `I${i + 1}`,
-        id: ill.id,
-        name: ill.name,
-        description: ill.description,
-        trigger: link.trigger,
-        condition: link.condition,
-        characterIds: link.characterIds,
-        chapter: link.chapter,
-        locationId: link.locationId,
-        playOnce: link.playOnce,
-        src: assetUrl("scene-assets", ill.storagePath)!,
-        thumb: thumbUrl("scene-assets", ill),
-      })),
+      .map(({ link, ill }, i) => catalogIllustration(ill, link, `I${i + 1}`)),
+  };
+}
+
+type IllustrationUse = Omit<Scenario["illustrationLinks"][number], "illustrationId">;
+/** Shown whenever the script says so. */
+export const ANY_TIME: IllustrationUse = { trigger: "custom", condition: "", characterIds: [], chapter: null, locationId: null, playOnce: false };
+
+export function catalogIllustration(ill: Illustration, link: IllustrationUse = ANY_TIME, ref = ""): VisualCatalog["illustrations"][number] {
+  return {
+    ref,
+    id: ill.id,
+    name: ill.name,
+    description: ill.description,
+    trigger: link.trigger,
+    condition: link.condition,
+    characterIds: link.characterIds,
+    chapter: link.chapter,
+    locationId: link.locationId,
+    playOnce: link.playOnce,
+    src: assetUrl("scene-assets", ill.storagePath)!,
+    thumb: thumbUrl("scene-assets", ill),
+    ...(ill.width && ill.height ? { aspect: ill.width / ill.height } : {}),
+    inLibrary: isInLibrary(ill),
+  };
+}
+
+/**
+ * The same catalog with only these characters, in this order. Automatic
+ * nameplate colours follow the order, so the editor and the player agree.
+ */
+export function withCharacters(catalog: VisualCatalog, ids: string[]): VisualCatalog {
+  const byId = new Map(catalog.characters.map((c) => [c.id, c]));
+  return {
+    ...catalog,
+    characters: [...new Set(ids)].flatMap((id, i) => {
+      const c = byId.get(id);
+      return c ? [{ ...c, ref: `C${i + 1}`, nameColor: c.display.nameColor ?? autoNameColor(i) }] : [];
+    }),
   };
 }
 

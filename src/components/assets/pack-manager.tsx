@@ -2,15 +2,14 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { Check, Package, Pencil, Plus, Trash2 } from "lucide-react";
+import { BookOpen, Check, Package, Pencil, Plus, Trash2 } from "lucide-react";
 import { AssetImage } from "@/components/ui/asset-image";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm-button";
-import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { Field, Input, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { Badge, EmptyState, Panel } from "@/components/ui/panel";
-import { applyPackAction, deletePackAction, savePackAction } from "@/lib/assets/actions";
+import { deletePackAction, savePackAction } from "@/lib/assets/actions";
 import type { AssetPack, PackItem, PackItemKind } from "@/lib/data/schemas";
 import { cn } from "@/lib/utils/cn";
 
@@ -29,9 +28,9 @@ function plural(n: number, one: string, many: string) {
 
 /**
  * Asset packs: named bundles of characters (with all their art),
- * backgrounds and illustrations that can be added to any scenario in one go.
+ * backgrounds and illustrations that belong together.
  */
-export function PackManager({ packs, library, scenarios }: { packs: AssetPack[]; library: Library; scenarios: { id: string; title: string }[] }) {
+export function PackManager({ packs, library }: { packs: AssetPack[]; library: Library }) {
   const [editing, setEditing] = useState<AssetPack | "new" | null>(null);
   const lookup = new Map<string, PackAsset>(SECTIONS.flatMap((s) => library[s.kind].map((a) => [`${s.kind}:${a.id}`, a] as const)));
 
@@ -39,7 +38,7 @@ export function PackManager({ packs, library, scenarios }: { packs: AssetPack[];
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-2xl text-sm text-ink-muted">
-          Bundle characters, backgrounds and illustrations you use together, then add the whole set to any scenario: characters join the cast, backgrounds become locations, illustrations get a trigger you can edit.
+          Bundle characters, backgrounds and illustrations you use together, then start a story with the whole cast already chosen. Backgrounds and illustrations are always at hand in the script editor.
         </p>
         <Button icon={<Plus className="h-4 w-4" />} onClick={() => setEditing("new")}>
           New pack
@@ -51,7 +50,7 @@ export function PackManager({ packs, library, scenarios }: { packs: AssetPack[];
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {packs.map((p) => (
-            <PackCard key={p.id} pack={p} lookup={lookup} scenarios={scenarios} onEdit={() => setEditing(p)} />
+            <PackCard key={p.id} pack={p} lookup={lookup} onEdit={() => setEditing(p)} />
           ))}
         </div>
       )}
@@ -66,43 +65,16 @@ export function PackManager({ packs, library, scenarios }: { packs: AssetPack[];
 function PackCard({
   pack,
   lookup,
-  scenarios,
   onEdit,
 }: {
   pack: AssetPack;
   lookup: Map<string, PackAsset>;
-  scenarios: { id: string; title: string }[];
   onEdit: () => void;
 }) {
   const router = useRouter();
-  const [scenarioId, setScenarioId] = useState("");
-  const [pending, start] = useTransition();
-  const [note, setNote] = useState<{ ok: boolean; text: string; href?: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const items = pack.items.map((i) => ({ ...i, asset: lookup.get(`${i.kind}:${i.id}`) })).filter((i) => i.asset);
   const count = (k: PackItemKind) => items.filter((i) => i.kind === k).length;
-
-  function apply() {
-    start(async () => {
-      setNote(null);
-      const res = await applyPackAction(pack.id, scenarioId);
-      if (!res.ok) return setNote({ ok: false, text: res.error });
-      const r = res.data;
-      const title = scenarios.find((s) => s.id === scenarioId)?.title ?? "the scenario";
-      const added = [
-        r.characters && plural(r.characters, "character", "characters"),
-        r.locations && plural(r.locations, "location", "locations"),
-        r.illustrations && plural(r.illustrations, "illustration", "illustrations"),
-      ].filter(Boolean);
-      setNote({
-        ok: true,
-        text:
-          (added.length ? `Added ${added.join(", ")} to ${title}.` : `Everything in this pack is already in ${title}.`) +
-          (r.skipped.length ? ` Skipped: ${r.skipped.join("; ")}.` : ""),
-        href: `/scenarios/${scenarioId}/edit?step=visuals`,
-      });
-      router.refresh();
-    });
-  }
 
   return (
     <Panel className="space-y-3 p-5" data-testid="pack-card">
@@ -119,10 +91,10 @@ function PackCard({
             variant="ghost"
             icon={<Trash2 className="h-4 w-4" />}
             title={`Delete "${pack.name}"?`}
-            body="Only the pack is deleted. The characters, backgrounds and illustrations in it stay, and so do scenarios it was added to."
+            body="Only the pack is deleted. The characters, backgrounds and illustrations in it stay."
             onConfirm={async () => {
               const res = await deletePackAction(pack.id);
-              if (!res.ok) setNote({ ok: false, text: res.error });
+              if (!res.ok) setError(res.error);
               else router.refresh();
             }}
           >
@@ -143,31 +115,15 @@ function PackCard({
           {items.length > 8 && <span className="self-center text-xs text-ink-faint">+{items.length - 8}</span>}
         </div>
       )}
-      <div className="flex flex-wrap items-end gap-2 border-t border-line pt-3">
-        <label className="min-w-0 flex-1 text-xs text-ink-muted">
-          Add to scenario
-          <Select value={scenarioId} onChange={(e) => setScenarioId(e.target.value)} className="mt-1" aria-label={`Scenario for ${pack.name}`}>
-            <option value="">Choose a scenario…</option>
-            {scenarios.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.title}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <Button size="sm" onClick={apply} disabled={!scenarioId || pending || items.length === 0}>
-          {pending ? "Adding…" : "Add"}
-        </Button>
+      <div className="flex flex-wrap items-center gap-3 border-t border-line pt-3">
+        <ButtonLink href={`/stories/new?pack=${pack.id}`} size="sm" variant="secondary" icon={<BookOpen className="h-4 w-4" />}>
+          Start a story with it
+        </ButtonLink>
+        <span className="text-xs text-ink-faint">Its characters are selected for you.</span>
       </div>
-      {scenarios.length === 0 && <p className="text-xs text-ink-faint">Create a scenario first to add this pack to it.</p>}
-      {note && (
-        <p role={note.ok ? "status" : "alert"} className={cn("text-sm", note.ok ? "text-success" : "text-danger")}>
-          {note.text}{" "}
-          {note.ok && note.href && (
-            <Link href={note.href} className="underline">
-              Review the scenario visuals
-            </Link>
-          )}
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error}
         </p>
       )}
     </Panel>

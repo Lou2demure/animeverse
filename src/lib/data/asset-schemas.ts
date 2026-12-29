@@ -152,6 +152,15 @@ export const illustrationMetaSchema = z.object({
 export type IllustrationMeta = z.infer<typeof illustrationMetaSchema>;
 export type Illustration = IllustrationMeta & StoredImageFile & { id: string; createdAt: string; updatedAt: string };
 
+/**
+ * Objects put straight onto a scene (a pasted basketball, say) are stored as
+ * illustrations with this tag. It keeps them out of the reusable library
+ * until the creator saves them there. People never see or type it.
+ */
+export const SCENE_ONLY_TAG = "scene-only";
+export const isInLibrary = (a: { tags: string[] }) => !a.tags.includes(SCENE_ONLY_TAG);
+export const MAX_SCENE_OBJECTS = 2000;
+
 export type LibraryKind = "background" | "illustration";
 export type LibraryAsset<K extends LibraryKind> = K extends "background" ? Background : Illustration;
 export type LibraryMeta<K extends LibraryKind> = K extends "background" ? BackgroundMeta : IllustrationMeta;

@@ -34,14 +34,13 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
   const sp = await searchParams;
   const tab: TabId = TABS.find((t) => t.id === sp.tab)?.id ?? "characters";
 
-  const [characters, imagesByCharacter, backgrounds, illustrations, usage, packs, scenarios, audio] = await Promise.all([
+  const [characters, imagesByCharacter, backgrounds, illustrations, usage, packs, audio] = await Promise.all([
     repo.listCharacters({ limit: 500 }),
     repo.listAllCharacterImages(),
     repo.listLibraryAssets("background"),
     repo.listLibraryAssets("illustration"),
     repo.listAssetUsage(),
     repo.listAssetPacks(),
-    repo.listScenarios({ limit: 500 }),
     // The audio library needs migration 0023; until it's applied the tab says so instead of breaking the page.
     repo.listAudioAssets().then(
       (a) => ({ ok: true as const, assets: a }),
@@ -75,7 +74,7 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
       <PageHeader
         kicker="Visual assets"
         title="Assets"
-        description="All the artwork and sound your stories use: character expressions, poses and outfits, backgrounds, cinematic illustrations, music and sound effects. You upload it; the story picks the right image for each moment."
+        description="All the artwork and sound your stories use: character expressions, poses and outfits, backgrounds, cinematic illustrations, music and sound effects. You upload it once and use it in any story."
         actions={
           <Badge className="h-9 px-3" aria-label="Storage used">
             <HardDrive className="h-3.5 w-3.5" /> {files} files · {formatBytes(bytes)}
@@ -175,7 +174,6 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
       {tab === "packs" && (
         <PackManager
           packs={packs}
-          scenarios={scenarios.map((s) => ({ id: s.id, title: s.title }))}
           library={{
             character: characters.map((c) => ({ id: c.id, name: c.name, thumb: assetUrl("character-images", c.primaryImagePath) })),
             background: backgrounds.map((b) => ({ id: b.id, name: b.name, thumb: thumbUrl("scene-assets", b) })),
