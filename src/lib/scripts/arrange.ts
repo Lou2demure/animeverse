@@ -1,5 +1,5 @@
 import { SPRITE_BASE_HEIGHT } from "@/lib/visuals/display";
-import { MAX_PICTURES, PICTURE_LIMITS, PLACEMENT_LIMITS, type Picture, type Placement, type ScriptBlock, type ScriptScene } from "./format";
+import { MAX_LAYERS, MAX_PICTURES, newPicture, PICTURE_LIMITS, PLACEMENT_LIMITS, type Picture, type Placement, type ScriptBlock, type ScriptScene } from "./format";
 
 /**
  * Arranging a scene: the arithmetic of dragging and resizing on the preview,
@@ -158,7 +158,8 @@ export function finalLayout(scene: ScriptScene): Record<string, Placement> {
 
 /** Starts a scene the way the scene before it ended. Characters who weren't moved there stay as they are. */
 export function copyArrangement(scene: ScriptScene, from: ScriptScene): ScriptScene {
-  return { ...scene, layout: { ...scene.layout, ...finalLayout(from) } };
+  const layers = scene.layers ?? from.layers;
+  return { ...scene, layout: { ...scene.layout, ...finalLayout(from) }, ...(layers ? { layers } : {}) };
 }
 
 // ---------------------------------------------------------------------------
@@ -200,6 +201,7 @@ export function removePicture(scene: ScriptScene, id: string): ScriptScene {
   const home = findPicture(scene, id);
   if (!home) return scene;
   const change = (list: Picture[]) => list.filter((p) => p.id !== id);
+  // Its place in `layers` is kept: moving it to another block, or undoing, finds it again.
   return home.blockId ? editBlock(scene, home.blockId, (b) => withPictures(b, change)) : withPictures(scene, change);
 }
 
@@ -223,4 +225,106 @@ export function setPictureSpan(scene: ScriptScene, id: string, span: PictureSpan
   if (!home) return scene;
   const without = removePicture(scene, id);
   return roomForPicture(without, span, blockId) ? addPicture(without, home.picture, span, blockId) : scene;
+}
+
+/** A second one, slightly to the side, that shows as long as the first. */
+export function duplicatePicture(scene: ScriptScene, id: string, copyId: string): ScriptScene {
+  const home = findPicture(scene, id);
+  if (!home) return scene;
+  const { x, y } = PICTURE_LIMITS;
+  const copy = { ...home.picture, id: copyId, x: clamp(home.picture.x + 5, x.min, x.max), y: clamp(home.picture.y + 5, y.min, y.max) };
+  const next = addPicture(scene, copy, home.span, home.blockId ?? "");
+  // Right in front of the one it was copied from.
+  return next === scene || !scene.layers?.includes(id) ? next : { ...next, layers: scene.layers.flatMap((l) => (l === id ? [l, copyId] : [l])).slice(-MAX_LAYERS) };
+}
+
+/** A still copy of a character, next to them. The character can only be on screen once, so the copy is an illustration. */
+export function pictureOfCharacter(characterId: string, imageId: string, box: Box): Picture {
+  return { ...newPicture(imageId), characterId, ...tidy(pictureGeometry(keepInReach({ ...box, cx: box.cx + 8 }), false)) };
+}
+
+// ---------------------------------------------------------------------------
+// Layers: what is in front of what
+// ---------------------------------------------------------------------------
+/**
+ * Everything on the stage, back to front. Without layers of its own a scene
+ * shows whoever speaks in front of the other characters; once the creator has
+ * chosen an order it stays that way, whoever speaks. Newcomers keep the place
+ * they would have had anyway.
+ */
+export function stackOf(layers: string[] | undefined, behind: string[], characters: string[], speakerId: string | null, front: string[]): string[] {
+  if (!layers) return [...behind, ...characters.filter((id) => id !== speakerId), ...characters.filter((id) => id === speakerId), ...front];
+  const rank = new Map(layers.map((id, i) => [id, i]));
+  const base = [...behind, ...characters, ...front];
+  const ordered = base.filter((id) => rank.has(id)).sort((a, b) => rank.get(a)! - rank.get(b)!);
+  return base.map((id) => (rank.has(id) ? ordered.shift()! : id));
+}
+
+/** Moves one thing a step towards the front or the back. `stack` is what is on stage now, back to front. */
+export function moveLayer(scene: ScriptScene, stack: string[], id: string, by: 1 | -1): ScriptScene {
+  const from = stack.indexOf(id);
+  const to = from + by;
+  if (from < 0 || to < 0 || to >= stack.length) return scene;
+  const next = [...stack];
+  [next[from], next[to]] = [next[to], next[from]];
+  // Things that aren't on stage at this block keep their place in the list.
+  const here = new Set(stack);
+  const layers = (scene.layers ?? []).map((l) => (here.has(l) ? next.shift()! : l));
+  return { ...scene, layers: [...layers, ...next].slice(-MAX_LAYERS) };
+}
+
+// ---------------------------------------------------------------------------
+// Who is on screen, and with which image
+// ---------------------------------------------------------------------------
+export type OnStageNow = { characterId: string; imageId: string | null }[];
+
+/**
+ * Shows another image of a character from this block on (`undefined`: their
+ * default one). For the speaker that is the line's own image; for anyone else
+ * the block states who is on screen, exactly as they are now.
+ */
+export function setCharacterImage(scene: ScriptScene, blockId: string, characterId: string, imageId: string | undefined, now: OnStageNow): ScriptScene {
+  const at = scene.blocks.findIndex((b) => b.id === blockId);
+  if (at < 0) return scene;
+  // Fixed slots from before characters could be dragged still count, so nobody jumps.
+  const slots = new Map(scene.blocks.slice(0, at + 1).findLast((b) => b.onScreen)?.onScreen?.map((c) => [c.characterId, c.position]));
+  return editBlock(scene, blockId, (b) => {
+    const speaks = (id: string) => b.type === "dialogue" && b.characterId === id;
+    if (speaks(characterId)) {
+      const { imageId: _i, ...rest } = b;
+      void _i;
+      return {
+        ...rest,
+        ...(imageId ? { imageId } : {}),
+        ...(b.onScreen ? { onScreen: b.onScreen.map((c) => (c.characterId === characterId ? tidy({ ...c, imageId: undefined }) : c)) } : {}),
+      };
+    }
+    const list = b.onScreen ?? now.map((c) => tidy({ characterId: c.characterId, imageId: speaks(c.characterId) ? undefined : (c.imageId ?? undefined), position: slots.get(c.characterId) }));
+    return { ...b, onScreen: list.map((c) => (c.characterId === characterId ? tidy({ ...c, imageId }) : c)) };
+  });
+}
+
+type HasLeaves = Pick<ScriptBlock, "leaves">;
+function withLeaves<T extends HasLeaves>(b: T, change: (ids: string[]) => string[]): T {
+  const { leaves, ...rest } = b;
+  const next = change(leaves ?? []);
+  return { ...(rest as T), ...(next.length ? { leaves: next } : {}) };
+}
+
+/** Takes a character off the screen from a block on. Their lines stay. */
+export function takeOffScreen(scene: ScriptScene, blockId: string, characterId: string): ScriptScene {
+  return editBlock(scene, blockId, (b) => withLeaves(b, (ids) => [...ids.filter((id) => id !== characterId), characterId]));
+}
+
+/** Undoes that: they are on screen again wherever they would be. */
+export function bringBack(scene: ScriptScene, characterId: string): ScriptScene {
+  return { ...scene, blocks: scene.blocks.map((b) => (b.leaves?.includes(characterId) ? withLeaves(b, (ids) => ids.filter((id) => id !== characterId)) : b)) };
+}
+
+/** Sets who is on screen from a block on; anyone listed is no longer away. */
+export function withOnScreen(b: ScriptBlock, onScreen: ScriptBlock["onScreen"]): ScriptBlock {
+  const listed = new Set(onScreen?.map((c) => c.characterId));
+  const { onScreen: _o, ...rest } = withLeaves(b, (ids) => ids.filter((id) => !listed.has(id)));
+  void _o;
+  return { ...rest, ...(onScreen ? { onScreen } : {}) };
 }

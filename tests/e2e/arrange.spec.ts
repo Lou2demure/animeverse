@@ -142,8 +142,8 @@ test.describe("Arranging a scene by hand", () => {
     near(await inEditor(side, "Hikari"), placed);
 
     // ---- The larger view edits the same scene ----
-    await side.getByRole("button", { name: "Arrange in a larger view" }).click();
-    const big = page.getByTestId("arranger-large");
+    await side.getByRole("button", { name: "Open the full-size scene editor" }).click();
+    const big = page.getByTestId("scene-editor");
     near(await inEditor(big, "Ren"), ren);
     await dragBy(page, big.getByTestId("arrange-surface"), item(big, "Ren"), 10, -10);
     await page.keyboard.press("Escape"); // deselects
@@ -203,10 +203,10 @@ test.describe("Arranging a scene by hand", () => {
     await side.getByRole("button", { name, exact: true }).click();
     await side.getByLabel(`How long ${name} shows`).selectOption({ label: "Shows only with block 2" });
     await expect(page.getByTestId("block").nth(1)).toContainText(`On the scene: ${name}`);
-    await side.getByRole("button", { name: "Replace the illustration" }).click();
+    await side.getByRole("button", { name: "Replace image" }).click();
     await page.getByRole("dialog").getByRole("button", { name: /confession/i }).click();
     near(await inEditor(side, name), placed);
-    await side.getByRole("button", { name: "Remove the illustration" }).click();
+    await side.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(side.getByTestId("arrange-item")).toHaveCount(1);
     await page.getByTestId("undo").getByRole("button", { name: "Undo" }).click();
     await expect(side.getByTestId("arrange-item")).toHaveCount(2);
@@ -226,6 +226,121 @@ test.describe("Arranging a scene by hand", () => {
     await side.getByRole("button", { name: "Make it movable" }).click();
     await expect(page.getByTestId("block").first()).toContainText(`On the scene: ${name}`);
     await expect(side.getByTestId("arrange-item")).toHaveCount(2);
+  });
+
+  test("the full-size editor: layers, duplicates, replacing and deleting, exactly as the player shows them", async ({ page, isMobile }) => {
+    test.skip(isMobile, "Mouse flow; touch is covered below");
+    test.setTimeout(120_000);
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await enterDemo(page, "Yui");
+    await createCharacter(page, "Hikari", true);
+    await createCharacter(page, "Ren", true);
+    await uploadIllustration(page, "confession.jpg");
+    await createScenario(page, "Layers", ["Hikari", "Ren"]);
+    const id = await writeStory(page);
+    await addBlock(page, "Character dialogue", "One.", "Hikari");
+    await addBlock(page, "Character dialogue", "Two.", "Ren");
+    await addBlock(page, "Character dialogue", "Three.", "Hikari");
+    await page.getByTestId("block").nth(1).locator("textarea").click();
+    await page.getByRole("button", { name: "Edit scene" }).click();
+    const big = page.getByTestId("scene-editor");
+    const surface = big.getByTestId("arrange-surface");
+    await expect(big.getByTestId("scene-editor-block")).toHaveText("Block 2 of 3");
+    const tool = (name: string) => big.getByTestId("arrange-toolbar").getByRole("button", { name });
+    const pick = (name: string) => big.getByRole("button", { name, exact: true }).click();
+    /** Names from back to front, as drawn. */
+    const order = (root: Locator, sprite: string) =>
+      root.locator(`[data-testid="${sprite}"], [data-testid="stage-picture"]`).evaluateAll((els) =>
+        els
+          .map((e) => ({ z: Number(getComputedStyle(e).zIndex), name: e.getAttribute("data-picture") ?? e.querySelector("img")?.alt ?? "" }))
+          .sort((a, b) => a.z - b.z)
+          .map((e) => e.name),
+      );
+
+    // ---- The speaker is in front until the creator decides otherwise ----
+    await expect.poll(() => order(big, "frame-sprite")).toEqual(["Hikari", "Ren"]);
+    await pick("Hikari");
+    await expect(tool("Send backward")).toBeDisabled();
+    await tool("Bring forward").click();
+    await expect.poll(() => order(big, "frame-sprite")).toEqual(["Ren", "Hikari"]);
+    await big.getByRole("button", { name: "Add illustration" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /confession/i }).click();
+    await expect(big.getByTestId("arrange-item")).toHaveCount(3);
+    const art = (await big.locator('[data-item^="picture:"]').getAttribute("data-name"))!;
+    await expect(tool("Bring forward")).toBeDisabled();
+    await tool("Send backward").click();
+    await expect.poll(() => order(big, "frame-sprite")).toEqual(["Ren", art, "Hikari"]);
+
+    // ---- Duplicate an illustration and a character ----
+    await tool("Duplicate").click();
+    await expect(big.getByTestId("arrange-item")).toHaveCount(4);
+    await expect.poll(() => order(big, "frame-sprite")).toEqual(["Ren", art, art, "Hikari"]);
+    await tool("Delete").click();
+    await expect(big.getByTestId("arrange-item")).toHaveCount(3);
+    await pick("Ren");
+    const ren = await inEditor(big, "Ren");
+    await tool("Duplicate").click();
+    await expect(big.getByTestId("arrange-toolbar")).toContainText("Ren (copy)");
+    near(await inEditor(big, "Ren (copy)"), { ...ren, x: ren.x + 8 });
+    await tool("Replace image").click();
+    await page.getByRole("dialog", { name: "Replace image" }).getByRole("radio").nth(2).click();
+    near(await inEditor(big, "Ren (copy)"), { ...ren, x: ren.x + 8 });
+
+    // ---- Another image for someone who isn't speaking; nobody moves ----
+    await pick("Hikari");
+    const hikari = await inEditor(big, "Hikari");
+    const sprite = big.getByTestId("frame-sprite").getByRole("img", { name: "Hikari" });
+    const src = await sprite.getAttribute("src");
+    await tool("Replace image").click();
+    await page.getByRole("dialog", { name: "Replace image" }).getByRole("radio").nth(2).click();
+    await expect(sprite).not.toHaveAttribute("src", src!);
+    near(await inEditor(big, "Hikari"), hikari);
+    near(await inEditor(big, "Ren"), ren);
+
+    // ---- The dialogue box can be put away; clicking next to things deselects ----
+    await expect(big.getByTestId("dialogue-box")).toBeVisible();
+    await big.getByRole("button", { name: "Hide the dialogue box while arranging" }).click();
+    await expect(big.getByTestId("dialogue-box")).toHaveCount(0);
+    await big.getByRole("button", { name: "Show the dialogue box" }).click();
+    await surface.click({ position: { x: 5, y: 200 } });
+    await expect(big.getByTestId("arrange-toolbar")).toHaveCount(0);
+
+    // ---- The next block, and taking someone off screen while they speak ----
+    await big.getByRole("button", { name: "Next block" }).click();
+    await expect(big.getByTestId("dialogue-box")).toContainText("Three.");
+    await expect.poll(() => order(big, "frame-sprite")).toEqual(["Ren", art, "Hikari", "Ren (copy)"]);
+    await pick("Hikari");
+    await tool("Take off screen from block 3 on").click();
+    await expect(item(big, "Hikari")).toHaveCount(0);
+    await big.getByRole("button", { name: "Bring back Hikari" }).click();
+    await expect(item(big, "Hikari")).toHaveCount(1);
+    await pick("Hikari");
+    await tool("Take off screen from block 3 on").click();
+
+    // ---- Playing from here goes on top, and comes back to the scene editor ----
+    await big.getByRole("button", { name: "Play from here" }).click();
+    await expect(page.getByTestId("script-player")).toHaveAttribute("data-mode", "preview");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("script-player")).toHaveCount(0);
+    await expect(big).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(big).toHaveCount(0);
+
+    // ---- The player: same order, same places, after a reload ----
+    await waitSaved(page);
+    await page.goto(`/play/${id}?from=start`);
+    const stage = page.getByTestId("visual-stage");
+    await clickOn(page);
+    near(await inPlayer(page, "Hikari"), hikari);
+    near(await inPlayer(page, "Ren"), ren);
+    near(await inPlayer(page, "Ren (copy)", "picture"), { ...ren, x: ren.x + 8 });
+    expect(await order(stage, "stage-character")).toEqual(["Ren", art, "Hikari", "Ren (copy)"]);
+    await clickOn(page);
+    await expect(page.locator('[data-testid="stage-character"][data-character="Hikari"]')).toHaveCount(0);
+    await expect(page.getByTestId("nameplate")).toContainText("Hikari"); // still says the line
+    expect(errors, errors.join("\n")).toEqual([]);
   });
 
   test("works with a finger: tap to select, then drag and resize", async ({ page, isMobile, context }) => {

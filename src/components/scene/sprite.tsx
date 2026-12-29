@@ -21,6 +21,7 @@ export function StageSprite({
   placement,
   dimmed = false,
   front = false,
+  layer,
   enter = false,
   leaving = false,
   still = false,
@@ -35,6 +36,8 @@ export function StageSprite({
   dimmed?: boolean;
   /** Draw above the other sprites (the speaker). */
   front?: boolean;
+  /** The exact layer, when the scene has an order; wins over `front`. */
+  layer?: number;
   /** Play the entrance animation. */
   enter?: boolean;
   /** Fading out where they stood. */
@@ -56,7 +59,7 @@ export function StageSprite({
         dimmed && "brightness-[0.72] saturate-[0.85]",
         className,
       )}
-      style={{ left: `${placement.x}%`, bottom: `${-placement.y}%`, height: `${placement.heightPct}%` }}
+      style={{ left: `${placement.x}%`, bottom: `${-placement.y}%`, height: `${placement.heightPct}%`, zIndex: layer }}
       data-scale={placement.scale}
       {...data}
     >

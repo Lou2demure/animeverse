@@ -85,7 +85,9 @@ export function VisualStage({
       )}
       <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/40 to-transparent" />
 
-      <PictureLayer pictures={stage.pictures ?? []} behind motion={motion} />
+      {/* Its own stacking context, so any number of layers stays below the controls and full-screen art. */}
+      <div className="pointer-events-none absolute inset-0 isolate z-[1]">
+      <PictureLayer pictures={stage.pictures ?? []} motion={motion} />
 
       {leaving.map((c) => (
         <StageSprite
@@ -105,6 +107,7 @@ export function VisualStage({
           src={c.image?.src}
           hasAlpha={c.image?.hasAlpha}
           placement={c.placement}
+          layer={c.layer}
           enter={motion}
           front={speakingId === c.characterId}
           dimmed={!!speakingId && speakingId !== c.characterId}
@@ -115,7 +118,7 @@ export function VisualStage({
         />
       ))}
 
-      <PictureLayer pictures={stage.pictures ?? []} motion={motion} />
+      </div>
 
       {loc.card && (
         <div

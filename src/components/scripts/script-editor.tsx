@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, CloudOff, Copy, Eye, ImageIcon, Loader2, Play, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, CloudOff, Copy, Eye, ImageIcon, Loader2, Move, Play, Plus, Trash2 } from "lucide-react";
 import { AssetImage } from "@/components/ui/asset-image";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm-button";
@@ -38,7 +38,7 @@ import type { VisualCatalog } from "@/lib/visuals/catalog";
 import { BLOCK_ICON, BlockCard, type BlockActions } from "./block-card";
 import { BackgroundPicker, NewTabLink } from "./pickers";
 import { newerSaved } from "./saved-scripts";
-import { SceneArranger } from "./scene-arranger";
+import { SceneArranger, SceneEditorView } from "./scene-arranger";
 import { ScriptPlayer } from "./script-player";
 import { ThumbnailEditor } from "./thumbnail-editor";
 import { clearBackup, readBackup, useAutosave, type SaveStatus } from "./use-autosave";
@@ -76,6 +76,7 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
   const [undo, setUndo] = useState<Undo | null>(null);
   const [limit, setLimit] = useState<string | null>(null);
   const [backup, setBackup] = useState<Doc | null>(null);
+  const [arranging, setArranging] = useState(false);
   const [previewAt, setPreviewAt] = useState<number | null>(null);
   const [leaving, setLeaving] = useState(false);
   const focusNext = useRef<string | null>(null);
@@ -294,21 +295,21 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
   const stillBlock = byBlock.get(selected?.id ?? scene.blocks.at(-1)?.id ?? "");
   const previousScene = scenes[sceneIndex - 1];
   const previousName = sceneIndex > 0 ? nameOfScene(scenes, sceneIndex - 1) : "";
-  const still = useMemo(
+  const canvas = useMemo(
     () =>
-      stillBlock ? (
-        <SceneArranger
-          key={scene.id}
-          block={stillBlock}
-          blockNumber={scene.blocks.findIndex((b) => b.id === stillBlock.blockId) + 1}
-          scene={scene}
-          previous={previousScene ? { name: previousName, scene: previousScene } : null}
-          catalog={catalog}
-          onEdit={arrange}
-        />
-      ) : null,
-    [stillBlock, scene, previousScene, previousName, catalog, arrange],
+      stillBlock
+        ? {
+            block: stillBlock,
+            blockNumber: scene.blocks.findIndex((b) => b.id === stillBlock.blockId) + 1,
+            scene,
+            previous: previousScene ? { name: previousName, scene: previousScene } : null,
+            catalog,
+            fontScale: settings.dialogueFontScale,
+          }
+        : null,
+    [stillBlock, scene, previousScene, previousName, catalog, settings.dialogueFontScale],
   );
+  const still = useMemo(() => (canvas ? <SceneArranger key={canvas.scene.id} {...canvas} onEdit={arrange} onEnlarge={() => setArranging(true)} /> : null), [canvas, arrange]);
   const starting = startingBackground(shown.content, sceneIndex, catalog);
 
   const play = async () => {
@@ -427,7 +428,7 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
         </div>
       </Panel>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] 2xl:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
         <div className="min-w-0">
           <nav aria-label="Scenes" className="mb-4 flex items-center gap-2 overflow-x-auto pb-1.5" data-testid="scene-tabs">
             {scenes.map((s, i) => (
@@ -462,6 +463,10 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
             onChange={(change) => editScene(scene.id, change)}
             onMove={(by) => editScenes((all) => moved(all, sceneIndex, sceneIndex + by))}
             onPreview={() => openPreview(scene.blocks[0]?.id ?? null)}
+            onArrange={() => {
+              setSelectedId((id) => (scene.blocks.some((b) => b.id === id) ? id : (scene.blocks[0]?.id ?? null)));
+              setArranging(true);
+            }}
             onDuplicate={() => {
               if (!roomFor(scene.blocks.length, 1)) return;
               const copy = copyScene({ ...scene, name: nameOfScene(scenes, sceneIndex) });
@@ -597,6 +602,19 @@ export function ScriptEditor({ script, assets, settings }: { script: Script; ass
         </div>
       )}
 
+      {arranging && canvas && (
+        <SceneEditorView
+          key={canvas.scene.id}
+          {...canvas}
+          onEdit={arrange}
+          covered={previewAt !== null}
+          sceneName={nameOfScene(scenes, sceneIndex)}
+          onStep={setSelectedId}
+          onPlay={() => openPreview(canvas.block.blockId)}
+          onClose={() => setArranging(false)}
+        />
+      )}
+
       {previewAt !== null && (
         <PreviewOverlay
           doc={doc}
@@ -645,14 +663,17 @@ function restoreArrangement(s: ScriptScene, before: ScriptScene): ScriptScene {
     void [_l, _p];
     return { ...(rest as T), ...(then.layout ? { layout: then.layout } : {}), ...(then.pictures ? { pictures: then.pictures } : {}) };
   };
+  const { layers: _y, ...scene } = back(s, before);
+  void _y;
   return {
-    ...back(s, before),
+    ...scene,
+    ...(before.layers ? { layers: before.layers } : {}),
     blocks: s.blocks.map((b) => {
       const old = was.get(b.id);
       if (!old) return b;
-      const { illustrationId: _i, onScreen: _o, ...rest } = back(b, old);
-      void [_i, _o];
-      return { ...rest, ...(old.illustrationId ? { illustrationId: old.illustrationId } : {}), ...(old.onScreen ? { onScreen: old.onScreen } : {}) };
+      const { illustrationId: _i, onScreen: _o, leaves: _v, ...rest } = back(b, old);
+      void [_i, _o, _v];
+      return { ...rest, ...(old.illustrationId ? { illustrationId: old.illustrationId } : {}), ...(old.onScreen ? { onScreen: old.onScreen } : {}), ...(old.leaves ? { leaves: old.leaves } : {}) };
     }),
   };
 }
@@ -677,6 +698,7 @@ function SceneHeader({
   onChange,
   onMove,
   onPreview,
+  onArrange,
   onDuplicate,
   onDelete,
 }: {
@@ -689,6 +711,7 @@ function SceneHeader({
   onChange: (change: (s: ScriptScene) => ScriptScene) => void;
   onMove: (by: -1 | 1) => void;
   onPreview: () => void;
+  onArrange: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
 }) {
@@ -706,7 +729,7 @@ function SceneHeader({
           onChange={(e) => onChange((s) => ({ ...s, name: e.target.value }))}
           className="h-10 min-w-0 flex-1 basis-40 font-display text-base"
         />
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <Button variant="ghost" size="sm" className="px-2.5" onClick={() => onMove(-1)} disabled={index === 0} aria-label="Move scene earlier" title="Move scene earlier" icon={<ArrowLeft className={icon} />} />
           <Button variant="ghost" size="sm" className="px-2.5" onClick={() => onMove(1)} disabled={index === total - 1} aria-label="Move scene later" title="Move scene later" icon={<ArrowRight className={icon} />} />
           <Button variant="ghost" size="sm" className="px-2.5" onClick={onDuplicate} aria-label="Duplicate scene" title="Duplicate scene" icon={<Copy className={icon} />} />
@@ -723,6 +746,9 @@ function SceneHeader({
           >
             {null}
           </ConfirmButton>
+          <Button size="sm" icon={<Move className={icon} />} onClick={onArrange} disabled={!scene.blocks.length}>
+            Edit scene
+          </Button>
           <Button variant="secondary" size="sm" icon={<Eye className={icon} />} onClick={onPreview} disabled={!scene.blocks.length}>
             Preview scene
           </Button>

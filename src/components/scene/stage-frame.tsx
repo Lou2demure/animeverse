@@ -19,6 +19,9 @@ export type FrameSprite = {
   ghost?: boolean;
   /** Drawn above the others (the speaker). Left out: everyone who isn't a ghost. */
   front?: boolean;
+  layer?: number;
+  /** Someone else is speaking. */
+  dimmed?: boolean;
 };
 
 /**
@@ -38,6 +41,8 @@ export function StageFrame({
   illustration,
   pictures = [],
   still = false,
+  fadeDialogue = false,
+  fontScale = 1,
   className,
 }: {
   background: string | null;
@@ -54,6 +59,10 @@ export function StageFrame({
   pictures?: StagePicture[];
   /** Sprites jump instead of gliding (while they are being dragged). */
   still?: boolean;
+  /** Makes the dialogue box see-through, to work on what is under it. */
+  fadeDialogue?: boolean;
+  /** The reader's text size setting, as in the player. */
+  fontScale?: number;
   className?: string;
 }) {
   return (
@@ -62,7 +71,8 @@ export function StageFrame({
         <SceneBackdrop preset="twilight" petals={0} />
         {background && <AssetImage src={background} alt="" loading="eager" className="absolute inset-0 h-full w-full" fallback={<span />} />}
         <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/40 to-transparent" />
-        <PictureLayer pictures={pictures} behind />
+        <div className="pointer-events-none absolute inset-0 isolate z-[1]">
+        <PictureLayer pictures={pictures} />
         {sprites.map((s) => (
           <StageSprite
             key={s.key}
@@ -71,6 +81,8 @@ export function StageFrame({
             hasAlpha={s.hasAlpha}
             placement={s.placement}
             front={s.front ?? !s.ghost}
+            layer={s.layer}
+            dimmed={s.dimmed}
             still={still}
             className={s.ghost ? "opacity-40 grayscale-[0.4]" : undefined}
             data-testid={s.ghost ? "frame-ghost" : "frame-sprite"}
@@ -78,7 +90,7 @@ export function StageFrame({
             data-y={Math.round(s.placement.y)}
           />
         ))}
-        <PictureLayer pictures={pictures} />
+        </div>
         {illustration && (
           <div className="absolute inset-0 z-[6] bg-black/90">
             <AssetImage src={illustration} alt="" fit="contain" loading="eager" className="h-full w-full" fallback={<span />} />
@@ -87,8 +99,8 @@ export function StageFrame({
       </div>
       {showDialogue && (
         <div
-          className="pointer-events-none absolute inset-x-[2.5%] bottom-[3%] z-10"
-          style={{ fontSize: "clamp(7px, 1.7cqw, 24px)" }}
+          className={cn("pointer-events-none absolute inset-x-[2.5%] bottom-[3%] z-10 transition-opacity", fadeDialogue && "opacity-30")}
+          style={{ fontSize: `calc(clamp(5px, 1.7cqw, 24px) * ${fontScale})` }}
           aria-hidden
         >
           <DialogueBox kind={kind} speaker={speaker} nameColor={nameColor} theme={theme} showCaret={false}>

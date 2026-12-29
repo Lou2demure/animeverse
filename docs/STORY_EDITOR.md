@@ -19,9 +19,13 @@ Since 2026-12-23 stories are written by hand. There is no AI storyteller: writin
 
 The scene next to the script can be edited by hand, like pictures in a presentation (`src/components/scripts/scene-arranger.tsx`; the arithmetic and the script changes are pure functions in `src/lib/scripts/arrange.ts`).
 
-- Select a character or illustration, drag it anywhere, pull a corner to resize it. Arrow keys move (Shift: bigger steps), + and − resize, Escape deselects. On touch screens the first tap selects, so swiping still scrolls the page. Clicking a selected item picks what lies underneath it. **Arrange in a larger view** opens the same thing big.
+- Select a character or illustration, drag it anywhere, pull a corner to resize it. Arrow keys move (Shift: bigger steps), + and − resize, Escape deselects. On touch screens the first tap selects, so swiping still scrolls the page. Clicking a selected item picks what lies underneath it.
+- **Edit scene** opens the same canvas full size (`SceneEditorView`), block by block. It is drawn from the same `compileScript` output, with the same sprite, picture and dialogue box components as the player. The dialogue box never takes clicks, fades while something is dragged and can be hidden.
+- The toolbar under the scene appears with a selection: replace image, smaller, larger, reset, backward, forward, duplicate, delete.
+- **Layers** (`scene.layers`, ids back to front) belong to the scene. Until they are changed, the speaker is in front of the other characters and illustrations are in front of everyone. Once changed, the order stays whoever speaks.
+- **Deleting a character** takes them off screen from that block on (`block.leaves`), even if they speak; their lines stay, and *Bring back* undoes it. **Duplicating a character** makes a still copy (a picture with `characterId`), because a character is on screen only once.
 - **Characters** have one place and size per scene (`scene.layout`). *Move from block N on* stores a move on that block instead (`block.layout`), which lasts until the scene ends or a later block moves them again. Changing the expression never moves anyone. A new scene starts with the default places; a button copies the places the previous scene ended with, and duplicating a scene keeps them. **Reset** goes back to the default.
-- **Illustrations** (`pictures` on a scene or block) show for the whole scene, from a block on (`stays`), or with one block; in front of or behind the characters. They keep the artwork's proportions unless the lock is opened, which stores a `ratio`.
+- **Illustrations** (`pictures` on a scene or block) show for the whole scene, from a block on (`stays`), or with one block; on any layer. They keep the artwork's proportions unless the lock is opened, which stores a `ratio`.
 - Backgrounds and full-screen illustrations (`illustrationId`) fill the scene and can't be dragged. **Make it movable** turns a full-screen illustration into one on the scene.
 - Everything is stored in % of the 16:9 stage, inside the script's JSON. All fields are optional, so older stories look the same as before and no migration was needed.
 

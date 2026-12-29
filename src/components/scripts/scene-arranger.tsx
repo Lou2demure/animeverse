@@ -2,18 +2,23 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { BringToFront, Check, Copy, ImagePlus, Lock, LockOpen, Maximize2, Minus, Move, Plus, RefreshCw, RotateCcw, SendToBack, Trash2 } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, Check, ChevronLeft, ChevronRight, ClipboardPaste, CopyPlus, Eye, EyeOff, ImagePlus, Lock, LockOpen, Maximize2, Minus, Move, Play, Plus, RefreshCw, RotateCcw, Trash2, Users, X } from "lucide-react";
 import { StageFrame } from "@/components/scene/stage-frame";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import {
   addPicture,
   boxOfPlacement,
+  bringBack,
   copyArrangement,
+  duplicatePicture,
   finalLayout,
   findPicture,
   isArranged,
   moveBox,
+  moveLayer,
   pictureGeometry,
+  pictureOfCharacter,
   PICTURE_HEIGHT,
   placeCharacter,
   placeForWholeScene,
@@ -24,20 +29,23 @@ import {
   resizeBox,
   roomForPicture,
   scaleBox,
+  setCharacterImage,
   setPictureSpan,
   SPRITE_HEIGHT,
+  takeOffScreen,
   updatePicture,
   widthOf,
+  withOnScreen,
   type Box,
   type Corner,
   type PictureSpan,
 } from "@/lib/scripts/arrange";
-import type { CompiledBlock } from "@/lib/scripts/compile";
-import { MAX_PICTURES, newPicture, type ScriptScene } from "@/lib/scripts/format";
+import { defaultImage, type CompiledBlock } from "@/lib/scripts/compile";
+import { MAX_PICTURES, newPicture, PICTURE_START, type ScriptScene } from "@/lib/scripts/format";
 import { cn } from "@/lib/utils/cn";
 import type { VisualCatalog } from "@/lib/visuals/catalog";
 import { placeExactly } from "@/lib/visuals/display";
-import { IllustrationPicker } from "./pickers";
+import { IllustrationPicker, ImageStrip, OnScreenPicker } from "./pickers";
 
 const CORNERS: (Corner & { name: string; cursor: string })[] = [
   { x: -1, y: -1, name: "top-left", cursor: "cursor-nwse-resize" },
@@ -66,24 +74,31 @@ type Props = {
   catalog: VisualCatalog;
   /** Changes the scene. With a message, the change can be undone from a notice. */
   onEdit: (change: (s: ScriptScene) => ScriptScene, undoLabel?: string) => void;
+  /** The reader's text size setting, so the dialogue box is as big as in the player. */
+  fontScale: number;
 };
 
 /**
- * The scene preview you can arrange by hand: click a character or an
- * illustration, drag it anywhere, pull a corner to resize it. Drawn with the
- * same renderer as the player, so it shows exactly what readers will see.
+ * The scene, full size: the same picture the player shows, with every
+ * character and illustration on it ready to be moved. Goes through the scene
+ * block by block, so one place is enough to arrange all of it.
  */
-export function SceneArranger(props: Props) {
-  const [large, setLarge] = useState(false);
-  return (
-    <>
-      <Arranger {...props} onEnlarge={() => setLarge(true)} />
-      {large && <LargeView {...props} onClose={() => setLarge(false)} />}
-    </>
-  );
-}
-
-function LargeView({ onClose, ...props }: Props & { onClose: () => void }) {
+export function SceneEditorView({
+  sceneName,
+  onStep,
+  onPlay,
+  onClose,
+  covered,
+  ...props
+}: Props & {
+  /** The live preview is open on top; Escape belongs to it. */
+  covered: boolean;
+  sceneName: string;
+  /** Shows another block of the scene. */
+  onStep: (blockId: string) => void;
+  onPlay: () => void;
+  onClose: () => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const before = document.body.style.overflow;
@@ -95,38 +110,75 @@ function LargeView({ onClose, ...props }: Props & { onClose: () => void }) {
       focused?.focus({ preventScroll: true });
     };
   }, []);
+  // On the window, because focus can be anywhere (a button that was just used may be gone).
+  const latest = useRef({ onClose, covered });
+  useEffect(() => {
+    latest.current = { onClose, covered };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // Escape inside a picker closes only the picker; with something selected it only deselects.
+      if (e.key === "Escape" && !e.defaultPrevented && !latest.current.covered && !(e.target as HTMLElement).closest?.("dialog")) latest.current.onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const { scene, blockNumber } = props;
+  const step = (by: 1 | -1) => {
+    const b = scene.blocks[blockNumber - 1 + by];
+    if (b) onStep(b.id);
+  };
   return createPortal(
     <div
       ref={ref}
       role="dialog"
       aria-modal="true"
-      aria-label="Arrange the scene"
+      aria-label="Scene editor"
       tabIndex={-1}
-      onKeyDown={(e) => {
-        // Escape inside a picker closes only the picker; on a selected item it only deselects.
-        if (e.key === "Escape" && !e.defaultPrevented && !(e.target as HTMLElement).closest("dialog")) onClose();
-      }}
-      className="fixed inset-0 z-50 overflow-y-auto bg-bg px-4 py-4 focus:outline-none sm:px-8"
-      data-testid="arranger-large"
+      className="fixed inset-0 z-50 overflow-y-auto bg-bg px-4 py-3 focus:outline-none sm:px-6"
+      data-testid="scene-editor"
     >
-      <div className="mx-auto w-[min(100%,calc((100dvh-15rem)*16/9))] min-w-0 max-sm:w-full">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="font-display text-lg font-semibold text-ink">Arrange the scene</h2>
+      {/* As big as fits with the toolbar in view; on a phone on its side the scene comes first. */}
+      <div className="mx-auto w-full min-w-0 sm:w-[min(100%,calc((100dvh-13.5rem)*16/9))] [@media(max-height:500px)]:!w-[min(100%,calc((100dvh-4.5rem)*16/9))]">
+        <div className="mb-3 flex items-center gap-1.5 sm:gap-2">
+          <h2 className="min-w-0 flex-1 truncate font-display text-lg font-semibold text-ink">{sceneName}</h2>
+          <div className="flex items-center text-xs tabular-nums text-ink-muted">
+            <Tool label="Previous block" disabled={blockNumber <= 1} onClick={() => step(-1)}>
+              <ChevronLeft className="h-4 w-4" />
+            </Tool>
+            <span data-testid="scene-editor-block">
+              <span className="max-sm:sr-only">Block </span>
+              {blockNumber} of {scene.blocks.length}
+            </span>
+            <Tool label="Next block" disabled={blockNumber >= scene.blocks.length} onClick={() => step(1)}>
+              <ChevronRight className="h-4 w-4" />
+            </Tool>
+          </div>
+          <Tool label="Play from here" onClick={onPlay}>
+            <Play className="h-4 w-4" />
+          </Tool>
           <Button size="sm" icon={<Check className="h-4 w-4" />} onClick={onClose}>
             Done
           </Button>
         </div>
-        <Arranger {...props} />
+        <SceneArranger {...props} />
       </div>
     </div>,
     document.body,
   );
 }
 
-function Arranger({ block, blockNumber, scene, previous, catalog, onEdit, onEnlarge }: Props & { onEnlarge?: () => void }) {
+/**
+ * The scene as a canvas: click a character or an illustration, drag it
+ * anywhere, pull a corner to resize it. Drawn from the same compiled scene
+ * and with the same pieces as the player, so it shows what readers will see.
+ */
+export function SceneArranger({ block, blockNumber, scene, previous, catalog, onEdit, fontScale, onEnlarge }: Props & { onEnlarge?: () => void }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [picking, setPicking] = useState<"add" | "replace" | null>(null);
+  const [picking, setPicking] = useState<"add" | "replace" | "who" | null>(null);
+  const roomy = !onEnlarge;
+  const [showBox, setShowBox] = useState(true);
   const gesture = useRef<Gesture | null>(null);
   const stage = useRef<HTMLDivElement>(null);
 
@@ -140,16 +192,18 @@ function Arranger({ block, blockNumber, scene, previous, catalog, onEdit, onEnla
     ...characters.map((c): Item => {
       const key = `character:${c.characterId}`;
       const aspect = c.image ? (aspects[c.image.src] ?? 0.5) : NO_ART_ASPECT;
-      return { key, id: c.characterId, kind: "character", name: c.name, box: boxFor(key, boxOfPlacement(c.placement, aspect)), stretched: false, layer: c.characterId === speakerId ? 3 : 2 };
+      return { key, id: c.characterId, kind: "character", name: c.name, box: boxFor(key, boxOfPlacement(c.placement, aspect)), stretched: false, layer: c.layer ?? 0 };
     }),
     ...pictures.map((p): Item => {
       const key = `picture:${p.id}`;
       const box = { cx: p.x, cy: p.y, h: p.height, aspect: p.ratio ?? aspects[p.src] ?? 1 };
-      return { key, id: p.id, kind: "picture", name: p.name, box: boxFor(key, box), stretched: p.ratio !== null, layer: p.behind ? 1 : 4 };
+      return { key, id: p.id, kind: "picture", name: p.name, box: boxFor(key, box), stretched: p.ratio !== null, layer: p.layer ?? 0 };
     }),
   ];
   const selected = illustration ? null : (items.find((i) => i.key === selectedKey) ?? null);
   const boxOf = new Map(items.map((i) => [i.key, i.box]));
+  /** Back to front. */
+  const stack = items.toSorted((a, b) => a.layer - b.layer).map((i) => i.id);
 
   // ---- writing a change ----------------------------------------------------
   const limitsOf = (item: Item) => (item.kind === "character" ? SPRITE_HEIGHT : PICTURE_HEIGHT);
@@ -160,7 +214,31 @@ function Arranger({ block, blockNumber, scene, previous, catalog, onEdit, onEnla
     else onEdit((s) => updatePicture(s, item.id, pictureGeometry(box, item.stretched)));
   };
   const resizeBy = (item: Item, factor: number) => commit(item, scaleBox(item.box, factor, limitsOf(item), item.kind === "character" ? "feet" : "centre"));
-  const remove = (item: Item) => onEdit((s) => removePicture(s, item.id), `${item.name} removed from the scene.`);
+  const isSpeaker = (item: Item) => item.kind === "character" && item.id === speakerId;
+  const remove = (item: Item) => {
+    if (item.kind === "picture") onEdit((s) => removePicture(s, item.id), `${item.name} removed from the scene.`);
+    else onEdit((s) => takeOffScreen(s, block.blockId, item.id), `${item.name} is off screen from block ${blockNumber} on.${isSpeaker(item) ? " Their lines stay." : ""}`);
+    setSelectedKey(null);
+  };
+  const copyRoom = (item: Item) => {
+    const from = item.kind === "picture" ? findPicture(scene, item.id) : null;
+    return roomForPicture(scene, from?.span ?? "onward", from?.blockId ?? block.blockId);
+  };
+  const duplicate = (item: Item) => {
+    if (!copyRoom(item)) return;
+    if (item.kind === "picture") {
+      const id = crypto.randomUUID();
+      onEdit((s) => duplicatePicture(s, item.id, id));
+      setSelectedKey(`picture:${id}`);
+      return;
+    }
+    const image = characters.find((c) => c.characterId === item.id)?.image;
+    if (!image) return;
+    const p = pictureOfCharacter(item.id, image.id, item.box);
+    onEdit((s) => addPicture(s, p, "onward", block.blockId));
+    setSelectedKey(`picture:${p.id}`);
+  };
+  const layer = (item: Item, by: 1 | -1) => onEdit((s) => moveLayer(s, stack, item.id, by));
 
   // ---- pointer: mouse, pen and touch -----------------------------------------
   const focusItem = (key: string) => stage.current?.querySelector<HTMLElement>(`[data-item="${key}"]`)?.focus({ preventScroll: true });
@@ -220,7 +298,9 @@ function Arranger({ block, blockNumber, scene, previous, catalog, onEdit, onEnla
     if (by[e.key]) commit(item, moveBox(item.box, ...by[e.key]));
     else if (e.key === "+" || e.key === "=") resizeBy(item, SIZE_STEP);
     else if (e.key === "-" || e.key === "_") resizeBy(item, 1 / SIZE_STEP);
-    else if ((e.key === "Delete" || e.key === "Backspace") && item.kind === "picture") remove(item);
+    else if (e.key === "Delete" || e.key === "Backspace") remove(item);
+    else if (e.key === "]") layer(item, 1);
+    else if (e.key === "[") layer(item, -1);
     else if (e.key === "Escape") {
       setSelectedKey(null);
       (e.currentTarget as HTMLElement).blur();
@@ -231,7 +311,7 @@ function Arranger({ block, blockNumber, scene, previous, catalog, onEdit, onEnla
   // ---- illustrations -------------------------------------------------------
   const place = (illustrationId: string) => {
     if (picking === "replace" && selected?.kind === "picture") {
-      onEdit((s) => updatePicture(s, selected.id, { illustrationId, ratio: undefined }));
+      onEdit((s) => updatePicture(s, selected.id, { illustrationId, characterId: undefined, ratio: undefined }));
       return;
     }
     const p = newPicture(illustrationId);
@@ -263,10 +343,37 @@ function Arranger({ block, blockNumber, scene, previous, catalog, onEdit, onEnla
     setSelectedKey(`picture:${p.id}`);
   };
   const home = selected?.kind === "picture" ? findPicture(scene, selected.id) : null;
+  const characterOf = (id: string) => catalog.characters.find((c) => c.id === id);
+  /** Characters, and copies of them, are replaced with another image of the same character. */
+  const replaceable = (() => {
+    if (!selected) return null;
+    if (selected.kind === "picture") {
+      const character = home?.picture.characterId ? characterOf(home.picture.characterId) : undefined;
+      if (!home || !character) return null;
+      return { character, value: home.picture.illustrationId, onPick: (id: string | undefined) => onEdit((s) => updatePicture(s, selected.id, { illustrationId: id ?? defaultImage(character.images)?.id ?? home.picture.illustrationId, ratio: undefined })) };
+    }
+    const character = characterOf(selected.id);
+    if (!character) return null;
+    const written = scene.blocks.find((b) => b.id === block.blockId);
+    const now = characters.map((c) => ({ characterId: c.characterId, imageId: c.image?.id ?? null }));
+    return {
+      character,
+      value: isSpeaker(selected) ? written?.imageId : now.find((c) => c.characterId === selected.id)?.imageId ?? undefined,
+      onPick: (id: string | undefined) => onEdit((s) => setCharacterImage(s, block.blockId, selected.id, id, now)),
+    };
+  })();
   const canCopy = !!previous && Object.keys(finalLayout(previous.scene)).length > 0;
 
   return (
-    <div className="grid min-w-0 gap-3" data-testid="arranger">
+    <div
+      className="grid min-w-0 gap-3"
+      data-testid="arranger"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.defaultPrevented || !selected || (e.target as HTMLElement).closest("dialog")) return;
+        setSelectedKey(null);
+        e.preventDefault();
+      }}
+    >
       <div className="relative">
         <StageFrame
           background={block.stage.background.src}
@@ -278,7 +385,8 @@ function Arranger({ block, blockNumber, scene, previous, catalog, onEdit, onEnla
               src: c.image?.src ?? null,
               hasAlpha: c.image?.hasAlpha,
               placement: box ? placeExactly(placementOfBox(box)) : c.placement,
-              front: c.characterId === speakerId,
+              layer: c.layer,
+              dimmed: !!speakerId && c.characterId !== speakerId,
             };
           })}
           pictures={pictures.map((p) => {
@@ -292,6 +400,9 @@ function Arranger({ block, blockNumber, scene, previous, catalog, onEdit, onEnla
           nameColor={block.look.nameColor}
           theme={block.look.theme}
           line={block.line.content || "…"}
+          showDialogue={showBox}
+          fadeDialogue={!!draft && !draft.until}
+          fontScale={fontScale}
         />
 
         {/* Everything that can be grabbed, over the drawing and its dialogue box. */}
@@ -326,7 +437,7 @@ function Arranger({ block, blockNumber, scene, previous, catalog, onEdit, onEnla
                       "absolute -translate-x-1/2 -translate-y-1/2 rounded-md outline-none transition-shadow",
                       on ? "cursor-move touch-none shadow-[inset_0_0_0_2px_var(--accent),inset_0_0_0_3px_rgb(255_255_255/0.75)]" : "cursor-grab touch-pan-y hover:shadow-[inset_0_0_0_2px_rgb(255_255_255/0.7)]",
                     )}
-                    style={{ left: `${item.box.cx}%`, top: `${item.box.cy}%`, width: `${widthOf(item.box)}%`, height: `${item.box.h}%`, zIndex: on ? 9 : item.layer }}
+                    style={{ left: `${item.box.cx}%`, top: `${item.box.cy}%`, width: `${widthOf(item.box)}%`, height: `${item.box.h}%`, zIndex: on ? 999 : item.layer }}
                   />
                 );
               })}
@@ -361,73 +472,79 @@ function Arranger({ block, blockNumber, scene, previous, catalog, onEdit, onEnla
       </div>
 
       {selected ? (
-        <div className="grid gap-2 rounded-2xl border border-accent/40 bg-accent-soft/40 p-2.5" data-testid="arrange-toolbar">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <p className="min-w-0 flex-1 truncate pl-1 text-sm font-medium text-ink">{selected.name}</p>
+        <div className="grid gap-1.5 rounded-2xl border border-accent/40 bg-accent-soft/40 p-2" data-testid="arrange-toolbar" role="toolbar" aria-label={`${selected.name}`}>
+          <div className="flex items-center justify-between sm:justify-start sm:gap-0.5">
+            <Tool label="Replace image" text={roomy && "Replace"} disabled={selected.kind === "character" && !characterOf(selected.id)?.images.length} onClick={() => setPicking("replace")}>
+              <RefreshCw className="h-4 w-4" />
+            </Tool>
             <Tool label="Smaller" onClick={() => resizeBy(selected, 1 / SIZE_STEP)}>
               <Minus className="h-4 w-4" />
             </Tool>
-            <span className="w-11 text-center text-xs tabular-nums text-ink-muted" title="Height, compared to the scene" data-testid="arrange-size">
+            <span className="hidden w-10 text-center text-xs tabular-nums text-ink-muted sm:block" title="Height, compared to the scene">
               {Math.round(selected.box.h)}%
             </span>
             <Tool label="Larger" onClick={() => resizeBy(selected, SIZE_STEP)}>
               <Plus className="h-4 w-4" />
             </Tool>
+            <Tool
+              label="Reset position and size" text={roomy && "Reset"}
+              disabled={selected.kind === "character" && !isArranged(scene, selected.id)}
+              onClick={() =>
+                onEdit((s) => (selected.kind === "character" ? resetCharacter(s, selected.id) : updatePicture(s, selected.id, { ...PICTURE_START, ratio: undefined })), `${selected.name} is back at the default position and size.`)
+              }
+            >
+              <RotateCcw className="h-4 w-4" />
+            </Tool>
+            <Tool label="Send backward" text={roomy && "Backward"} disabled={stack[0] === selected.id} onClick={() => layer(selected, -1)}>
+              <ArrowDownToLine className="h-4 w-4" />
+            </Tool>
+            <Tool label="Bring forward" text={roomy && "Forward"} disabled={stack.at(-1) === selected.id} onClick={() => layer(selected, 1)}>
+              <ArrowUpToLine className="h-4 w-4" />
+            </Tool>
+            <Tool label="Duplicate" text={roomy && "Duplicate"} disabled={!copyRoom(selected) || (selected.kind === "character" && !characters.find((c) => c.characterId === selected.id)?.image)} onClick={() => duplicate(selected)}>
+              <CopyPlus className="h-4 w-4" />
+            </Tool>
+            <Tool label={selected.kind === "character" ? `Take off screen from block ${blockNumber} on` : "Delete"} text={roomy && "Delete"} onClick={() => remove(selected)}>
+              <Trash2 className="h-4 w-4" />
+            </Tool>
+            <span className="hidden flex-1 sm:block" />
+            <Tool label="Deselect" onClick={() => setSelectedKey(null)}>
+              <X className="h-4 w-4" />
+            </Tool>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <p className="min-w-0 max-w-[40%] shrink-0 truncate pl-1.5 text-sm font-medium text-ink">{selected.name}</p>
             {selected.kind === "character" ? (
-              <Tool
-                label="Reset position and size"
-                disabled={!isArranged(scene, selected.id)}
-                onClick={() => onEdit((s) => resetCharacter(s, selected.id), `${selected.name} is back at the default position and size.`)}
-              >
-                <RotateCcw className="h-4 w-4" />
-              </Tool>
+              <CharacterSpan item={selected} scene={scene} blockId={block.blockId} blockNumber={blockNumber} onEdit={onEdit} />
             ) : (
               home && (
                 <>
-                  <Tool label="Reset position and size" onClick={() => onEdit((s) => updatePicture(s, selected.id, { x: 50, y: 40, height: 50, ratio: undefined }), `${selected.name} is back at the default position and size.`)}>
-                    <RotateCcw className="h-4 w-4" />
-                  </Tool>
-                  <Tool label={home.picture.behind ? "Bring in front of the characters" : "Send behind the characters"} onClick={() => onEdit((s) => updatePicture(s, selected.id, { behind: !home.picture.behind }))}>
-                    {home.picture.behind ? <BringToFront className="h-4 w-4" /> : <SendToBack className="h-4 w-4" />}
-                  </Tool>
+                  <Span
+                    label={`How long ${selected.name} shows`}
+                    value={home.span}
+                    options={[
+                      ["scene", "Shows for the whole scene"],
+                      ["onward", `Shows from block ${home.blockId ? numberOf(scene, home.blockId) : blockNumber} on`],
+                      ["block", `Shows only with block ${home.blockId ? numberOf(scene, home.blockId) : blockNumber}`],
+                    ]}
+                    onChange={(v) => onEdit((s) => setPictureSpan(s, selected.id, v as PictureSpan, home.blockId ?? block.blockId))}
+                  />
                   <Tool
                     label={selected.stretched ? "Restore the original proportions" : "Unlock proportions (allows stretching)"}
                     onClick={() => onEdit((s) => updatePicture(s, selected.id, { ratio: selected.stretched ? undefined : pictureGeometry(selected.box, true).ratio }))}
                   >
                     {selected.stretched ? <LockOpen className="h-4 w-4 text-gold" /> : <Lock className="h-4 w-4" />}
                   </Tool>
-                  <Tool label="Replace the illustration" onClick={() => setPicking("replace")}>
-                    <RefreshCw className="h-4 w-4" />
-                  </Tool>
-                  <Tool label="Remove the illustration" onClick={() => remove(selected)}>
-                    <Trash2 className="h-4 w-4" />
-                  </Tool>
                 </>
               )
             )}
           </div>
-          {selected.kind === "character" ? (
-            <CharacterSpan item={selected} scene={scene} blockId={block.blockId} blockNumber={blockNumber} onEdit={onEdit} />
-          ) : (
-            home && (
-              <Span
-                label={`How long ${selected.name} shows`}
-                value={home.span}
-                options={[
-                  ["scene", "Shows for the whole scene"],
-                  ["onward", `Shows from block ${home.blockId ? numberOf(scene, home.blockId) : blockNumber} on`],
-                  ["block", `Shows only with block ${home.blockId ? numberOf(scene, home.blockId) : blockNumber}`],
-                ]}
-                onChange={(v) => onEdit((s) => setPictureSpan(s, selected.id, v as PictureSpan, home.blockId ?? block.blockId))}
-              />
-            )
-          )}
         </div>
       ) : (
         !illustration && (
           <p className="flex items-center gap-1.5 text-xs text-ink-muted">
             <Move className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
-            {items.length ? "Select a character or illustration, then drag it to move it or pull a corner to resize it." : "Characters show up here once they speak, ready to be moved."}
+            {items.length ? "Click a character or illustration to select it. Drag it to move it, pull a corner to resize it." : "Characters show up here once they speak, ready to be moved."}
           </p>
         )
       )}
@@ -445,32 +562,70 @@ function Arranger({ block, blockNumber, scene, previous, catalog, onEdit, onEnla
               {i.name}
             </button>
           ))}
+        {block.away.map((c) => (
+          <button
+            key={c.characterId}
+            type="button"
+            onClick={() => onEdit((s) => bringBack(s, c.characterId))}
+            title={`${c.name} was taken off the screen`}
+            className="inline-flex max-w-[12rem] items-center gap-1 rounded-full border border-dashed border-line-strong px-3 py-1 text-xs text-ink-muted transition hover:border-accent hover:text-ink"
+          >
+            <Plus className="h-3 w-3 shrink-0" aria-hidden />
+            <span className="truncate">Bring back {c.name}</span>
+          </button>
+        ))}
         <div className="ml-auto flex items-center">
-        {previous && canCopy && (
-          <Tool label={`Use the places from ${previous.name}`} onClick={() => onEdit((s) => copyArrangement(s, previous.scene), `Characters stand where ${previous.name} ends.`)}>
-            <Copy className="h-4 w-4" />
+          {previous && canCopy && (
+            <Tool label={`Use the places from ${previous.name}`} onClick={() => onEdit((s) => copyArrangement(s, previous.scene), `Characters stand where ${previous.name} ends.`)}>
+              <ClipboardPaste className="h-4 w-4" />
+            </Tool>
+          )}
+          <Tool label="Who is on screen" text={roomy && "Characters"} onClick={() => setPicking("who")}>
+            <Users className="h-4 w-4" />
           </Tool>
-        )}
-        <Button
-          size="sm"
-          variant="ghost"
-          className="px-2.5"
-          icon={<ImagePlus className="h-4 w-4" />}
-          disabled={!roomForPicture(scene, "scene", block.blockId)}
-          title={roomForPicture(scene, "scene", block.blockId) ? undefined : `A scene can hold ${MAX_PICTURES} illustrations`}
-          onClick={() => setPicking("add")}
-        >
-          Add illustration
-        </Button>
-        {onEnlarge && (
-          <Tool label="Arrange in a larger view" onClick={onEnlarge}>
-            <Maximize2 className="h-4 w-4" />
+          <Tool
+            label={roomForPicture(scene, "scene", block.blockId) ? "Add illustration" : `A scene can hold ${MAX_PICTURES} illustrations`}
+            text={roomy && "Add illustration"}
+            disabled={!roomForPicture(scene, "scene", block.blockId)}
+            onClick={() => setPicking("add")}
+          >
+            <ImagePlus className="h-4 w-4" />
           </Tool>
-        )}
+          <Tool label={showBox ? "Hide the dialogue box while arranging" : "Show the dialogue box"} onClick={() => setShowBox((v) => !v)}>
+            {showBox ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4 text-gold" />}
+          </Tool>
         </div>
       </div>
 
-      <IllustrationPicker open={picking !== null} onClose={() => setPicking(null)} catalog={catalog} onPlace={place} />
+      {onEnlarge && (
+        <Button size="sm" variant="secondary" icon={<Maximize2 className="h-3.5 w-3.5" />} onClick={onEnlarge}>
+          Open the full-size scene editor
+        </Button>
+      )}
+
+      <IllustrationPicker open={picking === "add" || (picking === "replace" && !replaceable)} onClose={() => setPicking(null)} catalog={catalog} onPlace={place} />
+      <Modal open={picking === "replace" && !!replaceable} onClose={() => setPicking(null)} title="Replace image" className="!w-[min(94vw,560px)]">
+        {replaceable && (
+          <div className="p-5">
+            <ImageStrip
+              character={replaceable.character}
+              value={replaceable.value}
+              onChange={(imageId) => {
+                replaceable.onPick(imageId);
+                setPicking(null);
+              }}
+            />
+          </div>
+        )}
+      </Modal>
+      <OnScreenPicker
+        open={picking === "who"}
+        onClose={() => setPicking(null)}
+        characters={catalog.characters}
+        current={block}
+        value={scene.blocks.find((b) => b.id === block.blockId)?.onScreen}
+        onPick={(onScreen) => onEdit((s) => ({ ...s, blocks: s.blocks.map((b) => (b.id === block.blockId ? withOnScreen(b, onScreen) : b)) }))}
+      />
     </div>
   );
 }
@@ -505,7 +660,7 @@ function Span({ label, value, options, onChange }: { label: string; value: strin
       aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="w-full cursor-pointer rounded-lg border border-line bg-bg-elevated/70 px-2.5 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
+      className="min-w-0 flex-1 cursor-pointer rounded-lg border border-line bg-bg-elevated/70 px-2.5 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
     >
       {options.map(([v, text]) => (
         <option key={v} value={v}>
@@ -516,7 +671,7 @@ function Span({ label, value, options, onChange }: { label: string; value: strin
   );
 }
 
-function Tool({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
+function Tool({ label, text, onClick, disabled, children }: { label: string; /** Shown next to the icon where there is room. */ text?: string | false; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
   return (
     <button
       type="button"
@@ -524,9 +679,10 @@ function Tool({ label, onClick, disabled, children }: { label: string; onClick: 
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="grid h-9 w-9 place-items-center rounded-lg text-ink-muted transition hover:bg-line hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent sm:h-8 sm:w-8"
+      className={cn("inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg text-xs text-ink-muted transition hover:bg-line hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent sm:h-8 sm:min-w-8", text && "lg:px-2")}
     >
       {children}
+      {text && <span className="hidden lg:inline">{text}</span>}
     </button>
   );
 }
