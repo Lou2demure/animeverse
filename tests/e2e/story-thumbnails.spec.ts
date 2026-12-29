@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import sharp from "sharp";
-import { addBlock, createCharacter, createScenario, enterDemo, readStory, waitSaved, writeStory } from "./helpers";
+import { addBlock, createCharacter, createStory, enterDemo, readStory, waitSaved } from "./helpers";
 
 /** The picture inside a cover, once it has really loaded. */
 async function shownImage(cover: Locator) {
@@ -30,8 +30,7 @@ test.describe("Story thumbnails", () => {
 
     await enterDemo(page, "Rin");
     await createCharacter(page, "Hikari");
-    await createScenario(page, "Seiran", ["Hikari"]);
-    const id = await writeStory(page);
+    const id = await createStory(page, "Seiran", ["Hikari"]);
     await expect(cover.getByTestId("cover-placeholder")).toBeVisible();
     await expect(editor.getByRole("button", { name: "Remove" })).toHaveCount(0);
     await addBlock(page, "Scene narration", "The bell rings.");
@@ -65,8 +64,6 @@ test.describe("Story thumbnails", () => {
     expect(await shownImage(card.getByTestId("story-cover"))).toBe(second);
     await page.goto(`/stories/${id}/edit`);
     expect(await shownImage(cover)).toBe(second);
-    await page.getByRole("link", { name: "Seiran" }).click();
-    expect(await shownImage(page.getByTestId("scenario-stories").getByTestId("story-cover"))).toBe(second);
 
     // A copy has its own picture; it survives the original losing its one.
     await page.goto("/stories");
@@ -103,8 +100,7 @@ test.describe("Story thumbnails", () => {
   test("another person can't set a thumbnail on your story", async ({ page, browser }) => {
     await enterDemo(page, "Rin");
     await createCharacter(page, "Hikari");
-    await createScenario(page, "Seiran", ["Hikari"]);
-    const id = await writeStory(page);
+    const id = await createStory(page, "Seiran", ["Hikari"]);
     const other = await (await browser.newContext()).newPage();
     await enterDemo(other, "Mallory");
     const buffer = await sharp({ create: { width: 40, height: 40, channels: 3, background: "#000" } }).png().toBuffer();

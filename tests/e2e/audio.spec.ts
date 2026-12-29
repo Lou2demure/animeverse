@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addBlock, clickOn, createCharacter, createScenario, enterDemo, waitSaved, writeStory } from "./helpers";
+import { addBlock, clickOn, createCharacter, createOlderStory, createStory, enterDemo, waitSaved } from "./helpers";
 
 /**
  * Phase 1 audio: the Audio library, scene music and environmental sounds,
@@ -129,55 +129,20 @@ test.describe("Phase 1: audio", () => {
     const rainId = await rowId(page, "Soft rain");
     const chimeId = await rowId(page, "chime");
 
-    // ================= Scene audio in the scenario editor =================
+    // ================= A story whose places have sound =================
     await page.goto("/characters/new");
     await page.getByLabel("Name", { exact: true }).fill("Hikari");
     await page.getByRole("button", { name: "Create character" }).click();
     await expect(page).toHaveURL(/tab=references/);
 
-    await page.goto("/scenarios/new");
-    await page.getByLabel("Title").fill("Rainy Gate");
-    await page.getByLabel("Story premise").fill("Two students keep meeting at the school gate.");
-    await page.getByRole("button", { name: /Protagonist/ }).click();
-    await page.getByRole("button", { name: /Play as myself/ }).click();
-    await page.getByRole("button", { name: /Cast/ }).click();
-    await page.getByRole("button", { name: /Hikari/ }).click();
-    await page.getByRole("button", { name: /Visuals/ }).click();
-
-    await page.getByRole("button", { name: "Add location" }).click();
-    await page.getByLabel("Location name").fill("Gate");
-    await page.getByRole("button", { name: "Add location" }).click();
-    await page.getByLabel("Location name").nth(1).fill("Library");
-
-    const toggles = page.getByTestId("scene-audio-toggle");
-    await toggles.nth(0).locator("summary").click();
-    await page.getByLabel("Music at Gate").selectOption("track");
-    await page.getByRole("combobox", { name: "Music track for Gate" }).selectOption(morningId);
-    await page.getByRole("button", { name: "Add environmental sound" }).first().click();
-    await page.getByRole("combobox", { name: "New environmental sound" }).selectOption(rainId);
-    await expect(page.getByTestId("ambience-row")).toHaveCount(1);
-
-    await toggles.nth(1).locator("summary").click();
-    await page.getByLabel("Music at Library").selectOption("track");
-    await page.getByRole("combobox", { name: "Music track for Library" }).selectOption(libraryId);
-    await expect(toggles.nth(0)).toContainText("morning theme");
-    await expect(toggles.nth(1)).toContainText("library theme");
-
-    await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
-    await page.reload();
-    await page.getByTestId("scene-audio-toggle").nth(0).locator("summary").click();
-    await expect(page.getByRole("combobox", { name: "Music track for Gate" })).toHaveValue(morningId);
-    await expect(page.getByTestId("ambience-row")).toHaveCount(1);
-
-    await page.getByRole("button", { name: "Next" }).click();
-    await page.getByLabel("Opening situation").fill("Rain at the gate; Hikari waits under an umbrella.");
-    await page.getByLabel(/Mark as ready/).check();
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
-    await page.getByRole("button", { name: "Done" }).click();
+    // A story from before scenes had their own sound: its places bring it.
+    const track = (assetId: string) => ({ mode: "track", assetId, loop: true, volume: 1 });
+    const storyId = await createOlderStory(page, "Rainy Gate", ["Hikari"], [
+      { name: "Gate", audio: { music: track(morningId), ambience: [{ assetId: rainId, loop: true, volume: 1 }] } },
+      { name: "Library", audio: { music: track(libraryId), ambience: [] } },
+    ]);
 
     // ================= Playing: music follows the script =================
-    const storyId = await writeStory(page);
     for (const t of ["Rain.", "More rain.", "Still raining."]) await addBlock(page, "Scene narration", t);
     await addBlock(page, "Character dialogue", "Let's go to the library.");
     await page.getByTestId("block").nth(3).getByRole("button", { name: "Change background" }).click();
@@ -317,13 +282,51 @@ test.describe("Phase 1: audio", () => {
   test("a story without audio plays silently with no sound prompt", async ({ page }) => {
     await enterDemo(page, "Sora");
     await createCharacter(page, "Hikari");
-    await createScenario(page, "Quiet Story", ["Hikari"]);
-    const id = await writeStory(page);
+    const id = await createStory(page, "Quiet Story", ["Hikari"]);
     await addBlock(page, "Scene narration", "A quiet morning.");
     await waitSaved(page);
     await page.goto(`/play/${id}`);
     await expect(page.getByTestId("audio-state")).toHaveAttribute("data-music", "");
     await expect(page.getByTestId("enable-sound")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Audio settings" })).toBeVisible();
+  });
+
+  test("music is chosen for a scene in the script editor and plays until another scene changes it", async ({ page }) => {
+    await enterDemo(page, "Mina");
+    await page.goto("/assets?tab=audio");
+    await chooseFiles(page, page.getByRole("button", { name: "Upload sounds" }), fixture("morning-theme.wav"));
+    await expect(page.getByTestId("audio-row")).toHaveCount(1);
+    const morning = await rowId(page, "morning theme");
+    const id = await createStory(page, "Bell");
+    await addBlock(page, "Scene narration", "One.");
+    const sound = page.getByTestId("scene-sound");
+    await sound.click();
+    const dialog = page.getByRole("dialog", { name: /^Music and sounds of/ });
+    await dialog.getByRole("radio", { name: /Choose for this scene/ }).click();
+    await dialog.getByLabel(/^Music at/).selectOption("track");
+    await dialog.getByLabel(/^Music track for/).selectOption(morning);
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(sound).toContainText("morning theme");
+    // The next scene carries on; the third one is silent
+    for (const text of ["Two.", "Three."]) {
+      await page.getByRole("button", { name: "Add scene" }).click();
+      await addBlock(page, "Scene narration", text);
+    }
+    await sound.click();
+    await dialog.getByRole("radio", { name: /Choose for this scene/ }).click();
+    await dialog.getByLabel(/^Music at/).selectOption("silence");
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await waitSaved(page);
+    await page.reload();
+    await expect(sound).toContainText("morning theme");
+
+    await page.goto(`/play/${id}?from=start`);
+    const state = page.getByTestId("audio-state");
+    await expect(state).toHaveAttribute("data-music", morning);
+    await clickOn(page);
+    await expect(state).toHaveAttribute("data-music", morning);
+    await expect.poll(async () => (await inspect(page))?.music?.paused).toBe(false);
+    await clickOn(page);
+    await expect(state).toHaveAttribute("data-music", "");
   });
 });

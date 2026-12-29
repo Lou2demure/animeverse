@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { AlertTriangle, ArrowDown, ArrowUp, Copy, Eye, GripVertical, ImageIcon, MessageCircle, Mic, Play, ScrollText, Sparkles, Trash2, UserRound, Users, X } from "lucide-react";
@@ -63,14 +63,63 @@ function same(a: Props, b: Props) {
     a.onAudioUploaded === b.onAudioUploaded &&
     a.actions === b.actions &&
     a.problems.join() === b.problems.join() &&
-    a.otherScenes.map((s) => s.id + s.name).join() === b.otherScenes.map((s) => s.id + s.name).join() &&
+    a.otherScenes === b.otherScenes &&
     // Only the open card shows the stage, so only it follows changes made in other blocks.
     (!a.selected || (a.compiled === b.compiled && a.still === b.still))
   );
 }
 
-export const BlockCard = memo(function BlockCard({ block, index, total, selected, catalog, castIds, names, playerName, compiled, problems, otherScenes, dialogueAudio, onAudioUploaded, actions, still }: Props) {
+/** Scenes with more blocks than this only draw the ones near the screen in full. */
+const DRAW_ALL_UP_TO = 40;
+const NEAR = "1200px 0px";
+const watching = new WeakMap<Element, (near: boolean, height: number) => void>();
+let observer: IntersectionObserver | null = null;
+function watch(el: Element, onChange: (near: boolean, height: number) => void) {
+  observer ??= new IntersectionObserver((entries) => entries.forEach((e) => watching.get(e.target)?.(e.isIntersecting, e.boundingClientRect.height)), { rootMargin: NEAR });
+  watching.set(el, onChange);
+  observer.observe(el);
+  return () => {
+    watching.delete(el);
+    observer?.unobserve(el);
+  };
+}
+
+/** A block of the script. In long scenes, blocks far from the screen are only their text, so that writing stays quick. */
+export const BlockCard = memo(function BlockCard(props: Props) {
+  const { block, index, total, selected } = props;
+  const [near, setNear] = useState(false);
+  const [height, setHeight] = useState(block.type === "dialogue" ? 210 : 140);
+  const watched = useCallback(
+    (el: HTMLLIElement) =>
+      watch(el, (isNear, h) => {
+        setNear(isNear);
+        if (!isNear && h) setHeight(h);
+      }),
+    [],
+  );
+  if (selected || near || total <= DRAW_ALL_UP_TO) return <FullCard {...props} watched={watched} />;
+  return (
+    <li ref={watched} style={{ height }} className="vn-panel flex gap-4 overflow-hidden rounded-2xl p-4 text-sm text-ink-muted" data-testid="block" data-type={block.type} data-block={block.id}>
+      <span className="text-[10px] tabular-nums text-ink-faint">{index + 1}</span>
+      <p className="min-w-0 whitespace-pre-wrap">{block.text}</p>
+    </li>
+  );
+}, same);
+
+function FullCard({ watched, block, index, total, selected, catalog, castIds, names, playerName, compiled, problems, otherScenes, dialogueAudio, onAudioUploaded, actions, still }: Props & { watched: (el: HTMLLIElement) => () => void }) {
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: block.id });
+  const row = useCallback(
+    (el: HTMLLIElement | null) => {
+      setNodeRef(el);
+      if (!el) return;
+      const stop = watched(el);
+      return () => {
+        stop();
+        setNodeRef(null);
+      };
+    },
+    [setNodeRef, watched],
+  );
   const [picker, setPicker] = useState<"background" | "stage" | "illustration" | null>(null);
   const [showStill, setShowStill] = useState(false);
   const Icon = BLOCK_ICON[block.type];
@@ -87,7 +136,7 @@ export const BlockCard = memo(function BlockCard({ block, index, total, selected
 
   return (
     <li
-      ref={setNodeRef}
+      ref={row}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn("scroll-mb-40 scroll-mt-32", isDragging && "relative z-20 opacity-80")}
       data-testid="block"
@@ -320,7 +369,7 @@ export const BlockCard = memo(function BlockCard({ block, index, total, selected
       />
     </li>
   );
-}, same);
+}
 
 /** Drops keys that were cleared, so a saved block only holds what was chosen. */
 function clean(b: ScriptBlock): ScriptBlock {

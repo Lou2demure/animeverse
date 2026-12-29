@@ -1,5 +1,7 @@
 # Development handoff
 
+> **2026-12-29:** Scenarios and Explore were removed from the app, and stories are created directly (see [STORY_EDITOR.md](STORY_EDITOR.md#scenarios)). Sections below that describe the scenario builder are history; its tables remain because older stories read them.
+
 Read this first when you pick up the project, then [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Product rules from Louis (do not compromise on these)

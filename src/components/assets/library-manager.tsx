@@ -305,7 +305,7 @@ function AssetDetails({
             title={`Delete this ${COPY[kind].noun}?`}
             body={
               usedIn.length
-                ? `It is used in ${usedIn.length} place${usedIn.length === 1 ? "" : "s"}. ${kind === "background" ? "Those locations fall back to another background." : "Those story triggers are removed."} The file is deleted permanently.`
+                ? `It is used in ${usedIn.length} place${usedIn.length === 1 ? "" : "s"}. ${kind === "background" ? "Those places fall back to another background." : "It disappears from them."} The file is deleted permanently.`
                 : "The file is deleted permanently. This can't be undone."
             }
             onConfirm={async () => {

@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSession } from "@/lib/auth/session";
 import { NotFoundError } from "@/lib/data/repository";
-import { uploadCharacterImage, replaceCharacterImage, uploadLibraryAsset, replaceLibraryAsset } from "@/lib/services/assets";
+import { uploadCharacterImage, replaceCharacterImage, uploadLibraryAsset, uploadSceneObject, replaceLibraryAsset } from "@/lib/services/assets";
 import { uploadStoryThumbnail } from "@/lib/services/story-thumbnails";
 import { toActionError } from "@/lib/utils/action-result";
 import { SlidingWindowLimiter } from "@/lib/ai/rate-limit";
@@ -12,14 +12,15 @@ import { SlidingWindowLimiter } from "@/lib/ai/rate-limit";
  * One upload endpoint for every user-uploaded image (multipart/form-data):
  *   file        the image (one per request; the browser downsizes large images
  *               first so requests stay under serverless body limits)
- *   target      "character" | "background" | "illustration" | "story" (its thumbnail, set or replaced)
+ *   target      "character" | "background" | "illustration" | "object" (put on a scene, outside the library) |
+ *               "story" (its thumbnail, set or replaced)
  *   characterId required when target is "character"
  *   storyId     required when target is "story"
  *   replaceId   optional: replace this image's file, keeping its details
  *   meta        optional JSON: category/expression/pose/... or name/category/...
  */
 const fieldsSchema = z.object({
-  target: z.enum(["character", "background", "illustration", "story"]),
+  target: z.enum(["character", "background", "illustration", "object", "story"]),
   characterId: z.uuid().optional(),
   storyId: z.uuid().optional(),
   replaceId: z.uuid().optional(),
@@ -76,6 +77,8 @@ export async function POST(request: Request) {
       result = { thumbnailPath: await uploadStoryThumbnail(session, storyId, file) };
       revalidatePath("/stories");
       revalidatePath("/home");
+    } else if (target === "object") {
+      result = await uploadSceneObject(session, file, typeof meta.name === "string" ? meta.name : undefined);
     } else if (replaceId) {
       await replaceLibraryAsset(session, target, replaceId, file);
     } else {

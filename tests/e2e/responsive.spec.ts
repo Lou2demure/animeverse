@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addBlock, createCharacter, createScenario, enterDemo, readStory, waitSaved, writeStory } from "./helpers";
+import { addBlock, createCharacter, createStory, enterDemo, readStory, waitSaved } from "./helpers";
 
 /** Fails if the page scrolls sideways (the classic phone layout bug). */
 async function expectNoSideScroll(page: Page, where: string) {
@@ -17,18 +17,16 @@ test.describe("Phone layout", () => {
 
     await enterDemo(page, "Sora");
 
-    for (const path of ["/home", "/characters", "/characters/new", "/scenarios", "/scenarios/new", "/stories", "/assets", "/explore", "/settings"]) {
+    for (const path of ["/home", "/characters", "/characters/new", "/stories", "/stories/new", "/assets", "/settings"]) {
       await page.goto(path);
       await expect(page.locator("main").first()).toBeVisible();
       await expectNoSideScroll(page, path);
     }
 
     await createCharacter(page, "Mio", true);
-    await createScenario(page, "Rainy Station", ["Mio"]);
-    await expectNoSideScroll(page, "scenario page");
 
     // ---- Write on the phone ----
-    const id = await writeStory(page);
+    const id = await createStory(page, "Rainy Station", ["Mio"]);
     await expectNoSideScroll(page, "empty editor");
     await addBlock(page, "Scene narration", "The last train has gone.");
     const mio = await addBlock(page, "Character dialogue", "Then we wait.", "Mio");

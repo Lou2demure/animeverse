@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addBlock, chooseFile, clickOn, createCharacter, createScenario, enterDemo, shownLine, waitSaved, writeStory } from "./helpers";
+import { addBlock, chooseFile, clickOn, createCharacter, createStory, enterDemo, shownLine, waitSaved } from "./helpers";
 
 /**
  * Dialogue audio: recordings and short voice clips the creator uploads for
@@ -51,8 +51,7 @@ test.describe("Dialogue audio on text blocks", () => {
     await expect(page.getByRole("checkbox", { name: "Dialogue audio on" })).toBeChecked();
     await expect(page.locator("#vol-dialogue")).toHaveValue("100");
 
-    await createScenario(page, "Morning", ["Kobato Hasegawa"]);
-    const storyId = await writeStory(page);
+    const storyId = await createStory(page, "Morning", ["Kobato Hasegawa"]);
 
     // ================= Editor: attach, preview, replace, remove =================
     const b1 = await addBlock(page, "Character dialogue", "Good morning! I've been waiting for you.", "Kobato Hasegawa");

@@ -24,7 +24,7 @@ src/
     (auth)/login, signup      sign-in (Supabase) or demo entry
     auth/callback             Supabase email-confirm / OAuth redirect
     (app)/                    signed-in area, wrapped in AppShell
-      home, characters, scenarios, stories, explore, settings
+      home, characters, stories, assets, settings
     api/health                public config summary (no secrets)
     api/files/[bucket]/[...key]  auth-gated private file serving (immutable caching)
     api/assets/upload         one upload endpoint for character art, backgrounds, illustrations
@@ -35,11 +35,10 @@ src/
     ui/        Button, Panel (VN window), Badge, Field/Input/Select/Toggle, EmptyState
     scene/     SceneBackdrop (procedural sky/skyline/petals), DialogueBox
     layout/    AppShell, SideNav, BottomNav, Logo, PageHeader
-    library/   Character/Scenario/Story cards
+    library/   Character/Story cards
     assets/    CharacterArt (slots + details dialog), LibraryManager (backgrounds, illustrations)
     scene/     VisualStage (resolved stage renderer)
     scripts/   ScriptEditor, BlockCard, pickers, autosave, ScriptPlayer
-    scenarios/ builder steps incl. scenario-visuals (locations, illustration triggers, stage preview)
   lib/
     config/env.ts             zod-validated env; demo-mode and provider resolution
     auth/                     demo-session cookie (HMAC), getSession/requireSession, server actions
@@ -93,7 +92,7 @@ The mock provider has one responder per task. It fails loudly (`not_configured`)
 
 All user content has `owner_id`, and RLS enforces `owner_id = auth.uid()`. Child rows use **composite foreign keys** `(parent_id, owner_id)`, so nobody can attach rows to another user's parent row.
 
-- **Authoring:** `characters`, `character_profiles` (personality, background, behaviour and default relationship as jsonb, no longer edited but kept, plus `extracted_visual_traits`, kept separate from the user's own text), `character_images` (category, label, description, extracted description), `protagonists`, `scenarios`, `scenario_characters` (role, relationship to the protagonist, presence at start), `scenario_character_relationships`, `world_facts`.
+- **Authoring:** `characters`, `character_profiles` (personality, background, behaviour and default relationship as jsonb, no longer edited but kept, plus `extracted_visual_traits`, kept separate from the user's own text), `character_images` (category, label, description, extracted description), `protagonists`, `scenarios`, `scenario_characters` (role, relationship to the protagonist, presence at start), `scenario_character_relationships`, `world_facts`. The app no longer creates or edits scenarios; older stories still read theirs.
 - **Stories:** `story_scripts` (title, description, player name, scenes and blocks as checked jsonb, revision, reading position).
 - **Old AI stories (read-only, down to Saves):** `story_sessions` (with frozen scenario and protagonist snapshots, a running summary, and the branch parent), `chapters`, `scenes` (present characters, background asset), `dialogue_messages` (seq-ordered), `story_decisions`, `pending_consequences` (delayed effects), `story_flags`.
 - **Characters in play:** `character_states` (presence, emotion, goals, private agenda), `relationship_states` (eight independent dimensions, directed; NULL means the protagonist), `relationship_events` (the *why* behind each change).
@@ -126,8 +125,8 @@ Storage buckets `character-images` and `scene-assets` (backgrounds, illustration
 
 Scripts are written in the editor and stored whole in `story_scripts` (migration 0025). `compileScript` turns a script into lines with a resolved stage; the player, the live preview and the editor's stills share it. See [STORY_EDITOR.md](STORY_EDITOR.md).
 
-`buildVisualCatalog()` (`src/lib/visuals`) lists what can be shown: locations, backgrounds, character images and illustrations, always the signed-in user's own. `resolveStage()` maps names or refs to those assets with fallbacks; the scenario editor's test scene and old AI stories use it.
+`buildVisualCatalog()` (`src/lib/visuals`) lists what can be shown: locations, backgrounds, character images and illustrations, always the signed-in user's own. `resolveStage()` maps names or refs to those assets with fallbacks; old AI stories use it.
 
 **Old AI stories** stay in their tables (`story_sessions` and children) and are read-only. See [STORY_EDITOR.md](STORY_EDITOR.md#stories-from-the-ai-storyteller).
 
-**Audio** (`src/lib/audio`, `src/components/audio`, migration 0023): an owner-only audio library (`audio_assets` + private bucket `audio-assets`), per-location scene audio stored on `scenario_locations.audio`, and one client-side `AudioEngine` singleton that plays music, ambience and interface sounds. The player's volume settings live in `profiles.settings.audio`, never in a story. Scripts get it from the scenario's places. Character voice clips (migration 0024) were removed; stored rows are kept. See [AUDIO.md](AUDIO.md).
+**Audio** (`src/lib/audio`, `src/components/audio`, migration 0023): an owner-only audio library (`audio_assets` + private bucket `audio-assets`), per-location scene audio stored on `scenario_locations.audio`, and one client-side `AudioEngine` singleton that plays music, ambience and interface sounds. The player's volume settings live in `profiles.settings.audio`, never in a story. Scripts set it per scene (`scene.audio`); older stories also get it from their scenario's places. Character voice clips (migration 0024) were removed; stored rows are kept. See [AUDIO.md](AUDIO.md).

@@ -6,6 +6,8 @@ import { formatBytes } from "@/lib/utils/format";
 import { LibraryManager } from "@/components/assets/library-manager";
 import { AudioLibrary } from "@/components/audio/audio-library";
 import { MAX_AUDIO_FILES, MAX_AUDIO_TOTAL_BYTES, isLibrarySound } from "@/lib/audio/schemas";
+import { SceneObjects } from "@/components/assets/scene-objects";
+import { isInLibrary } from "@/lib/data/schemas";
 import { PackManager } from "@/components/assets/pack-manager";
 import { PageHeader } from "@/components/layout/page-header";
 import { AssetImage } from "@/components/ui/asset-image";
@@ -34,7 +36,7 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
   const sp = await searchParams;
   const tab: TabId = TABS.find((t) => t.id === sp.tab)?.id ?? "characters";
 
-  const [characters, imagesByCharacter, backgrounds, illustrations, usage, packs, audio] = await Promise.all([
+  const [characters, imagesByCharacter, backgrounds, allIllustrations, usage, packs, audio] = await Promise.all([
     repo.listCharacters({ limit: 500 }),
     repo.listAllCharacterImages(),
     repo.listLibraryAssets("background"),
@@ -51,13 +53,16 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
     ),
   ]);
 
+  // Images that were only put on a scene are kept apart from the library.
+  const illustrations = allIllustrations.filter(isInLibrary);
+  const objects = allIllustrations.filter((i) => !isInLibrary(i));
   const allImages = Object.values(imagesByCharacter).flat();
   // Clips from the removed character voices are kept; they only count toward storage here.
   const library = audio.assets.filter(isLibrarySound);
   const voiceClips = audio.assets.filter((a) => a.category === "voice");
   const dialogueFiles = audio.assets.filter((a) => a.category === "dialogue");
-  const files = allImages.length + backgrounds.length + illustrations.length + audio.assets.length;
-  const bytes = [...allImages, ...backgrounds, ...illustrations].reduce((n, a) => n + (a.byteSize ?? 0), 0) + audio.assets.reduce((n, a) => n + a.byteSize, 0);
+  const files = allImages.length + backgrounds.length + allIllustrations.length + audio.assets.length;
+  const bytes = [...allImages, ...backgrounds, ...allIllustrations].reduce((n, a) => n + (a.byteSize ?? 0), 0) + audio.assets.reduce((n, a) => n + a.byteSize, 0);
   const counts: Record<TabId, number> = {
     characters: allImages.length,
     backgrounds: backgrounds.length,
@@ -152,7 +157,12 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
         ))}
 
       {tab === "backgrounds" && <LibraryManager kind="background" assets={backgrounds} usage={usage} characters={charOptions} />}
-      {tab === "illustrations" && <LibraryManager kind="illustration" assets={illustrations} usage={usage} characters={charOptions} />}
+      {tab === "illustrations" && (
+        <>
+          <LibraryManager kind="illustration" assets={illustrations} usage={usage} characters={charOptions} />
+          {objects.length > 0 && <SceneObjects objects={objects.map((o) => ({ id: o.id, name: o.name, thumb: thumbUrl("scene-assets", o) }))} />}
+        </>
+      )}
       {tab === "audio" &&
         (audio.ok ? (
           <AudioLibrary

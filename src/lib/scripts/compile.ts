@@ -113,6 +113,7 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
   const illustrations = new Map(catalog.illustrations.map((i) => [i.id, i]));
   const problems: ScriptProblem[] = [];
   const blocks: CompiledBlock[] = [];
+  const storyTheme = content.theme ?? catalog.theme;
 
   const start = defaultLocationRef(catalog);
   let scenery: Scenery = (start && resolveScenery(start, catalog)) ?? {
@@ -156,7 +157,7 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
           problems.push({ sceneId: scene.id, blockId, message: "An illustration placed on the scene was deleted, so it isn't shown." });
           return [];
         }
-        return [{ id: p.id, illustrationId: ill.id, name: ill.name, src: ill.src, x: p.x, y: p.y, height: p.height, ratio: p.ratio ?? null, behind: !!p.behind }];
+        return [{ id: p.id, illustrationId: ill.id, name: ill.name, src: ill.src, x: p.x, y: p.y, height: p.height, ratio: p.ratio ?? null, ...(p.rotation ? { rotation: p.rotation } : {}), behind: !!p.behind }];
       });
     const away = new Set<string>();
     const staying = placePictures(scene.pictures, null);
@@ -277,10 +278,10 @@ export function compileScript(content: ScriptContent, catalog: VisualCatalog, pl
         },
         look:
           kind === "player"
-            ? { nameColor: PLAYER_NAME_COLOR, theme: catalog.theme }
+            ? { nameColor: PLAYER_NAME_COLOR, theme: storyTheme }
             : speaker
-              ? { nameColor: speaker.nameColor, theme: speaker.display.theme ?? catalog.theme }
-              : { nameColor: undefined, theme: catalog.theme },
+              ? { nameColor: speaker.nameColor, theme: speaker.display.theme ?? storyTheme }
+              : { nameColor: undefined, theme: storyTheme },
         audio: scenery.audio.music.mode === "keep" ? { ...scenery.audio, music } : scenery.audio,
         audioKey: scenery.key,
         away: [...away].flatMap((id) => (characters.has(id) ? [{ characterId: id, name: characters.get(id)!.name }] : [])),

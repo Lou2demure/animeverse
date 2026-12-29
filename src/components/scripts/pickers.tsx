@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ExternalLink, ImageOff, UserRound } from "lucide-react";
+import { Check, ExternalLink, ImageOff, Upload, UserRound } from "lucide-react";
 import { AssetImage } from "@/components/ui/asset-image";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -175,6 +175,8 @@ export function IllustrationPicker({
   catalog,
   fullScreen,
   onPlace,
+  onUpload,
+  title = "Add an illustration",
 }: {
   open: boolean;
   onClose: () => void;
@@ -182,15 +184,37 @@ export function IllustrationPicker({
   /** Offers "fill the whole screen" too: the one chosen now, and how to change it. */
   fullScreen?: { value: string | undefined; onPick: (id: string | undefined) => void };
   onPlace: (id: string) => void;
+  /** Choosing a file from here instead. */
+  onUpload?: () => void;
+  title?: string;
 }) {
   return (
-    <Modal open={open} onClose={onClose} title="Add an illustration">
-      {open && <IllustrationForm catalog={catalog} fullScreen={fullScreen} onPlace={onPlace} onClose={onClose} />}
+    <Modal open={open} onClose={onClose} title={title}>
+      {open && <IllustrationForm catalog={catalog} fullScreen={fullScreen} onPlace={onPlace} onUpload={onUpload} onClose={onClose} />}
     </Modal>
   );
 }
 
-function IllustrationForm({ catalog, fullScreen, onPlace, onClose }: Omit<React.ComponentProps<typeof IllustrationPicker>, "open">) {
+function IllustrationForm({ catalog, fullScreen, onPlace, onUpload, onClose }: Omit<React.ComponentProps<typeof IllustrationPicker>, "open" | "title">) {
+  const library = catalog.illustrations.filter((i) => i.inLibrary !== false);
+  const used = catalog.illustrations.filter((i) => i.inLibrary === false);
+  const tiles = (list: typeof library) => (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {list.map((i) => (
+        <Tile
+          key={i.id}
+          name={i.name}
+          src={i.thumb}
+          selected={fill && fullScreen?.value === i.id}
+          onClick={() => {
+            if (fill && fullScreen) fullScreen.onPick(i.id);
+            else onPlace(i.id);
+            onClose();
+          }}
+        />
+      ))}
+    </div>
+  );
   const [fill, setFill] = useState(!!fullScreen?.value);
   const modes = [
     { fill: false, label: "On the scene", hint: "Next to the characters. Drag it anywhere and resize it on the preview." },
@@ -228,26 +252,30 @@ function IllustrationForm({ catalog, fullScreen, onPlace, onClose }: Omit<React.
           No full-screen illustration
         </Button>
       )}
-      {catalog.illustrations.length > 0 ? (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {catalog.illustrations.map((i) => (
-            <Tile
-              key={i.id}
-              name={i.name}
-              src={i.thumb}
-              selected={fill && fullScreen?.value === i.id}
-              onClick={() => {
-                if (fill && fullScreen) fullScreen.onPick(i.id);
-                else onPlace(i.id);
-                onClose();
-              }}
-            />
-          ))}
-        </div>
-      ) : (
-        <p className="text-sm text-ink-muted">You haven&rsquo;t uploaded any illustrations yet.</p>
+      {onUpload && (
+        <Button
+          size="sm"
+          className="justify-self-start"
+          icon={<Upload className="h-4 w-4" />}
+          onClick={() => {
+            onUpload();
+            onClose();
+          }}
+        >
+          Upload image
+        </Button>
       )}
-      <NewTabLink href="/assets?tab=illustrations">Upload illustrations</NewTabLink>
+      {used.length > 0 && (
+        <section>
+          <h3 className="mb-3 text-sm font-medium text-ink">Used in this story</h3>
+          {tiles(used)}
+        </section>
+      )}
+      <section>
+        {used.length > 0 && <h3 className="mb-3 text-sm font-medium text-ink">Your library</h3>}
+        {library.length ? tiles(library) : <p className="text-sm text-ink-muted">Your library has no illustrations yet.</p>}
+      </section>
+      <NewTabLink href="/assets?tab=illustrations">Manage your illustrations</NewTabLink>
     </div>
   );
 }

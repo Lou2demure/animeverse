@@ -8,7 +8,8 @@ Phase 1 of the media plan: an audio library, background music and environmental 
 | --- | --- | --- |
 | Sound files | Private Storage bucket `audio-assets`, path `<user id>/audio/<uuid>.<ext>` | The uploader only (RLS on `storage.objects`) |
 | Sound details (name, category, tags, duration, size, SHA-256) | `public.audio_assets` | The uploader only (RLS) |
-| A scene's music and environmental sounds | `scenario_locations.audio` (jsonb, ≤ 8 KB) | Part of the scenario: saved and duplicated with it |
+| A scene's music and environmental sounds | `scene.audio` in the script (`story_scripts.content`) | Part of the story: set with **Music and sounds** in the editor |
+| The same, in stories made from a scenario | `scenario_locations.audio` (jsonb, ≤ 8 KB) | Read only; the scenario editor was removed on 2026-12-29 |
 | The player's volumes, mute, channel switches, interface sound choices | `profiles.settings.audio` (plus a localStorage copy for instant start-up) | The player, across all stories |
 
 Story audio and playback preferences never mix: a story says *what* plays in each scene, the player's settings say *how loud* (or whether) it plays.

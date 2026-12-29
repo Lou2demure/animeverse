@@ -82,8 +82,8 @@ Then by hand (about 10 minutes):
 1. Sign up, confirm the email if required, and sign in.
 2. Create a character, then upload a portrait and one expression in Artwork.
 3. Upload a background, and create a pack with the character and the background.
-4. Create a scenario, add the pack to it, finish the steps and mark it ready.
-5. Press **Write a story**. Add dialogue, narration and a player line, pick an expression and change the background. Wait for "Saved", reload: everything is still there.
+4. On the pack, choose **Start a story with it**, give the story a title and create it.
+5. The editor opens. Add dialogue, narration and a player line, pick an expression and change the background. Wait for "Saved", reload: everything is still there.
 6. Press **Preview**, then **Play**, and click through to the end.
 7. Open an earlier AI story, if you have one, and read it.
 8. Sign in as a second user in another browser and check you can't open the first user's story, character or image URLs (you should get 404s).

@@ -22,13 +22,17 @@ test.describe("Phase 1 foundation (demo mode)", () => {
     await expect(page.getByRole("heading", { name: "Your first story is waiting." })).toBeVisible();
     for (const [label, heading] of [
       ["Characters", "Characters"],
-      ["Scenarios", "Scenarios"],
       ["Stories", "Stories"],
       ["Assets", "Assets"],
-      ["Explore", "Explore"],
     ] as const) {
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: label }).click();
       await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+    }
+
+    await expect(page.getByRole("navigation", { name: "Main" }).filter({ visible: true }).getByRole("link")).toHaveText(isMobile ? ["Home", "Stories", "Characters", "Assets"] : ["Home", "Stories", "Characters", "Assets", "Settings"]);
+    for (const old of ["/scenarios", "/scenarios/new", "/explore"]) {
+      await page.goto(old);
+      await expect(page).toHaveURL(/\/stories$/);
     }
 
     // Settings persist (server-side) and the theme applies

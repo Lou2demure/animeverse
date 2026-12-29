@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { scriptSceneAudioSchema } from "@/lib/audio/schemas";
+import { dialogueThemeSchema } from "@/lib/visuals/display";
 import { STAGE_POSITIONS } from "@/lib/visuals/resolve";
 
 /**
@@ -57,8 +58,8 @@ export type Placement = z.infer<typeof placementSchema>;
 /** Placements by character id. Characters not listed stand where they always did. */
 export const layoutSchema = z.record(z.uuid(), placementSchema);
 
-/** A foreground illustration placed on the scene, next to the characters. */
-export const MAX_PICTURES = 8;
+/** Objects and illustrations placed on the scene, next to the characters (per scene, and per block). */
+export const MAX_PICTURES = 40;
 export const MAX_LAYERS = 1000;
 export const PICTURE_LIMITS = { x: { min: -50, max: 150 }, y: { min: -50, max: 150 }, height: { min: 3, max: 400 }, ratio: { min: 0.05, max: 20 } } as const;
 export const pictureSchema = z.object({
@@ -74,6 +75,8 @@ export const pictureSchema = z.object({
   height: pct(PICTURE_LIMITS.height.min, PICTURE_LIMITS.height.max),
   /** Width ÷ height, only when the creator chose to stretch it. */
   ratio: pct(PICTURE_LIMITS.ratio.min, PICTURE_LIMITS.ratio.max).optional(),
+  /** Turned clockwise around its centre, in degrees. Left out: upright. */
+  rotation: pct(-180, 180).optional(),
   /** Starts out behind the characters instead of in front of them (until the scene has its own `layers`). */
   behind: z.boolean().optional(),
   /** On a block: stays until the scene ends. Left out: shown with that block only. */
@@ -163,6 +166,8 @@ export const scriptContentSchema = z
     names: z.record(z.uuid(), z.string().max(80)).default({}),
     /** The characters chosen for this story, offered as speakers. Left out: the cast of the scenario an older story was written in. */
     cast: z.array(z.uuid()).max(MAX_CAST).optional(),
+    /** The look of the story's dialogue box. Left out: the app's own look (or that of an older story's scenario). */
+    theme: dialogueThemeSchema.optional(),
   })
   .superRefine((c, ctx) => {
     const seen = new Set<string>();
